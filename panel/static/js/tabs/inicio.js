@@ -5,7 +5,7 @@
 
   const TILES = [
     ['pages', 'paginas', 'Páginas', 'globe'], ['apis', 'apis', 'APIs', 'api'], ['wf', 'workflows', 'Workflows', 'workflow'],
-    ['pve', 'proxmox', 'Proxmox', 'server'], ['yt', 'canal', 'Jordan THRD', 'play'], ['act', 'actividad', 'Actividad', 'activity'],
+    ['pve', 'proxmox', 'Proxmox', 'server'], ['yt', 'canal', 'JordanTechRD', 'play'], ['act', 'actividad', 'Actividad', 'activity'],
   ];
 
   function checksTile(list) {
@@ -23,14 +23,17 @@
 
   function tiles(d) {
     const it = d.integrations || {};
+    const offline = Dash.offline(d);
+    const local = c => !(offline && Dash.isExternal(c));   // sin Internet, lo externo no cuenta como caída
     const out = {
-      pages: checksTile(d.checks.filter(c => c.kind === 'page')),
-      apis: checksTile(d.checks.filter(c => c.kind === 'api')),
+      pages: checksTile(d.checks.filter(c => c.kind === 'page' && local(c))),
+      apis: checksTile(d.checks.filter(c => c.kind === 'api' && local(c))),
     };
+    const paused = { value: '—', cls: 't-dim', sub: 'Sin Internet · en pausa', ticks: [] };
     const gh = it.github;
     const wfs = (gh?.data?.repos || []).flatMap(r => r.workflows);
     const fail = wfs.filter(w => runLevel(w) === 'error').length, running = wfs.filter(w => runLevel(w) === 'run').length;
-    out.wf = gh?.data ? { value: `${wfs.filter(w => runLevel(w) === 'ok').length}<small>/${wfs.length}</small>`, cls: fail ? 't-error' : '',
+    out.wf = offline ? paused : gh?.data ? { value: `${wfs.filter(w => runLevel(w) === 'ok').length}<small>/${wfs.length}</small>`, cls: fail ? 't-error' : '',
       sub: fail ? `${fail} fallido${fail > 1 ? 's' : ''}` : running ? `${running} en curso` : 'Último run correcto', ticks: wfs.map(runLevel) }
       : { value: '—', cls: 't-dim', sub: gh?.configured ? (gh.error || 'Conectando…') : 'Sin configurar', ticks: [] };
 
@@ -44,7 +47,7 @@
     } else out.pve = { value: '—', cls: 't-dim', sub: it.proxmox?.configured ? (it.proxmox.error || 'Conectando…') : 'Sin configurar' };
 
     const yt = it.youtube?.data;
-    out.yt = yt ? { value: compact(yt.subscribers), sub: yt.latest?.[0] ? `subs · vídeo ${ago(yt.latest[0].published_at)}` : `suscriptores · ${yt.videos} vídeos` }
+    out.yt = offline ? paused : yt ? { value: compact(yt.subscribers), sub: yt.latest?.[0] ? `subs · vídeo ${ago(yt.latest[0].published_at)}` : `suscriptores · ${yt.videos} vídeos` }
       : { value: '—', cls: 't-dim', sub: it.youtube?.configured ? (it.youtube.error || 'Conectando…') : 'Sin configurar' };
 
     const day = d.events.filter(e => Date.now() / 1000 - e.ts < 86400);
@@ -59,7 +62,7 @@
       el.innerHTML = `
         <div class="home">
           <button class="card hero" type="button" data-hero>
-            <div class="brandline"><b>JMTS</b> × Jordan THRD</div>
+            <div class="brandline"><b>JMTS</b> × JordanTechRD</div>
             <div class="hero-state"><div class="hero-icon" data-k="hero-icon"></div>
               <div><h2 data-k="hero-title">Conectando…</h2><p data-k="hero-sub">Esperando datos del servidor</p></div></div>
             <div class="sub" data-k="hero-foot">&nbsp;</div>

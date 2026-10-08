@@ -46,6 +46,16 @@ Parte de [`config.example.json`](config.example.json), que ya trae los servicios
 | `verify_tls` | `false` para certificados autofirmados (Proxmox, NPM…). |
 | `id` | Fijo y único: mantiene el historial si cambias el nombre. |
 
+### Todo local
+
+El panel funciona sin Internet. Las comprobaciones van por la LAN:
+
+- **Dominios** (`jmfideliza.com`, `sistema.jmtranscendsolutions.com`…): a Nginx Proxy Manager `http://192.168.1.220/` con la cabecera `"Host": "dominio"`. Es lo mismo que le llega por el túnel, así que prueba NPM y el backend sin DNS ni Cloudflare.
+- **Backends**: directo por IP y puerto (VM 105 `192.168.1.242`, VM 200 `192.168.1.251`, LAB01 `192.168.1.250`).
+- **Redirecciones**: no se siguen. Un 301/302 hacia el dominio público cuenta como respuesta del servicio local.
+- **Externo**: GitHub y YouTube necesitan Internet. Van en el grupo `Externas (Internet)`. El check `internet` (`http://1.1.1.1/`) detecta si se cae la salida. En ese caso Inicio muestra un único aviso, "Sin Internet", y lo externo queda en pausa sin contar como caída.
+- Fuentes, iconos y logo van dentro del panel: la mini PC no descarga nada de fuera.
+
 Estados:
 
 | Estado | Cuándo |
@@ -64,7 +74,7 @@ Se comprueba todo en paralelo cada 30 s (`PANEL_CHECK_INTERVAL`). Los cambios en
 ```json
 "proxmox": {"url": "${PROXMOX_URL}", "token": "${PROXMOX_TOKEN}", "verify_tls": false},
 "github":  {"token": "${GITHUB_TOKEN}", "repos": ["palendev/sistema-jmts", "palendev/jmts-web"]},
-"youtube": {"api_key": "${YOUTUBE_API_KEY}", "channel": "@JordanTHRD"}
+"youtube": {"api_key": "${YOUTUBE_API_KEY}", "channel": "@JordanTechRD"}
 ```
 
 Cada una se consulta en segundo plano: Proxmox cada 15 s, GitHub cada 2 min y YouTube cada 30 min. Si una falta o tiene `"enabled": false`, su pestaña muestra los pasos para conectarla.

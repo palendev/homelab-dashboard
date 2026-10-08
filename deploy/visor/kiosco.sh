@@ -1,4 +1,5 @@
 #!/bin/sh
+# Todo es local: Chromium solo habla con el LXC (sin servicios de Google en segundo plano).
 # Convierte la mini PC en el visor del panel: al encender entra sola en Chromium a pantalla completa
 # (cage, un compositor Wayland de una sola app) apuntando al LXC. No hace falta escritorio.
 # Convive con el puente de impresoras USB (jmts-impresora@*) de sistema-jmts.
@@ -38,6 +39,7 @@ while true; do
     --noerrdialogs --disable-infobars --no-first-run --disable-session-crashed-bubble \\
     --disable-features=Translate,TouchpadOverscrollHistoryNavigation --overscroll-history-navigation=0 \\
     --disable-pinch --touch-events=enabled --password-store=basic --check-for-update-interval=31536000 \\
+    --disable-background-networking --disable-component-update --disable-sync --no-default-browser-check \\
     --ozone-platform=wayland
   sleep 3
 done

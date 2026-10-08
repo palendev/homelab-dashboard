@@ -1,6 +1,6 @@
 # Dashboard HomeLab JMTS
 
-Panel de operaciones táctil del homelab de **JMTS** y **Jordan THRD**, para la pantalla **Wisecoco 7,84″ 1280×400** del rack de 10″ (2U). El servidor corre en un **LXC de Proxmox (LAB01)** y una **mini PC** lo muestra a pantalla completa.
+Panel de operaciones táctil del homelab de **JMTS** y **JordanTechRD**, para la pantalla **Wisecoco 7,84″ 1280×400** del rack de 10″ (2U). El servidor corre en un **LXC de Proxmox (LAB01)** y una **mini PC** lo muestra a pantalla completa.
 
 ![Inicio a 1280×400](docs/capturas/inicio-alerta.png)
 
@@ -11,7 +11,7 @@ Panel de operaciones táctil del homelab de **JMTS** y **Jordan THRD**, para la 
 | **APIs** | ¿Funcionan las APIs **y sus tokens/permisos**? (401/403 → "Sin permiso") |
 | **Workflows** | ¿Pasó el último run de cada GitHub Action? |
 | **Proxmox** | Nodos, VMs y LXC encendidos/apagados, CPU, RAM y almacenamiento. |
-| **Canal** | Jordan THRD: suscriptores, vistas y últimos vídeos. |
+| **Canal** | JordanTechRD: suscriptores, vistas y últimos vídeos. |
 | **Actividad** | Qué cambió de estado y cuándo. |
 | ⚙ **Ajustes** | Pantalla, estado de cada conexión y del propio LXC. |
 

@@ -30,7 +30,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 
 VERSION = "3.0.0"
 ROOT = Path(__file__).resolve().parent
@@ -130,14 +130,28 @@ def read_checks(config=None):
 
 # ---------------------------------------------------------------- HTTP ----
 
-def http(url, headers=None, verify_tls=True, timeout=CHECK_TIMEOUT, method="GET"):
-    """Devuelve (código, cuerpo_bytes, ms). Lanza URLError/OSError si no hay respuesta."""
-    req = Request(url, headers={"User-Agent": USER_AGENT, **(headers or {})}, method=method)
+class NoRedirect(HTTPRedirectHandler):
+    """No seguir redirecciones: un 301/302 hacia el dominio público saldría a Internet.
+    Lo que importa es que el servicio local respondió."""
+
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def opener(verify_tls):
     # Proxmox, TrueNAS, NPM… suelen usar certificados autofirmados en la LAN.
     context = None if verify_tls else ssl._create_unverified_context()
+    return build_opener(NoRedirect(), HTTPSHandler(context=context))
+
+
+def http(url, headers=None, verify_tls=True, timeout=CHECK_TIMEOUT, method="GET"):
+    """Devuelve (código, cuerpo_bytes, ms). Lanza URLError/OSError si no hay respuesta.
+
+    Una cabecera "Host" permite probar un dominio por la IP local de NPM sin DNS ni Internet."""
+    req = Request(url, headers={"User-Agent": USER_AGENT, **(headers or {})}, method=method)
     start = time.monotonic()
     try:
-        with urlopen(req, timeout=timeout, context=context) as response:
+        with opener(verify_tls).open(req, timeout=timeout) as response:
             body = response.read(512 * 1024)
             code = response.status
     except HTTPError as error:

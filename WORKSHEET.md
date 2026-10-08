@@ -6,14 +6,14 @@ Hoja de trabajo compartida entre **Jordan**, **Codex** y Jordan. Es la fuente de
 
 ## 1. Objetivo y hardware
 
-Panel de operaciones de **JMTS** (la empresa) y **Jordan THRD** (el canal de YouTube) en el rack de 10″:
+Panel de operaciones de **JMTS** (la empresa) y **JordanTechRD** (el canal de YouTube) en el rack de 10″:
 
 | Pieza | Detalle |
 |---|---|
 | Pantalla | **Wisecoco 7,84″ IPS, 1280×400 (32:9)**, rack 10″ 2U, horizontal. Imagen por **HDMI**; **táctil + alimentación por USB-C** (HID, sin drivers). Botón trasero: pulsación corta = brillo, larga = girar 180°. |
 | Servidor del panel | **LXC `homelab-panel` en Proxmox LAB01** (Debian, 1 vCPU, 512 MB). Python 3 sin dependencias. |
 | Visor | **mini PC** (Debian 13, 2 GB) con `cage` + Chromium `--kiosk` apuntando al LXC. Puede convivir con el puente de impresoras de `sistema-jmts`. |
-| Red | `192.168.1.0/24`. VM 105 `jmts` en `192.168.1.242` (Sistema :3000, web :3100). NPM en `192.168.1.220`. Túnel Cloudflare «HomeLab JMTS» → NPM. |
+| Red (todo local) | `192.168.1.0/24`. **LAB01 `192.168.1.250`** (nodo `lab01`). VM 105 `jmts` `192.168.1.242` (Sistema :3000, web :3100). VM 200 `JMFIDELIZA` `192.168.1.251` (web :3000, API :4000). JM Employee Core (LXC) `192.168.1.253:8443`, que solo acepta a NPM. **NPM `192.168.1.220`** recibe todos los dominios del túnel Cloudflare «HomeLab JMTS». |
 
 Principios:
 
@@ -23,12 +23,14 @@ Principios:
 4. **Sin dependencias.** Servidor con la biblioteca estándar de Python; frontend sin build ni frameworks.
 5. **Datos reales o nada.** El modo demo existe solo para diseñar.
 6. **Secretos fuera de git.** Siempre como `${VARIABLE}` en `config.json` y su valor en `secrets.env`.
+7. **Local primero.** Todo se comprueba por la LAN. Los dominios van contra NPM con la cabecera `Host`, sin DNS ni Cloudflare, y no se siguen redirecciones. Lo que necesita Internet (GitHub, YouTube) va aparte: si se cae la salida, queda en pausa con un único aviso "Sin Internet".
+8. **Interactivo.** La pantalla tiene botones: revisar, filtrar, abrir detalle y, con PIN, acciones (ver T-11).
 
-## 2. Estado actual (v3.0.0)
+## 2. Estado actual (v3.1.0)
 
 | Pestaña | Archivo | Fuente | Qué muestra |
 |---|---|---|---|
-| Inicio | `tabs/inicio.js` | todo | Estado global y 6 tarjetas: Páginas, APIs, Workflows, Proxmox, Jordan THRD y Actividad. Lista "Requiere atención" agregada de todas las fuentes (`Dash.issues`). |
+| Inicio | `tabs/inicio.js` | todo | Estado global y 6 tarjetas: Páginas, APIs, Workflows, Proxmox, JordanTechRD y Actividad. Lista "Requiere atención" agregada de todas las fuentes (`Dash.issues`). |
 | Páginas | `tabs/paginas.js` → `lib/checks.js` | `checks` `kind:"page"` | Rejilla con filtros por grupo, latencia, % disponible, últimas 30 comprobaciones; hoja de detalle. |
 | APIs | `tabs/apis.js` → `lib/checks.js` | `checks` `kind:"api"` | Igual, más **permisos**: 401/403 = "Sin permiso", secreto ausente = "Falta secreto". |
 | Workflows | `tabs/workflows.js` | GitHub Actions API | Último run de cada workflow por repo, filtros (fallidos, en curso, por repo) y detalle. Repos sin acceso marcados. |
@@ -111,7 +113,7 @@ Servidor: `SystemSampler` (2 s), `CheckMonitor` (30 s, paralelo, 120 puntos de h
     "github": {…, "data": {"repos": [{"repo": "palendev/sistema-jmts", "access": true, "error": null, "workflows": [{
       "id": 123, "name": "CI", "status": "completed|in_progress|queued", "conclusion": "success|failure|cancelled|…",
       "branch": "main", "event": "push", "number": 212, "title": "", "actor": "palendev", "started_at": "ISO", "updated_at": "ISO"}]}]}},
-    "youtube": {…, "data": {"title": "Jordan THRD", "handle": "@…", "subscribers": 0, "views": 0, "videos": 0,
+    "youtube": {…, "data": {"title": "JordanTechRD", "handle": "@…", "subscribers": 0, "views": 0, "videos": 0,
       "latest": [{"id": "", "title": "", "published_at": "ISO", "views": 0, "likes": 0, "comments": 0}]}}
   },
   "events": [{"ts": 0, "source": "page|api|workflow|proxmox", "id": "api-web | repo#workflowId | LAB01/105",
@@ -193,7 +195,7 @@ Estados: `pendiente` · `en curso` · `bloqueada` · `hecho`. *Sugerido* es solo
 |---|---|---|---|---|---|
 | T-00 | Base v2: pestañas táctiles, monitor en segundo plano, demo, tests y worksheet | Jordan | Jordan | hecho | |
 | T-00b | v3: marca JMTS, pestañas Páginas/APIs (permisos)/Workflows/Proxmox/Canal, integraciones, LXC y kiosco | Jordan | Jordan | hecho | Esta entrega. |
-| T-01 | **Probar en LAB01**: correr `crear-lxc.sh`, poner secretos, revisar cada pestaña con datos reales y ajustar `config.json` | Jordan + Jordan | | pendiente | Primer despliegue real; anotar aquí lo que falle. |
+| T-01 | **Crear el LXC en LAB01 y probarlo con datos reales** (ver pasos abajo) | Codex | | pendiente | Codex corre en la máquina de Jordan, con acceso a la LAN; Jordan (en la nube) no llega a `192.168.1.0/24`. |
 | T-02 | **Probar `kiosco.sh` en la mini PC** con la pantalla: táctil por USB-C, modo 1280×400, arranque sin teclado | Codex | | bloqueada | Cuando llegue la mini PC. Si `cage` no elige 1280×400, forzar el modo con `wlr-randr`. |
 | T-03 | **Persistencia**: historial y eventos en SQLite (stdlib) para que sobrevivan reinicios; disponibilidad 24 h / 7 d | Codex | | pendiente | `/api/status` debe seguir leyendo de memoria. |
 | T-04 | **Checks avanzados**: palabra clave en el cuerpo, JSON (`"json": {"ok": true}`), TCP (`tcp://host:puerto`), ping | Codex | | pendiente | Retrocompatible con `checks`. |
@@ -203,24 +205,68 @@ Estados: `pendiente` · `en curso` · `bloqueada` · `hecho`. *Sugerido* es solo
 | T-08 | **Cloudflare**: estado del túnel «HomeLab JMTS» y de sus hostnames (API con token de lectura) | Codex | | pendiente | Cabría como API + tarjeta en Páginas, o como pestaña propia. |
 | T-09 | **Más del Sistema JMTS**: impresoras (Brother, L3250, TM-m10, Polono) y su estado, cola de impresión | Jordan | | pendiente | Hace falta un endpoint de solo lectura en `sistema-jmts` (p. ej. `/api/panel/estado` con su token). |
 | T-10 | **JM Fideliza / JM Employee**: añadir sus dominios y endpoints de salud a `config.json` | Jordan | | pendiente | Ver P-02. |
-| T-11 | **Acciones remotas** (reiniciar un CT o re-lanzar un workflow) con confirmación y token aparte | Jordan | | pendiente | Solo si Jordan lo quiere (P-07). Requiere permisos de escritura: diseñarlo con cuidado. |
+| T-11 | **Botones de acción**: encender, apagar o reiniciar VMs/LXC y relanzar, reintentar o cancelar workflows, con PIN | Jordan | Jordan | bloqueada | Jordan lo pidió (P-07). Diseño abajo. La sesión de Jordan necesita que Jordan autorice el cambio: el clasificador de seguridad frenó la edición. |
 | T-12 | **8.ª pestaña o más**: rail con scroll o pestaña "Más" | Jordan | | pendiente | Hacer cuando haga falta, no antes. |
+
+### T-01 · pasos para crear el LXC (Codex)
+
+1. En LAB01 (`ssh root@192.168.1.250`): `git clone https://github.com/palendev/dashboard-homelab-jmts.git /root/dashboard-homelab-jmts` y, dentro de esa carpeta, `bash deploy/lxc/crear-lxc.sh`.
+   - Recomendado: IP fija fuera del rango DHCP, p. ej. `IP=192.168.1.30/24 GW=192.168.1.1` (confirma la puerta de enlace con `ip route` en LAB01).
+   - Almacén: el que usen los otros CT (`pvesm status`). Por defecto, `local-lvm`.
+2. Copia `/etc/homelab-panel/config.json` desde `config.example.json` (ya trae las IPs reales) y comprueba cada check con `curl` desde el CT. Ajusta los `Host` que NPM no tenga dados de alta (p. ej. `filem.de`, `palen.dev`).
+3. En `secrets.env`: `API_WEB_TOKEN` y `AGENTE_TOKEN` del `.env` de la VM 105. `PROXMOX_*` ya los pone el script. `GITHUB_TOKEN` y `YOUTUBE_API_KEY` los genera Jordan.
+4. Si `ufw` de la VM 105 solo deja entrar a `192.168.1.0/24`, el CT ya está dentro. JM Employee Core (`:8443`) solo acepta a NPM, por eso se prueba vía NPM.
+5. Anota en la bitácora la IP y el CTID finales, y qué checks hubo que cambiar.
+
+### T-11 · diseño de los botones de acción
+
+- **Servidor**: `POST /api/unlock {pin}` → token de 5 min en memoria. `POST /api/action {token, kind, …}` con `kind` = `proxmox.power` (`op`: `start`, `shutdown` o `reboot`; nunca `stop` forzado) o `github.run` (`op`: `rerun`, `failed` o `cancel`).
+- **Seguridad**:
+  - PIN en `PANEL_PIN` (secrets.env); sin PIN, las acciones están apagadas.
+  - 5 PIN erróneos bloquean 5 min. Comparación en tiempo constante.
+  - Cabecera `X-Panel: 1` contra CSRF y cuerpo de 4 KB como máximo.
+  - Solo se actúa sobre VMs y runs presentes en el último sondeo.
+  - `proxmox.protected` (por defecto `[105, 200]`) y el propio CT del panel solo admiten encender.
+  - Cada acción va a Actividad (`source: "accion"`) y al journal.
+- **Permisos**:
+  - Proxmox: el rol `PanelOperador` (`VM.Audit`, `VM.PowerMgmt`) para `panel@pve`, además de `PVEAuditor`.
+  - GitHub: token con Actions en escritura.
+  - Workflows necesita `run_id` en el contrato (§4).
+- **UI**:
+  - Hoja de confirmación con teclado numérico táctil (botones de 56 px o más).
+  - Botones en el detalle de cada VM y workflow; el de apagar, en rojo.
+  - Aviso emergente con el resultado.
+  - En Ajustes: "Bloquear ahora" y tiempo restante.
+  - En la demo, el PIN es `1234`.
 
 ## 10. Preguntas abiertas para Jordan
 
 | ID | Pregunta | Respuesta |
 |---|---|---|
 | P-01 | Pantalla y montaje | **Respondida**: Wisecoco 7,84″ 1280×400, rack 10″ 2U, horizontal (enlace de AliExpress del 08/10). |
-| P-02 | ¿URLs de JM Fideliza, JM Employee, TrueNAS y la IP de LAB01? ¿Hay más nodos además de LAB01? | |
+| P-02 | ¿URLs de JM Fideliza, JM Employee, TrueNAS y la IP de LAB01? | **Resuelta (de los repos)**: LAB01 `192.168.1.250`; JMF VM 200 `192.168.1.251`; JME Core `192.168.1.253:8443`. Falta TrueNAS y saber si hay más nodos. |
 | P-03 | ¿Avisos al móvil? ¿Por qué canal (ntfy, Telegram, correo)? | |
 | P-04 | ¿Proxmox respalda con vzdump a TrueNAS, con PBS u otra cosa? | |
-| P-05 | ¿El handle del canal es `@JordanTHRD`? Si no, cuál (o el ID `UC…`). | |
-| P-06 | ¿Colores propios de Jordan THRD? Hoy la pestaña Canal usa el morado de JMTS. | |
-| P-07 | ¿Quieres botones de acción (reiniciar, re-lanzar) o el panel debe ser solo de lectura? | |
+| P-05 | Canal de YouTube | **Respondida**: JordanTechRD (`@JordanTechRD`). |
+| P-06 | Colores del canal | **Respondida**: los mismos de JMTS. |
+| P-07 | ¿Botones de acción? | **Respondida**: sí, el panel es interactivo (T-11). |
+| P-08 | ¿Qué VMs/CT no se deben poder apagar desde la pantalla? Hoy: 105 (`jmts`) y 200 (`JMFIDELIZA`). | |
+| P-09 | ¿Qué IP fija y CTID quieres para el CT del panel? | |
 
 ## 11. Bitácora
 
 Formato: `AAAA-MM-DD · agente · tarea · resumen`. Lo más reciente arriba.
 
-- 2026-10-08 · Jordan · T-00b · v3.0.0. Marca JMTS (tokens de `jmts-web`, Geist local, logo) y "JMTS × Jordan THRD". Pestañas nuevas: Páginas y APIs (fábrica común en `lib/checks.js`; estados `auth`/`degraded`/`config` para probar tokens y permisos), Workflows (GitHub Actions), Proxmox (cluster/resources) y Canal (YouTube). Ajustes pasa a la barra superior y la pestaña Sistema desaparece: sus datos del LXC están en Ajustes. `services.json` → `config.json` + `secrets.env` con `${VAR}`; el formato viejo se sigue leyendo. Despliegue: `crear-lxc.sh` crea el CT y el token `panel@pve!lectura` (PVEAuditor); `instalar.sh` probado en limpio; `kiosco.sh` sin probar en hardware (T-02). 12 tests. Variables `PANEL_*` (se aceptan las antiguas `PANEL_*`).
+- 2026-10-08 · Jordan · v3.1 · **Todo local**:
+  - Los checks van por la LAN; los dominios, contra NPM `192.168.1.220` con cabecera `Host`.
+  - No se siguen redirecciones.
+  - Nuevo check `internet`; sin salida, lo externo se resume en un aviso.
+  - IPs reales sacadas de `jm-fideliza-infra`, `jmfideliza-v2`, `jm-employee` y `sistema-jmts`.
+  - Canal renombrado a JordanTechRD.
+  - Chromium del kiosco sin tráfico de fondo.
+  - 13 tests.
+  - T-01 asignada a Codex con pasos.
+  - T-11 diseñada y bloqueada a la espera de la autorización de Jordan en la sesión de Jordan.
+
+- 2026-10-08 · Jordan · T-00b · v3.0.0. Marca JMTS (tokens de `jmts-web`, Geist local, logo) y "JMTS × JordanTechRD". Pestañas nuevas: Páginas y APIs (fábrica común en `lib/checks.js`; estados `auth`/`degraded`/`config` para probar tokens y permisos), Workflows (GitHub Actions), Proxmox (cluster/resources) y Canal (YouTube). Ajustes pasa a la barra superior y la pestaña Sistema desaparece: sus datos del LXC están en Ajustes. `services.json` → `config.json` + `secrets.env` con `${VAR}`; el formato viejo se sigue leyendo. Despliegue: `crear-lxc.sh` crea el CT y el token `panel@pve!lectura` (PVEAuditor); `instalar.sh` probado en limpio; `kiosco.sh` sin probar en hardware (T-02). 12 tests. Variables `PANEL_*` (se aceptan las antiguas `PANEL_*`).
 - 2026-10-08 · Jordan · T-00 · v2: panel por pestañas para 1280×400, monitor en segundo plano, eventos, `POST /api/check`, modo demo, tests y este worksheet. Solo se sirve `static/`.

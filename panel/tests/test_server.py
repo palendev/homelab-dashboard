@@ -18,7 +18,14 @@ class Fake(BaseHTTPRequestHandler):
     """Servidor de pruebas: /ok 200, /secreto exige 'Bearer bueno', /roto 500, /login 401."""
 
     def do_GET(self):
-        if self.path == "/secreto":
+        if self.path == "/redir":  # a un dominio que no existe: si se siguiera, fallaría
+            self.send_response(302)
+            self.send_header("Location", "http://no-existe.invalid/")
+            self.end_headers()
+            return
+        if self.path == "/host":
+            code = 200 if self.headers.get("Host") == "sitio.jmts.lan" else 404
+        elif self.path == "/secreto":
             code = 200 if self.headers.get("Authorization") == "Bearer bueno" else 401
         else:
             code = {"/ok": 200, "/roto": 500, "/login": 401, "/nada": 404}.get(self.path, 404)
@@ -63,6 +70,10 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(len({c["id"] for c in checks}), len(checks), "ids repetidos")
         for key in ("proxmox", "github", "youtube"):
             self.assertIn(key, config)
+        # Todo lo que no es "Externas (Internet)" se comprueba por la LAN o con un ${SECRETO}.
+        for c in checks:
+            if "internet" not in c["group"].lower() and c["id"] != "internet":
+                self.assertRegex(c["url"], r"^(https?://192\.168\.1\.|\$\{)", c["id"])
 
     def test_expand_reports_missing(self):
         os.environ["PANEL_TEST_OK"] = "x"
@@ -97,6 +108,12 @@ class CheckTests(unittest.TestCase):
         self.assertEqual((bad[0], bad[2]), ("auth", 401))
         self.assertEqual(missing[0], "config")
         self.assertIn("PANEL_TEST_FALTA", missing[3])
+
+    def test_local_only_no_redirects_and_host_header(self):
+        redir = self.run_check(url=self.base + "/redir")
+        self.assertEqual((redir[0], redir[2]), ("up", 302))  # respondió el servicio local; no salimos a Internet
+        via_npm = self.run_check(kind="api", url=self.base + "/host", headers={"Host": "sitio.jmts.lan"}, expect=200)
+        self.assertEqual(via_npm[0], "up")
 
     def test_api_unexpected_and_invalid(self):
         self.assertEqual(self.run_check(kind="api", url=self.base + "/nada", expect=200)[0], "degraded")

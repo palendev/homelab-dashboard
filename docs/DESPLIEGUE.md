@@ -15,6 +15,8 @@
                                                      (táctil + alimentación)
 ```
 
+**Todo es local.** El LXC comprueba los servicios por la LAN (NPM `192.168.1.220` con cabecera `Host`, y las VMs por IP). La mini PC solo habla con el LXC. Sin Internet sigue funcionando todo menos GitHub y YouTube, que quedan en pausa con un único aviso.
+
 El panel (servidor y datos) vive en el **LXC**: se puede probar desde cualquier navegador de la red antes de que llegue la mini PC. La mini PC solo abre el navegador a pantalla completa.
 
 ## 1. Crear el LXC en LAB01 (una vez)
@@ -51,7 +53,7 @@ journalctl -u homelab-panel -f           # registro en vivo
 
 | Secreto | De dónde sale | Lo usa |
 |---|---|---|
-| `PROXMOX_URL`, `PROXMOX_TOKEN` | Los pone `crear-lxc.sh` | Pestaña Proxmox, check "Proxmox API" |
+| `PROXMOX_URL`, `PROXMOX_TOKEN` | Los pone `crear-lxc.sh` (`https://192.168.1.250:8006`) | Pestaña Proxmox, check "Proxmox API" |
 | `API_WEB_TOKEN` | `.env` del Sistema en la VM 105 (`~/jmts/sistema-jmts/.env`) | API "Sistema · API web" |
 | `AGENTE_TOKEN` | Mismo `.env` | API "Sistema · agente de impresión" |
 | `GITHUB_TOKEN` | GitHub → token de grano fino, repos del panel, **Actions: Read-only** + Metadata | Pestaña Workflows, check "GitHub API" |

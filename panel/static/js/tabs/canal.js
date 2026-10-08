@@ -1,10 +1,10 @@
-/* Pestaña Canal: Jordan THRD en YouTube (suscriptores, vistas, últimos vídeos). */
+/* Pestaña Canal: JordanTechRD en YouTube (suscriptores, vistas, últimos vídeos). */
 (function () {
   'use strict';
   const { esc, ago, compact, number, setup } = Dash.util;
 
   Dash.registerTab({
-    id: 'canal', label: 'Canal', icon: Dash.icons.play, order: 60, title: 'Jordan THRD · YouTube',
+    id: 'canal', label: 'Canal', icon: Dash.icons.play, order: 60, title: 'JordanTechRD · YouTube',
 
     mount(el) { el.innerHTML = '<div data-k="body" style="height:100%"></div>'; },
 
@@ -13,7 +13,7 @@
       const body = el.querySelector('[data-k="body"]');
       if (!it?.data) {
         body.innerHTML = setup(it, {
-          title: 'Jordan THRD', what: 'Suscriptores, vistas y rendimiento de los últimos vídeos del canal.',
+          title: 'JordanTechRD', what: 'Suscriptores, vistas y rendimiento de los últimos vídeos del canal.',
           steps: ['Google Cloud Console → crea un proyecto → habilita <b>YouTube Data API v3</b>.',
             'Credenciales → <b>API key</b> → restríngela a YouTube Data API v3.',
             'En <code>/etc/homelab-panel/secrets.env</code>: <code>YOUTUBE_API_KEY=…</code>',
@@ -25,7 +25,7 @@
       const y = it.data;
       body.innerHTML = `<div class="yt">
         <div class="card yt-hero">
-          <div><div class="brandline"><b>Jordan THRD</b> · ${esc(y.handle || y.title || '')}</div>
+          <div><div class="brandline"><b>JordanTechRD</b> · ${esc(y.handle || y.title || '')}</div>
             <span class="label" style="display:block;margin-top:14px">Suscriptores</span>
             <span class="big">${number(y.subscribers)}</span></div>
           <div class="yt-stats">

@@ -4,29 +4,40 @@
 (function () {
   'use strict';
   const mode = (location.search.match(/[?&]demo=(\w+)/) || [])[1] || 'ok';
-  const alert = mode === 'alert', empty = mode === 'vacio';
+  const alert = mode === 'alert', empty = mode === 'vacio', offline = mode === 'offline';
   const t0 = Date.now() / 1000;
   const iso = s => new Date((t0 - s) * 1000).toISOString();
   const GB = 2 ** 30;
 
   const checks = [
-    ['web-jmts', 'page', 'jmtranscendsolutions.com', 'JMTS', 'Web pública', true],
-    ['tienda', 'page', 'Tienda', 'JMTS', 'Catálogo y pedidos', true],
-    ['sistema', 'page', 'Sistema JMTS', 'JMTS', 'Panel interno', true],
-    ['sistema-lan', 'page', 'Sistema (LAN)', 'Red local', 'VM 105 · puerto 3000'],
-    ['web-lan', 'page', 'Web (LAN)', 'Red local', 'VM 105 · puerto 3100'],
-    ['npm', 'page', 'Nginx Proxy Manager', 'Infraestructura', 'Entrada de todos los dominios', true],
-    ['proxmox', 'page', 'Proxmox LAB01', 'Infraestructura', 'Interfaz web', true],
-    ['palen-dev', 'page', 'palen.dev', 'Jordan', 'Noticias'],
-    ['filem-de', 'page', 'Filem.de', 'Jordan', 'Web / API'],
-    ['api-web', 'api', 'Sistema · API web', 'Sistema JMTS', 'Token de la web y la tienda', true, true],
-    ['api-agente', 'api', 'Sistema · agente de impresión', 'Sistema JMTS', 'Token del agente (mini PC / impresoras)', false, true],
-    ['api-proxmox', 'api', 'Proxmox API', 'Infraestructura', 'Token de solo lectura del panel', false, true],
-    ['api-github', 'api', 'GitHub API', 'Externas', 'Token de Actions (lectura)', false, true],
-    ['api-youtube', 'api', 'YouTube Data API', 'Externas', 'API key del canal', false, false],
+    ['npm-jmts', 'page', 'jmtranscendsolutions.com', 'JMTS', 'Vía NPM → VM 105 :3100', true],
+    ['npm-tienda', 'page', 'Tienda', 'JMTS', 'Vía NPM → /tienda', true],
+    ['npm-sistema', 'page', 'Sistema JMTS', 'JMTS', 'Vía NPM → VM 105 :3000', true],
+    ['vm105-sistema', 'page', 'Sistema (directo)', 'JMTS', 'VM 105 jmts · :3000'],
+    ['vm105-web', 'page', 'Web (directo)', 'JMTS', 'VM 105 jmts · :3100'],
+    ['npm-jmf', 'page', 'jmfideliza.com', 'JM Fideliza', 'Vía NPM → VM 200 :3000', true],
+    ['npm-jmf-app', 'page', 'app.jmfideliza.com', 'JM Fideliza', 'Panel de negocios', true],
+    ['npm-jmflu', 'page', 'jmf.lu', 'JM Fideliza', 'Enlaces cortos de los QR'],
+    ['vm200-web', 'page', 'Fideliza web (directo)', 'JM Fideliza', 'VM 200 JMFIDELIZA · :3000'],
+    ['npm-jme', 'page', 'JM Employee · panel', 'JM Employee', 'Vía NPM → Core 192.168.1.253:8443', true],
+    ['npm-palendev', 'page', 'palen.dev', 'Jordan', 'Vía NPM'],
+    ['npm-filemde', 'page', 'Filem.de', 'Jordan', 'Vía NPM'],
+    ['npm-admin', 'page', 'Nginx Proxy Manager', 'Infraestructura', '192.168.1.220 · entrada de todos los dominios', true],
+    ['lab01', 'page', 'Proxmox LAB01', 'Infraestructura', '192.168.1.250 · interfaz web', true],
+    ['internet', 'page', 'Salida a Internet', 'Infraestructura', 'Solo informativo: el panel funciona sin Internet'],
+    ['api-sistema-web', 'api', 'Sistema · API web', 'Sistema JMTS', 'Token de la web y la tienda', true, true],
+    ['api-sistema-agente', 'api', 'Sistema · agente de impresión', 'Sistema JMTS', 'Token del agente (mini PC / impresoras)', false, true],
+    ['api-jmf-ready', 'api', 'Fideliza API · ready', 'JM Fideliza', 'VM 200 :4000 · incluye base de datos', true],
+    ['api-jmf-npm', 'api', 'api.jmfideliza.com', 'JM Fideliza', 'Vía NPM'],
+    ['api-jme-health', 'api', 'JM Employee Core · health', 'JM Employee', 'Vía NPM (8443 solo acepta a NPM)'],
+    ['api-proxmox', 'api', 'Proxmox API', 'Infraestructura', 'Token panel@pve!lectura', false, true],
+    ['api-github', 'api', 'GitHub API', 'Externas (Internet)', 'Necesita Internet', false, true],
+    ['api-youtube', 'api', 'YouTube Data API', 'Externas (Internet)', 'Necesita Internet', false, false],
   ];
-  const broken = alert ? { 'filem-de': ['down', 'Sin respuesta (tiempo agotado)'], 'api-agente': ['auth', 'Token rechazado (401)'] } : {};
-  const hist = checks.map((c, i) => Array.from({ length: 40 }, (_, k) => (c[0] === 'palen-dev' && k > 22 && k < 26) ? 'down' : 'up'));
+  const broken = alert ? { 'npm-filemde': ['down', 'Sin respuesta (tiempo agotado)'], 'api-sistema-agente': ['auth', 'Token rechazado (401)'] }
+    : offline ? { internet: ['down', 'Sin respuesta (tiempo agotado)'], 'api-github': ['down', 'Sin conexión: Name or service not known'],
+      'api-youtube': ['down', 'Sin conexión: Name or service not known'] } : {};
+  const hist = checks.map((c, i) => Array.from({ length: 40 }, (_, k) => (c[0] === 'npm-palendev' && k > 22 && k < 26) ? 'down' : 'up'));
   const cpu = Array.from({ length: 90 }, (_, i) => Math.round(3 + 2 * Math.sin(i / 7) + Math.random() * 2));
 
   const wf = (name, conclusion, branch, n, ago, status = 'completed') =>
@@ -41,9 +52,9 @@
   ];
   const guests = [
     [100, 'npm', 'lxc', 'running'], [101, 'cloudflared', 'lxc', 'running'], [102, 'hermes', 'lxc', 'running'],
-    [103, 'homelab-panel', 'lxc', 'running'], [104, 'apps-jm', 'lxc', 'running'], [105, 'jmts', 'qemu', 'running'],
-    [106, 'web-publica', 'lxc', 'running'], [110, 'truenas', 'qemu', 'running'], [120, 'win11-pruebas', 'qemu', 'stopped'],
-  ].map(([vmid, name, type, status]) => ({ vmid, name, type, status: alert && vmid === 106 ? 'stopped' : status, node: 'LAB01',
+    [103, 'homelab-panel', 'lxc', 'running'], [104, 'jmemployee-core', 'lxc', 'running'], [105, 'jmts', 'qemu', 'running'],
+    [106, 'web-publica', 'lxc', 'running'], [110, 'truenas', 'qemu', 'running'], [120, 'win11-pruebas', 'qemu', 'stopped'], [200, 'JMFIDELIZA', 'qemu', 'running'],
+  ].map(([vmid, name, type, status]) => ({ vmid, name, type, status: alert && vmid === 106 ? 'stopped' : status, node: 'lab01',
     cpu: status === 'running' ? Math.random() * 0.2 : 0, maxcpu: type === 'qemu' ? 2 : 1, mem: status === 'running' ? (0.3 + Math.random()) * GB : 0,
     maxmem: (type === 'qemu' ? 4 : 1) * GB, uptime: 86400 * 9, tags: name === 'jmts' ? 'produccion;docker' : '' }));
 
@@ -67,16 +78,16 @@
       const sum = kind => { const s = list.filter(c => c.kind === kind); const down = s.filter(c => c.status === 'down');
         return { total: s.length, up: s.filter(c => c.status === 'up').length, down: down.length, warn: s.length - s.filter(c => c.status === 'up').length - down.length, critical_down: down.filter(c => c.critical).length }; };
       const events = (alert ? [
-        { ts: now - 420, source: 'page', id: 'filem-de', service: 'Filem.de', from: 'up', to: 'down', level: 'error', detail: 'Sin respuesta (tiempo agotado)' },
-        { ts: now - 900, source: 'api', id: 'api-agente', service: 'Sistema · agente de impresión', from: 'up', to: 'auth', level: 'warn', detail: 'Token rechazado (401)' },
-        { ts: now - 1500, source: 'proxmox', id: 'LAB01/106', service: '106 · web-publica', from: 'running', to: 'stopped', level: 'warn', detail: '' },
+        { ts: now - 420, source: 'page', id: 'npm-filemde', service: 'Filem.de', from: 'up', to: 'down', level: 'error', detail: 'Sin respuesta (tiempo agotado)' },
+        { ts: now - 900, source: 'api', id: 'api-sistema-agente', service: 'Sistema · agente de impresión', from: 'up', to: 'auth', level: 'warn', detail: 'Token rechazado (401)' },
+        { ts: now - 1500, source: 'proxmox', id: 'lab01/106', service: '106 · web-publica', from: 'running', to: 'stopped', level: 'warn', detail: '' },
         { ts: now - 3600 * 5, source: 'workflow', id: `palendev/sistema-jmts#${'Desplegar a la VM'.length * 1000 + 88}`, service: 'sistema-jmts · Desplegar a la VM', from: 'success', to: 'failure', level: 'error', detail: '' },
       ] : []).concat([
-        { ts: t0 - 3600 * 7, source: 'page', id: 'palen-dev', service: 'palen.dev', from: 'down', to: 'up', level: 'ok', detail: '' },
-        { ts: t0 - 3600 * 7 - 180, source: 'page', id: 'palen-dev', service: 'palen.dev', from: 'up', to: 'down', level: 'error', detail: 'HTTP 502' },
+        { ts: t0 - 3600 * 7, source: 'page', id: 'npm-palendev', service: 'palen.dev', from: 'down', to: 'up', level: 'ok', detail: '' },
+        { ts: t0 - 3600 * 7 - 180, source: 'page', id: 'npm-palendev', service: 'palen.dev', from: 'up', to: 'down', level: 'error', detail: 'HTTP 502' },
       ]);
       return {
-        version: '3.0.0', host: 'homelab-panel', ip: '192.168.1.103', timestamp: new Date().toISOString(),
+        version: '3.1.0', host: 'homelab-panel', ip: '192.168.1.30', timestamp: new Date().toISOString(),
         panel: { uptime: 86400 * 9 + (now - t0), cpu: cpu[cpu.length - 1], cores: 1, load: [0.04, 0.03, 0.01],
           memory: { total: 512 * 2 ** 20, used: 61 * 2 ** 20, percent: 12 }, disks: [{ mount: '/', total: 4 * GB, used: 1.1 * GB, percent: 28 }],
           net: { iface: 'eth0', rx_rate: 2400, tx_rate: 1800 }, cpu_history: cpu.slice() },
@@ -84,11 +95,11 @@
         summary: { page: sum('page'), api: sum('api'), last_check: now - 8, checking: false, interval: 30 },
         integrations: {
           proxmox: integ({ latency: 38, guests,
-            nodes: [{ node: 'LAB01', status: 'online', cpu: 0.11 + Math.random() * 0.05, maxcpu: 12, mem: 41 * GB, maxmem: 64 * GB, disk: 30 * GB, maxdisk: 100 * GB, uptime: 86400 * 23 }],
-            storage: [{ storage: 'ssd-empresa', node: 'LAB01', disk: 310 * GB, maxdisk: 930 * GB, shared: 0 }, { storage: 'local-lvm', node: 'LAB01', disk: 120 * GB, maxdisk: 350 * GB, shared: 0 },
-              { storage: 'truenas-backups', node: 'LAB01', disk: 5.4 * 1024 * GB, maxdisk: 8.6 * 1024 * GB, shared: 1 }] }),
-          github: integ({ repos }),
-          youtube: integ({ title: 'Jordan THRD', handle: '@jordanthrd', subscribers: 12840, views: 1934000, videos: 186, latest: [
+            nodes: [{ node: 'lab01', status: 'online', cpu: 0.11 + Math.random() * 0.05, maxcpu: 12, mem: 41 * GB, maxmem: 64 * GB, disk: 30 * GB, maxdisk: 100 * GB, uptime: 86400 * 23 }],
+            storage: [{ storage: 'ssd-empresa', node: 'lab01', disk: 310 * GB, maxdisk: 930 * GB, shared: 0 }, { storage: 'local-lvm', node: 'lab01', disk: 120 * GB, maxdisk: 350 * GB, shared: 0 },
+              { storage: 'truenas-backups', node: 'lab01', disk: 5.4 * 1024 * GB, maxdisk: 8.6 * 1024 * GB, shared: 1 }] }),
+          github: offline ? { configured: true, ok: false, error: 'Sin conexión: Name or service not known', hint: null, updated_at: t0, data: null } : integ({ repos }),
+          youtube: offline ? { configured: true, ok: false, error: 'Sin conexión: Name or service not known', hint: null, updated_at: t0, data: null } : integ({ title: 'JordanTechRD', handle: '@jordantechrd', subscribers: 12840, views: 1934000, videos: 186, latest: [
             { id: 'a', title: 'Monté un homelab en un rack de 10 pulgadas', published_at: iso(86400 * 2), views: 8420, likes: 611, comments: 94 },
             { id: 'b', title: 'Proxmox para tu negocio: guía completa', published_at: iso(86400 * 9), views: 15210, likes: 1022, comments: 133 },
             { id: 'c', title: 'Cloudflare Tunnel sin abrir puertos', published_at: iso(86400 * 16), views: 23900, likes: 1730, comments: 201 },

@@ -105,10 +105,19 @@
   }
 
   /* ---------- problemas agregados de todas las fuentes ---------- */
+  /* Sin Internet: el panel sigue funcionando en local. Lo externo (GitHub, YouTube, grupo
+     "Externas (Internet)") se resume en un solo aviso en vez de llenar Inicio de errores. */
+  const EXTERNAL = new Set(['github', 'youtube']);
+  Dash.offline = d => (d.checks || []).some(c => c.id === 'internet' && c.status === 'down');
+  Dash.isExternal = c => /internet/i.test(c.group || '') || c.id === 'internet';
+
   Dash.issues = function (d) {
     const out = [];
+    const offline = Dash.offline(d);
+    if (offline) out.push({ level: 'warn', name: 'Sin Internet', source: 'Red', text: 'Lo local sigue funcionando · GitHub y YouTube en pausa',
+      end: 'Externo', go: ['paginas', { open: 'internet' }] });
     for (const c of d.checks || []) {
-      if (c.status === 'up') continue;
+      if (c.status === 'up' || (offline && Dash.isExternal(c))) continue;
       out.push({ level: checkLevel(c.status), name: c.name, source: c.kind === 'api' ? 'API' : 'Página',
         text: c.detail || checkText(c.status), end: checkText(c.status), ts: c.changed_at, critical: c.critical,
         go: [c.kind === 'api' ? 'apis' : 'paginas', { open: c.id }] });
@@ -117,12 +126,13 @@
     const labels = { proxmox: ['Proxmox', 'proxmox'], github: ['GitHub', 'workflows'], youtube: ['YouTube', 'canal'] };
     for (const [key, [name, tab]] of Object.entries(labels)) {
       const i = it[key];
+      if (offline && EXTERNAL.has(key)) continue;
       if (i?.configured && i.ok === false) out.push({ level: 'warn', name, source: 'Integración', text: i.error, end: 'Error', go: [tab] });
     }
     for (const n of it.proxmox?.data?.nodes || []) {
       if (n.status !== 'online') out.push({ level: 'error', name: `Nodo ${n.node}`, source: 'Proxmox', text: 'Nodo fuera de línea', end: 'Offline', critical: true, go: ['proxmox'] });
     }
-    for (const r of it.github?.data?.repos || []) {
+    for (const r of offline ? [] : it.github?.data?.repos || []) {
       if (!r.access) out.push({ level: 'warn', name: r.repo, source: 'GitHub', text: r.error, end: 'Sin acceso', go: ['workflows'] });
       for (const wf of r.workflows) {
         if (runLevel(wf) === 'error') out.push({ level: 'error', name: `${r.repo.split('/')[1]} · ${wf.name}`, source: 'Workflow',

@@ -34,7 +34,8 @@
     const tab = {
       id: opts.id, label: opts.label, icon: opts.icon, order: opts.order, title: opts.title,
       badge(d) {
-        const bad = mine(d).filter(c => c.status !== 'up');
+        const offline = Dash.offline(d);
+        const bad = mine(d).filter(c => c.status !== 'up' && !(offline && Dash.isExternal(c)));
         return bad.length ? { n: bad.length, level: bad.some(c => c.status === 'down') ? 'error' : 'warn' } : null;
       },
       mount(el) {
