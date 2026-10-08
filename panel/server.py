@@ -35,7 +35,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 
-VERSION = "3.0.0"
+VERSION = "3.2.0"
 ROOT = Path(__file__).resolve().parent
 STATIC = ROOT / "static"
 
@@ -59,6 +59,14 @@ SETTINGS_FILE = DATA_DIR / "settings.json"
 DATABASE_FILE = DATA_DIR / "panel.sqlite3"
 USER_AGENT = f"HomelabPanelJMTS/{VERSION}"
 VAR = re.compile(r"\$\{([A-Z0-9_]+)\}")
+
+
+def deployed_revision():
+    """Commit desplegado (instalar.sh lo deja en REVISION junto al código)."""
+    try:
+        return (ROOT / "REVISION").read_text(encoding="utf-8").strip()[:12] or None
+    except OSError:
+        return None
 
 
 def now_iso():
@@ -158,7 +166,7 @@ def read_checks(config=None):
     for index, item in enumerate(config.get("checks") or []):
         if not isinstance(item, dict):
             continue
-        kind = "api" if item.get("kind") == "api" else "page"
+        kind = item.get("kind") if item.get("kind") in ("api", "server") else "page"
         checks.append({
             "id": str(item.get("id") or f"{kind}-{index}"),
             "kind": kind,
@@ -173,6 +181,9 @@ def read_checks(config=None):
             "slow_ms": max(1, int(item.get("slow_ms", 500))),
             "icon": str((config.get("groups") or {}).get(str(item.get("group") or "General"), {}).get("icon", "")),
             "verify_tls": item.get("verify_tls", True) is not False,
+            "hidden": bool(item.get("hidden", False)),
+            "os": str(item.get("os") or ""),
+            "ip": str(item.get("ip") or ""),   # IP:puerto del servicio real (se muestra; la URL puede ir por NPM)
         })
     return checks
 
@@ -434,8 +445,17 @@ def run_check(check):
         missing += more
     if missing:
         return "config", None, None, "Falta " + ", ".join(sorted(set(missing))) + " en secrets.env"
+    if url.startswith("tcp://"):
+        # Servidores sin Proxmox (p. ej. un Debian): basta con que acepte conexión en el puerto (22 por defecto).
+        host, _, port = url[6:].rstrip("/").partition(":")
+        start = time.monotonic()
+        try:
+            with socket.create_connection((host, int(port or 22)), timeout=CHECK_TIMEOUT):
+                return "up", round((time.monotonic() - start) * 1000), None, ""
+        except (OSError, ValueError) as error:
+            return "down", None, None, "Sin respuesta (tiempo agotado)" if isinstance(error, TimeoutError) else f"Sin conexión: {error}"
     if not url.startswith(("http://", "https://")):
-        return "invalid", None, None, "La URL debe empezar por http:// o https://"
+        return "invalid", None, None, "La URL debe empezar por http://, https:// o tcp://"
     try:
         code, _, ms = http(url, headers, check["verify_tls"], method=check["method"])
     except (URLError, TimeoutError, OSError) as error:
@@ -500,6 +520,7 @@ class CheckMonitor(threading.Thread):
                 except (OSError, sqlite3.Error) as error:
                     print(f"persistencia checks: {error}")
                 public = {k: v for k, v in check.items() if k not in ("headers", "method")}
+                public["host"] = str(check["headers"].get("Host", ""))  # el dominio no es secreto; los tokens sí
                 self.state[cid] = {**public, "status": status, "latency": latency, "code": code, "detail": detail,
                                    "authenticated": bool(check["headers"]), "checked_at": ts, "changed_at": changed_at}
             for cid in list(self.state):
@@ -616,6 +637,14 @@ class Proxmox(Integration):
         self.last_backup_id = None
 
     @staticmethod
+    def unique_storage(storage):
+        """Un almacén compartido (NFS de TrueNAS…) aparece una vez por nodo: se cuenta una sola vez."""
+        unique = {}
+        for st in storage:
+            unique.setdefault(st["storage"] if st.get("shared") else f"{st['node']}/{st['storage']}", st)
+        return list(unique.values())
+
+    @staticmethod
     def _ip_values(data):
         found = set()
         def visit(value):
@@ -680,6 +709,7 @@ class Proxmox(Integration):
                 guests.append({k: r.get(k) for k in ("vmid", "name", "node", "status", "cpu", "maxcpu", "mem", "maxmem", "uptime", "tags")} | {"type": t})
             elif t == "storage" and r.get("status") == "available":
                 storage.append({k: r.get(k) for k in ("storage", "node", "disk", "maxdisk", "shared", "plugintype")})
+        storage = self.unique_storage(storage)
         guests.sort(key=lambda g: (g["status"] != "running", g.get("vmid") or 0))
         nodes.sort(key=lambda n: n.get("node") or "")
         if time.time() - self.ips_refreshed_at >= 120:
@@ -837,6 +867,7 @@ def snapshot():
     checks, last_run, running = CHECKS.snapshot()
     return {
         "version": VERSION,
+        "revision": deployed_revision(),
         "host": os.uname().nodename,
         "ip": local_ip(),
         "timestamp": now_iso(),
@@ -844,7 +875,7 @@ def snapshot():
                   "load": [round(x, 2) for x in os.getloadavg()] if hasattr(os, "getloadavg") else [],
                   "memory": memory_stats(), "disks": disk_stats(), "net": system["net"], "cpu_history": cpu_history},
         "checks": checks,
-        "summary": {"page": summarize(checks, "page"), "api": summarize(checks, "api"),
+        "summary": {"page": summarize(checks, "page"), "api": summarize(checks, "api"), "server": summarize(checks, "server"),
                     "last_check": last_run, "checking": running, "interval": int(read_settings().get("checkInterval", CHECK_INTERVAL))},
         "integrations": {i.key: i.snapshot() for i in INTEGRATIONS},
         "events": events(),
@@ -871,7 +902,7 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/api/status":
             return self.send_json(snapshot())
         if path == "/api/health":
-            return self.send_json({"ok": True, "version": VERSION})
+            return self.send_json({"ok": True, "version": VERSION, "revision": deployed_revision()})
         if path == "/api/settings":
             return self.send_json({"settings": {k: v for k, v in read_settings().items() if not k.startswith("_")}})
         if path == "/":

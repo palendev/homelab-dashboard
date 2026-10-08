@@ -4,13 +4,15 @@
   'use strict';
   const { esc, ago, time } = Dash.util;
   const I = Dash.icons;
-  const SOURCE = { page: ['Página', 'paginas'], api: ['API', 'apis'], workflow: ['Workflow', 'workflows'], proxmox: ['Proxmox', 'proxmox'], accion: ['Acción', 'proxmox'], backup: ['Copia', 'proxmox'] };
-  const GROUP = { page: 'paginas', api: 'apis', proxmox: 'proxmox', accion: 'proxmox', backup: 'infra', workflow: 'infra' };
+  const SOURCE = { page: ['Página', 'paginas'], api: ['API', 'apis'], workflow: ['Workflow', 'workflows'], proxmox: ['Servidores', 'proxmox'], server: ['Servidor', 'proxmox'], accion: ['Acción', 'proxmox'], backup: ['Copia', 'proxmox'] };
+  const GROUP = { page: 'paginas', api: 'apis', proxmox: 'proxmox', server: 'proxmox', accion: 'proxmox', backup: 'infra', workflow: 'infra' };
+  const isSettings = e => e.source === 'accion' && e.id === 'settings';
   const ACTION = { start: 'Encendido', reboot: 'Reinicio', shutdown: 'Apagado', stop: 'Apagado forzado' };
   let filter = 'all';
 
   /* Píldora de estado del evento, como en el mockup. */
   function state(e) {
+    if (e.source === 'accion' && e.id === 'settings') return ['', 'Informativo', I.gear];
     if (e.source === 'accion') return ['run', 'Cambio', I.alert];
     if (e.source === 'backup') return e.level === 'ok' ? ['ok', 'Completado', I.check] : e.to === 'running' ? ['run', 'En proceso', ''] : ['error', 'Crítico', I.alert];
     if (e.level === 'ok') return ['ok', 'Completado', I.check];
@@ -20,13 +22,16 @@
   }
   function icon(e) {
     if (e.source === 'backup') return ['p', I.database];
+    if (e.source === 'accion' && e.id === 'settings') return ['p', I.gear];
     if (e.source === 'accion') return [e.to === 'start' ? 'ok' : 'run', I.power];
+    if (e.source === 'server') return [e.level === 'error' ? 'error' : e.level === 'ok' ? 'ok' : 'warn', I.server];
     if (e.source === 'api') return [e.level === 'error' ? 'error' : e.level === 'warn' ? 'warn' : 'run', e.to === 'auth' ? I.shield : I.code];
     if (e.source === 'page') return [e.level === 'error' ? 'error' : e.level === 'ok' ? 'ok' : 'warn', I.globe];
     if (e.source === 'proxmox') return [e.to === 'running' ? 'ok' : '', I.power];
     return [e.level || '', I.activity];
   }
   function title(e) {
+    if (e.source === 'accion' && e.id === 'settings') return 'Ajustes actualizados';
     if (e.source === 'accion') return `${ACTION[e.to] || e.to} de ${e.service}`;
     if (e.source === 'proxmox') return `${e.service} ${e.to === 'running' ? 'encendida' : 'apagada'}`;
     if (e.source === 'backup') return e.level === 'ok' ? 'Copia de seguridad completada' : 'Copia de seguridad con error';
@@ -88,11 +93,11 @@
 
       // filtros junto al título
       const chip = (id, label, color) => `<button class="chip" data-filter="${id}" aria-pressed="${filter === id}" type="button">${color ? `<i class="cdot" style="background:${color}"></i>` : ''}<span>${label}</span><b>${list.filter(e => inGroup(e, id)).length}</b></button>`;
-      Dash.setHeading('actividad', `<div class="chips">${chip('all', 'Todo')}${chip('infra', 'Infraestructura', 'var(--green)')}${chip('paginas', 'Páginas', 'var(--brand)')}${chip('apis', 'APIs', 'var(--blue)')}${chip('proxmox', 'Proxmox', 'var(--amber)')}</div>`);
+      Dash.setHeading('actividad', `<div class="chips">${chip('all', 'Todo')}${chip('infra', 'Infraestructura', 'var(--green)')}${chip('paginas', 'Páginas', 'var(--brand)')}${chip('apis', 'APIs', 'var(--blue)')}${chip('proxmox', 'Servidores', 'var(--amber)')}</div>`);
 
       k('today').textContent = `${activity.today ?? today.length} eventos ›`;
       k('changes').textContent = today.filter(e => ['accion', 'proxmox'].includes(e.source)).length;
-      k('restarts').textContent = today.filter(e => e.source === 'accion' && /reboot|start/.test(e.to || '')).length;
+      k('restarts').textContent = today.filter(e => e.source === 'accion' && e.to === 'reboot').length;
       k('failures').textContent = today.filter(e => e.level === 'error').length;
       k('backups').textContent = today.filter(e => e.source === 'backup').length;
       const hours = activity.hours || Array.from({ length: 24 }, (_, h) => today.filter(e => new Date(e.ts * 1000).getHours() === h).length);
@@ -102,7 +107,7 @@
 
       const shown = list.filter(e => inGroup(e, filter));
       k('list').innerHTML = shown.length ? shown.map(e => {
-        const [, tab] = SOURCE[e.source] || ['', 'inicio'];
+        const tab = isSettings(e) ? 'ajustes' : (SOURCE[e.source] || ['', 'inicio'])[1];
         const [cls, label, svg] = state(e), [icls, isvg] = icon(e);
         const open = ['page', 'api'].includes(e.source) ? e.id : '';
         const detailText = e.detail || `${SOURCE[e.source]?.[0] || 'Evento'} · ${e.from || ''} → ${e.to || ''}`;
@@ -119,7 +124,7 @@
       k('backup').innerHTML = `<i>${I.database}</i><span>Última copia</span><em>›</em>
         <b>${backup?.starttime ? day(backup.starttime) : 'Sin copias'}</b><small>${backup ? `vzdump · ${esc(backup.node || '')}` : 'Tareas vzdump de Proxmox'}</small>
         <span class="event-state ${backup?.status === 'OK' ? 'ok' : backup?.status === 'running' ? 'run' : backup ? 'error' : ''}">${backup?.status === 'OK' ? I.check + ' Completada' : backup?.status === 'running' ? 'En proceso' : backup ? 'Con error' : 'Sin datos'}</span>`;
-      const change = list.find(e => ['accion', 'proxmox'].includes(e.source));
+      const change = list.find(e => ['accion', 'proxmox'].includes(e.source) && !isSettings(e));
       k('change').innerHTML = `<i>${I.server}</i><span>Último cambio</span><em>›</em>
         <b>${change ? day(change.ts) : 'Sin cambios'}</b><small>${change ? esc(title(change)) : 'Arranques, paradas y acciones'}</small>
         <span class="event-state run">${change ? 'Aplicado' : 'Informativo'}</span>`;

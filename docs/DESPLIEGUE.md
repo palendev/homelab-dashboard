@@ -46,14 +46,13 @@ Al terminar imprime la URL, por ejemplo `http://192.168.1.30:8080`. **Reserva es
 ```bash
 pct enter <CTID>
 nano /etc/homelab-panel/secrets.env      # tokens (ver comentarios dentro del archivo)
-nano /etc/homelab-panel/config.json      # páginas, APIs, repos, canal
 systemctl restart homelab-panel
 journalctl -u homelab-panel -f           # registro en vivo
 ```
 
 | Secreto | De dónde sale | Lo usa |
 |---|---|---|
-| `PROXMOX_URL`, `PROXMOX_TOKEN` | Los pone `crear-lxc.sh` (`https://192.168.1.250:8006`) | Pestaña Proxmox, check "Proxmox API" |
+| `PROXMOX_URL`, `PROXMOX_TOKEN` | Los pone `crear-lxc.sh` (`https://192.168.1.250:8006`) | Pestaña Servidores, check oculto "Proxmox API" |
 | `API_WEB_TOKEN` | `.env` del Sistema en la VM 105 (`~/jmts/sistema-jmts/.env`) | API "Sistema · API web" |
 | `AGENTE_TOKEN` | Mismo `.env` | API "Sistema · agente de impresión" |
 | `GITHUB_TOKEN` (opcional, necesita Internet) | GitHub → token de grano fino, repos del panel, **Actions: Read-only** + Metadata | Pestaña Workflows, check "GitHub API" |
@@ -84,13 +83,36 @@ Arranca sola en el panel a pantalla completa. Si Chromium se cierra, vuelve a ab
 
 ## 4. Actualizar
 
-En LAB01:
+### Automático (recomendado, se configura una vez)
+
+LAB01 revisa GitHub cada 2 minutos y, si la rama tiene commits nuevos, actualiza el CT 111. Nadie entra a la red de la casa: LAB01 *sale* a GitHub con una **deploy key de solo lectura**.
+
+En LAB01 (`ssh root@192.168.1.250`):
+
+```bash
+# 1) Crear la llave y mostrarla
+ssh-keygen -t ed25519 -N "" -C lab01-panel-deploy -f /root/.ssh/panel_deploy && cat /root/.ssh/panel_deploy.pub
+```
+
+2) GitHub → `palendev/dashboard-homelab-jmts` → **Settings → Deploy keys → Add deploy key**. Título `lab01-panel`, pega la llave y **no** marques «Allow write access».
+
+```bash
+# 3) Clonar con esa llave y activar el temporizador (hace el primer despliegue al momento)
+GIT_SSH_COMMAND="ssh -i /root/.ssh/panel_deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new" \
+  git clone -b rama/eloquent-hawking-9n1dfi git@github.com:palendev/dashboard-homelab-jmts.git /root/panel-auto
+bash /root/panel-auto/deploy/lxc/activar-auto.sh
+```
+
+- Registro: `journalctl -u panel-auto -n 30`. Pausar: `systemctl disable --now panel-auto.timer`.
+- Qué versión corre: `http://192.168.1.30:8080/api/health` → `revision` (el commit corto).
+
+### A mano
 
 ```bash
 cd /root/dashboard-homelab-jmts && bash deploy/lxc/actualizar.sh
 ```
 
-Hace `git pull`, copia al CT y reinstala sin tocar `config.json` ni `secrets.env`. En la mini PC: **Ajustes → Recargar** (o esperar al siguiente reinicio).
+Hace `git pull`, copia al CT y reinstala. **`config.lab.json` del repo se instala como `/etc/homelab-panel/config.json`** (la anterior queda en `config.json.anterior`): las páginas, APIs y servidores se cambian en el repo, no en el CT. `secrets.env` nunca se toca. La pantalla recoge la versión nueva sola en el siguiente sondeo o al recargar.
 
 ## Probar sin nada configurado
 

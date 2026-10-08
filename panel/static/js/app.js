@@ -104,8 +104,26 @@
 
   function heading(tab) {
     $('#tab-sub').textContent = tab.subtitle && Dash.data ? tab.subtitle(Dash.data) : '';
-    $('#brand').innerHTML = tab.id === 'proxmox' ? 'JMTS · <span class="h">Proxmox</span>'
-      : 'JMTS · <span class="h">HomeLab</span> · <span id="host-label">lab01</span>';
+  }
+
+  /* ---------- sonido de alertas (Ajustes → Notificaciones) ----------
+     Pitido local con WebAudio cuando aparece un fallo que no estaba. El navegador solo deja sonar
+     después de un primer toque en la pantalla. */
+  let knownErrors = null, audio = null;
+  function alertSound(d) {
+    const now = new Set(Dash.overall(d).list.filter(x => x.level === 'error').map(x => `${x.source}/${x.name}`));
+    const fresh = knownErrors && [...now].some(k => !knownErrors.has(k));
+    knownErrors = now;
+    if (!fresh || !Dash.settings.alertSound) return;
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      [0, 0.22].forEach(at => {
+        const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + at;
+        o.frequency.value = 880; g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(0.25, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
+        o.connect(g).connect(audio.destination); o.start(t); o.stop(t + 0.2);
+      });
+    } catch (_) { /* sin audio en este navegador */ }
   }
 
   /* ---------- datos ---------- */
@@ -133,6 +151,7 @@
     else if (unread) { pill.className = 'pill run'; pill.querySelector('span').textContent = `${unread} eventos nuevos`; }
     else pill.querySelector('span').textContent = 'Todo en orden';
     $('#refresh').classList.toggle('spin', !!d.summary.checking);
+    alertSound(d);
     maskSensitive();
   }
 

@@ -63,8 +63,8 @@ class ConfigTests(unittest.TestCase):
         checks = self.load([{"name": "Viejo", "url": "http://v"}])
         self.assertEqual(checks[0]["kind"], "page")
 
-    def test_example_config_is_valid(self):
-        server.CONFIG = Path(__file__).resolve().parents[1] / "config.example.json"
+    def test_lab_config_is_valid(self):
+        server.CONFIG = Path(__file__).resolve().parents[1] / "config.lab.json"
         config = server.read_config()
         checks = server.read_checks(config)
         self.assertTrue(any(c["kind"] == "api" for c in checks))
@@ -74,7 +74,17 @@ class ConfigTests(unittest.TestCase):
         # Todo lo que no es "Externas (Internet)" se comprueba por la LAN o con un ${SECRETO}.
         for c in checks:
             if "internet" not in c["group"].lower() and c["id"] != "internet":
-                self.assertRegex(c["url"], r"^(https?://192\.168\.1\.|\$\{)", c["id"])
+                self.assertRegex(c["url"], r"^(https?://192\.168\.1\.|tcp://192\.168\.|\$\{)", c["id"])
+        # Las de infraestructura de las APIs van en la pestaña «Ocultas».
+        self.assertTrue(all(c["hidden"] for c in checks if c["kind"] == "api" and c["group"] == "Infraestructura"))
+        self.assertFalse(any("directo" in c["name"].lower() for c in checks), "sin duplicados «directo»")
+
+    def test_hidden_ip_and_server_kind(self):
+        checks = self.load({"checks": [{"url": "tcp://192.168.1.60:22", "kind": "server", "os": "Debian 12", "ip": "192.168.1.60"},
+                                       {"url": "http://a", "hidden": True}]})
+        self.assertEqual([c["kind"] for c in checks], ["server", "page"])
+        self.assertEqual((checks[0]["os"], checks[0]["ip"]), ("Debian 12", "192.168.1.60"))
+        self.assertEqual([c["hidden"] for c in checks], [False, True])
 
     def test_expand_reports_missing(self):
         os.environ["PANEL_TEST_OK"] = "x"
@@ -116,6 +126,13 @@ class CheckTests(unittest.TestCase):
         via_npm = self.run_check(kind="api", url=self.base + "/host", headers={"Host": "sitio.jmts.lan"}, expect=200)
         self.assertEqual(via_npm[0], "up")
 
+    def test_tcp_server_check(self):
+        port = self.httpd.server_address[1]
+        up = self.run_check(kind="server", url=f"tcp://127.0.0.1:{port}")
+        self.assertEqual(up[0], "up")
+        self.assertIsNotNone(up[1])
+        self.assertEqual(self.run_check(kind="server", url="tcp://127.0.0.1:1")[0], "down")
+
     def test_api_unexpected_and_invalid(self):
         self.assertEqual(self.run_check(kind="api", url=self.base + "/nada", expect=200)[0], "degraded")
         self.assertEqual(self.run_check(url="ftp://x")[0], "invalid")
@@ -127,6 +144,13 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(server.Proxmox._ip_values({"data": [
             {"ip-addresses": [{"ip-address": "192.168.1.30"}, {"ip-address": "127.0.0.1"}, {"ip-address": "169.254.2.1"}]}
         ]}), ["192.168.1.30"])
+
+    def test_shared_storage_counted_once(self):
+        storage = [{"storage": "truenas", "node": "lab01", "shared": 1, "disk": 1, "maxdisk": 10},
+                   {"storage": "truenas", "node": "sunny", "shared": 1, "disk": 1, "maxdisk": 10},
+                   {"storage": "local-lvm", "node": "lab01", "shared": 0, "disk": 1, "maxdisk": 5},
+                   {"storage": "local-lvm", "node": "sunny", "shared": 0, "disk": 1, "maxdisk": 5}]
+        self.assertEqual(sum(s["maxdisk"] for s in server.Proxmox.unique_storage(storage)), 20)
 
     def test_unconfigured_integration(self):
         with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as fh:
@@ -201,14 +225,14 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(status, 200)
         for key in ("version", "host", "panel", "checks", "summary", "integrations", "events"):
             self.assertIn(key, data)
-        for key in ("page", "api", "last_check", "interval"):
+        for key in ("page", "api", "server", "last_check", "interval"):
             self.assertIn(key, data["summary"])
         self.assertEqual(set(data["integrations"]), {"proxmox", "github", "youtube"})
 
     def test_static_and_private_files(self):
         self.assertEqual(self.get("/")[0], 200)
         self.assertEqual(self.get("/fonts/Geist-Variable.woff2")[0], 200)
-        for private in ("/server.py", "/config.example.json", "/../server.py"):
+        for private in ("/server.py", "/config.lab.json", "/../server.py"):
             with self.assertRaises(Exception):
                 self.get(private)
 

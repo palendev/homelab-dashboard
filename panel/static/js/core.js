@@ -118,19 +118,20 @@
       end: 'Externo', go: ['paginas', { open: 'internet' }] });
     for (const c of d.checks || []) {
       if (c.status === 'up' || (offline && Dash.isExternal(c))) continue;
-      out.push({ level: checkLevel(c.status), name: c.name, source: c.kind === 'api' ? 'API' : 'Página',
+      const [source, tab] = c.kind === 'api' ? ['API', 'apis'] : c.kind === 'server' ? ['Servidor', 'proxmox'] : ['Página', 'paginas'];
+      out.push({ level: checkLevel(c.status), name: c.name, source,
         text: c.detail || checkText(c.status), end: checkText(c.status), ts: c.changed_at, critical: c.critical,
-        go: [c.kind === 'api' ? 'apis' : 'paginas', { open: c.id }] });
+        go: c.kind === 'server' ? [tab] : [tab, { open: c.id, filter: c.hidden ? 'hidden' : undefined }] });
     }
     const it = d.integrations || {};
-    const labels = { proxmox: ['Proxmox', 'proxmox'], github: ['GitHub', 'workflows'], youtube: ['YouTube', 'canal'] };
+    const labels = { proxmox: ['Proxmox (Servidores)', 'proxmox'], github: ['GitHub', 'workflows'], youtube: ['YouTube', 'canal'] };
     for (const [key, [name, tab]] of Object.entries(labels)) {
       const i = it[key];
       if (offline && EXTERNAL.has(key)) continue;
       if (i?.configured && i.ok === false) out.push({ level: 'warn', name, source: 'Integración', text: i.error, end: 'Error', go: [tab] });
     }
     for (const n of it.proxmox?.data?.nodes || []) {
-      if (n.status !== 'online') out.push({ level: 'error', name: `Nodo ${n.node}`, source: 'Proxmox', text: 'Nodo fuera de línea', end: 'Offline', critical: true, go: ['proxmox'] });
+      if (n.status !== 'online') out.push({ level: 'error', name: `Nodo ${n.node}`, source: 'Servidor', text: 'Nodo fuera de línea', end: 'Offline', critical: true, go: ['proxmox'] });
     }
     for (const r of offline ? [] : it.github?.data?.repos || []) {
       if (!r.access) out.push({ level: 'warn', name: r.repo, source: 'GitHub', text: r.error, end: 'Sin acceso', go: ['workflows'] });

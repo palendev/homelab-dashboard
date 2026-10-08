@@ -28,15 +28,15 @@ Principios:
 9. **Modo grabación.** Un interruptor oculta **todas** las IPs de la pantalla para grabar contenido de JordanTechRD. Normalmente se ven (T-13).
 10. **Primero se prueba desde el iPad** abriendo `http://IP-DEL-CT:8080`. El kiosco de la mini PC viene después, cuando llegue el equipo.
 
-## 2. Estado actual (v3.1.0)
+## 2. Estado actual (v3.2.0)
 
 | Pestaña | Archivo | Fuente | Qué muestra |
 |---|---|---|---|
 | Inicio | `tabs/inicio.js` | todo | Estado global y 6 tarjetas: Páginas, APIs, Workflows, Proxmox, JordanTechRD y Actividad. Lista "Requiere atención" agregada de todas las fuentes (`Dash.issues`). |
 | Páginas | `tabs/paginas.js` → `lib/checks.js` | `checks` `kind:"page"` | Rejilla con filtros por grupo, latencia, % disponible, últimas 30 comprobaciones; hoja de detalle. |
-| APIs | `tabs/apis.js` → `lib/checks.js` | `checks` `kind:"api"` | Igual, más **permisos**: 401/403 = "Sin permiso", secreto ausente = "Falta secreto". |
+| APIs | `tabs/apis.js` → `lib/checks.js` | `checks` `kind:"api"` | Igual, más **permisos**: 401/403 = "Sin permiso", secreto ausente = "Falta secreto". Las de `"hidden": true` (Infraestructura) solo salen en el chip «Ocultas». |
 | Workflows | `tabs/workflows.js` | GitHub Actions API | Último run de cada workflow por repo, filtros (fallidos, en curso, por repo) y detalle. Repos sin acceso marcados. |
-| Proxmox | `tabs/proxmox.js` | `/api2/json/cluster/resources` | Nodos (CPU, RAM, uptime), almacenamiento, VMs/LXC con filtros y detalle. |
+| Servidores | `tabs/proxmox.js` (id `proxmox`) | `/api2/json/cluster/resources` + checks `kind:"server"` | Nodos de Proxmox (CPU, RAM, uptime), servidores sueltos sin Proxmox (Debian…, comprobados por TCP), almacenamiento (los compartidos cuentan una vez), VMs/LXC con filtros, IP y botones de encendido. |
 | Canal | `tabs/canal.js` | YouTube Data API v3 | Suscriptores, vistas, vídeos y últimos 6 vídeos con métricas. |
 | Actividad | `tabs/actividad.js` | SQLite local | Historial persistente de estados/acciones, actividad por hora, disponibilidad y últimas copias `vzdump`. |
 | Ajustes (⚙) | `tabs/ajustes.js` | — | Vuelta a Inicio, atenuación nocturna, estado de cada integración y del LXC. Fuera del rail (`rail: false`). |
@@ -51,12 +51,14 @@ Despliegue listo: `deploy/lxc/crear-lxc.sh` (crea el CT y el token de Proxmox), 
 deploy/
 ├── instalar.sh               # dentro del CT (o cualquier Debian): /opt/homelab-panel/app + systemd
 ├── lxc/crear-lxc.sh          # en LAB01: crea el CT, instala, crea panel@pve!lectura
-├── lxc/actualizar.sh         # en LAB01: git pull + copiar + reinstalar
+├── lxc/actualizar.sh         # en LAB01: git pull + copiar + reinstalar (instala config.lab.json como config.json)
+├── lxc/activar-auto.sh       # en LAB01, una vez: llave de despliegue (solo lectura) + temporizador cada 2 min
+├── lxc/auto-actualizar.sh    # lo corre el temporizador: si la rama cambió, actualiza el CT
 └── visor/kiosco.sh            # en la mini PC: autologin + cage + Chromium kiosk
 docs/DESPLIEGUE.md · docs/capturas/
 panel/
 ├── server.py                 # API + estáticos (solo static/) + hilos de fondo
-├── config.example.json       # checks reales de JMTS + integraciones
+├── config.lab.json           # configuración REAL del homelab; se instala en cada despliegue
 ├── secrets.env.example       # qué secretos hay y de dónde salen
 ├── tests/test_server.py      # python3 -m unittest discover tests
 └── static/
@@ -80,7 +82,7 @@ Servidor: `SystemSampler` (2 s), `CheckMonitor` paralelo con latencia alta confi
 | Método | Ruta | Respuesta |
 |---|---|---|
 | GET | `/api/status` | Instantánea completa (abajo). |
-| GET | `/api/health` | `{"ok": true, "version": "3.0.0"}` |
+| GET | `/api/health` | `{"ok": true, "version": "3.2.0", "revision": "abc1234"}` |
 | POST | `/api/check` | `202` · revisa ya checks e integraciones. |
 | POST | `/api/unlock` | `X-Panel: 1` + `{"pin":"…"}` · sesión de acciones con PIN durante 5 min. |
 | POST | `/api/action` | `X-Panel: 1` + token de sesión · acciones Proxmox sobre guests del último sondeo. |
@@ -90,7 +92,8 @@ Servidor: `SystemSampler` (2 s), `CheckMonitor` paralelo con latencia alta confi
 
 ```jsonc
 {
-  "version": "3.0.0", "host": "homelab-panel", "ip": "192.168.1.30", "timestamp": "ISO-8601 UTC",
+  "version": "3.2.0", "revision": "abc1234",   // commit desplegado (archivo REVISION)
+  "host": "homelab-panel", "ip": "192.168.1.30", "timestamp": "ISO-8601 UTC",
   "panel": {                                   // el propio LXC
     "uptime": 0, "cpu": 3, "cores": 1, "load": [0.04, 0.03, 0.01],
     "memory": {"total": 0, "used": 0, "percent": 12},
@@ -99,7 +102,10 @@ Servidor: `SystemSampler` (2 s), `CheckMonitor` paralelo con latencia alta confi
     "cpu_history": [3, 4]
   },
   "checks": [{
-    "id": "api-web", "kind": "page|api", "name": "Sistema · API web", "url": "http://…/${VAR}",  // sin expandir
+    "id": "api-web", "kind": "page|api|server", "name": "Sistema · API web", "url": "http://…/${VAR} | tcp://IP:22",  // sin expandir
+    "host": "sistema.jmtranscendsolutions.com",  // cabecera Host (vía NPM); los demás headers nunca se envían
+    "ip": "192.168.1.242:3000",                     // dónde vive de verdad (se muestra; el modo grabación la oculta)
+    "hidden": false, "os": "Debian 12", "icon": "shield",
     "group": "Sistema JMTS", "description": "", "critical": true, "verify_tls": true, "expect": 200,
     "authenticated": true, "slow_ms": 500,     // latencia por encima del umbral se muestra como degraded
     "status": "up|down|auth|degraded|invalid|config", "detail": "Token rechazado (401)",
@@ -109,6 +115,7 @@ Servidor: `SystemSampler` (2 s), `CheckMonitor` paralelo con latencia alta confi
   "summary": {
     "page": {"total": 9, "up": 8, "down": 1, "warn": 0, "critical_down": 0},
     "api":  {"total": 5, "up": 4, "down": 0, "warn": 1, "critical_down": 0},
+    "server": {"total": 0, "up": 0, "down": 0, "warn": 0, "critical_down": 0},
     "last_check": 0, "checking": false, "interval": 30
   },
   "integrations": {                           // misma envoltura para todas
@@ -126,7 +133,7 @@ Servidor: `SystemSampler` (2 s), `CheckMonitor` paralelo con latencia alta confi
   },
   "activity": {"today": 0, "by_source": {}, "hours": [0], "events": [], "latest_backup": null},
   "settings": {"checkInterval": 30, "recording": false, "retentionDays": 30},
-  "events": [{"ts": 0, "source": "page|api|workflow|proxmox|accion|backup", "id": "api-web | repo#workflowId | lab01/105",
+  "events": [{"ts": 0, "source": "page|api|server|workflow|proxmox|accion|backup",   // accion con id "settings" = ajustes guardados "id": "api-web | repo#workflowId | lab01/105",
               "service": "", "from": "up", "to": "down", "level": "ok|warn|error", "detail": ""}]   // más reciente primero
 }
 ```
@@ -169,7 +176,7 @@ Cada integración incluye `enabled`, que refleja su ajuste en `config.json`; si 
 
 Luego: `<script>` en `index.html`, estilos en un bloque propio de `app.css`, y si debe sumar problemas a Inicio, añádelo en `Dash.issues` (`core.js`).
 
-**Integración nueva** (`server.py`): subclase de `Integration` con `key`, `interval` y `fetch(cfg)`. Lee secretos con `require(cfg, "campo")`. Lanza `IntegrationError(mensaje, pista)` para errores que entiende una persona. Llama a `record_event(...)` si hay cambios de estado. Regístrala en `INTEGRATIONS`, añade su bloque a `config.example.json` y `secrets.env.example`, y actualiza §4, `demo.js` y los tests.
+**Integración nueva** (`server.py`): subclase de `Integration` con `key`, `interval` y `fetch(cfg)`. Lee secretos con `require(cfg, "campo")`. Lanza `IntegrationError(mensaje, pista)` para errores que entiende una persona. Llama a `record_event(...)` si hay cambios de estado. Regístrala en `INTEGRATIONS`, añade su bloque a `config.lab.json` y `secrets.env.example`, y actualiza §4, `demo.js` y los tests.
 
 **Página o API nueva**: solo `config.json`, sin código.
 
@@ -208,7 +215,7 @@ Estados: `pendiente` · `en curso` · `bloqueada` · `hecho`. *Sugerido* es solo
 | T-01 | **Crear el LXC en LAB01 con una IP fija libre** y dejarlo funcionando con datos reales (pasos abajo) | Codex | Codex | bloqueada | CT 111 activo en `192.168.1.30:8080` (IP fija), MAC `AA:BB:CC:00:00:05`. Despliegue, tokens y checks completados; falta la reserva DHCP en OPNsense. Detalle en §11. |
 | T-02 | **Probar `kiosco.sh` en la mini PC** con la pantalla: táctil por USB-C, modo 1280×400, arranque sin teclado | Codex | | bloqueada | Cuando llegue la mini PC. Si `cage` no elige 1280×400, forzar el modo con `wlr-randr`. |
 | T-03 | **Persistencia**: historial y eventos en SQLite (stdlib) en `/var/lib/homelab-panel/`, para que sobrevivan reinicios; disponibilidad 24 h / 7 d; retención configurable | Codex | Codex | hecho | SQLite local, actividad horaria, retención 7/30/90 días y disponibilidad; `/api/status` sirve el estado en memoria. |
-| T-04 | **Checks avanzados**: palabra clave en el cuerpo, JSON (`"json": {"ok": true}`), TCP (`tcp://host:puerto`), ping | Codex | | pendiente | Retrocompatible con `checks`. |
+| T-04 | **Checks avanzados**: palabra clave en el cuerpo, JSON (`"json": {"ok": true}`), TCP (`tcp://host:puerto`), ping | Codex | | pendiente | TCP ya hecho (T-20). Falta palabra clave, JSON y ping. |
 | T-05 | **Pestaña TrueNAS**: pools, capacidad, alertas, último snapshot/replicación (API v2.0 con API key) | Codex + Jordan | | pendiente | Ver P-02. |
 | T-06 | **Copias de seguridad**: último respaldo del Sistema (contenedor `backup`, 03:00) y de Proxmox (vzdump / PBS) | Jordan | | pendiente | En Proxmox: `/cluster/backup` + tareas `vzdump` en `/nodes/{n}/tasks`. Ver P-04. |
 | T-07 | **Notificaciones** de caídas críticas (ntfy / Telegram) con antirrebote | Codex | | pendiente | Ver P-03. |
@@ -222,6 +229,8 @@ Estados: `pendiente` · `en curso` · `bloqueada` · `hecho`. *Sugerido* es solo
 | T-16 | **Ocultar pestañas apagadas**: si `github` o `youtube` tienen `"enabled": false`, Workflows y Canal no salen en el rail | Codex | Codex | hecho | `integrations.*.enabled` expuesto; Workflows/Canal se ocultan cuando la integración está apagada. |
 | T-17 | **Ajustes en el servidor**: `GET` y `POST /api/settings`, en `/var/lib/homelab-panel/settings.json` (con `StateDirectory`), editables desde la pantalla Ajustes del mockup, con PIN para Seguridad | Codex | Codex | hecho | La mini PC y el iPad comparten los ajustes locales. |
 | T-18 | **Latencia alta** (`slow_ms` por check, por defecto 500): latencia en rojo y aviso "Latencia alta" | Codex | Codex | hecho | Los checks lentos pasan a `degraded` y muestran latencia y umbral. |
+| T-20 | **Ronda de Jordan (v3.2)**: «Proxmox» → «Servidores» con servidores sueltos por TCP; APIs de Infraestructura ocultas; Páginas por categoría sin duplicados «directo»; IP real en cada tarjeta; logos JMTS + palen.dev; Inicio sin «lab01» ni «Revisado hace…»; almacenamiento sin contar dos veces el compartido; PIN siempre pedido al cambiar seguridad; Notificaciones más pequeña y sonido de alertas | Jordan | Jordan | hecho | Ver bitácora. |
+| T-21 | **Despliegue automático**: `activar-auto.sh` en LAB01 (llave de despliegue de solo lectura + `panel-auto.timer`) | Jordan | Jordan | pendiente | Una sola vez; luego cada push a la rama se instala solo en el CT 111 en ≤ 2 min. Pasos en `docs/DESPLIEGUE.md`. |
 | T-19 | **Última copia**: tareas `vzdump` de Proxmox (`/nodes/{n}/tasks?typefilter=vzdump`) para la tarjeta de Actividad | Codex | Codex | hecho | Verificado que Proxmox devuelve tareas `vzdump` correctas; se consulta en ambos nodos. |
 
 ### T-01 · pasos para crear el LXC (Codex)
@@ -296,11 +305,21 @@ Estados: `pendiente` · `en curso` · `bloqueada` · `hecho`. *Sugerido* es solo
 | P-07 | ¿Botones de acción? | **Respondida**: sí, el panel es interactivo (T-11). |
 | P-08 | ¿Qué VMs/CT se pueden apagar? | **Respondida**: todas (control total). 105 y 200 piden doble confirmación. |
 | P-09 | IP del CT del panel | **Respondida**: Codex elige una IP fija libre fuera del rango DHCP y se reserva en OPNsense. |
+| P-11 | ¿IPs de «APP01», «Core01» y demás de Infraestructura? ¿Qué otros subdominios tiene palen.dev? ¿Hay servidores Debian sin Proxmox? | Pendiente. Se añaden en `config.lab.json` (Debian: `kind: "server"`, `url: "tcp://IP:22"`). Filem.de salió del mockup de ejemplo y se quitó. |
 | P-10 | ¿Qué servicio DHCP usa OPNsense (Kea, ISC o Dnsmasq) y cuál es el rango de la LAN? | Jordan confirma usar `.30` dentro de `192.168.1.0/24` y ajustar DHCP después. La reserva queda pendiente; OPNsense exige aceptar manualmente su certificado local. |
 
 ## 11. Bitácora
 
 Formato: `AAAA-MM-DD · agente · tarea · resumen`. Lo más reciente arriba.
+
+- 2026-10-08 · Jordan · T-20 / T-21 · Ronda de cambios de Jordan tras desplegar T-14 (v3.2.0):
+  - `config.example.json` → **`config.lab.json`** (la config real) y `instalar.sh` la copia a `/etc/homelab-panel/config.json` en cada despliegue (la anterior queda en `config.json.anterior`; `secrets.env` no se toca). Páginas: JMTS (principal, tienda, sistema), JM Fideliza (principal, app, jmf.lu), JM Employee, Jordan (jordanpalen.com, link.), palen.dev (web, administración), Infraestructura (NPM, Proxmox lab01/sunny). Sin «directo» ni Filem.de. Cada check lleva `ip` (servicio real) para mostrarla.
+  - Pestaña **Servidores** (antes Proxmox): checks `kind: "server"` por TCP (`tcp://IP:22`) para Debian sin Proxmox, junto a los nodos. Almacenamiento compartido contado una vez (era el «3 TB libres»).
+  - APIs `hidden: true` (Proxmox API, NPM API) en el chip «Ocultas».
+  - Marca: logos JMTS (fondo negro) + palen.dev, «JMTS · palen.dev · HomeLab»; sin «lab01». Inicio: sin «Revisado hace…», tercer dato = Servidores x/y, «X libres de Y».
+  - Modo grabación: ahora hay IPs en Páginas/APIs/Servidores; probado 14→0, 5→0 y 16→0.
+  - Ajustes: Guardar/Restablecer junto al título; toda la fila cambia el interruptor; sin «›» decorativos; Notificaciones = sonido + historial; **el PIN se pide siempre** al cambiar PIN/confirmaciones (antes no se pedía con «Solicitar PIN» apagado y el servidor lo rechazaba). Sonido de alertas implementado (WebAudio, sin Internet).
+  - Despliegue automático (`activar-auto.sh`, `auto-actualizar.sh`) y `REVISION` en `/api/health`. 18 tests OK.
 
 - 2026-10-08 · Jordan · T-14 · Rediseño **fiel a los mockups** sobre el trabajo de Codex (se conservan PIN, acciones, IPs, ajustes en servidor y actividad persistente):
   - CSS reescrito en píxeles del mockup (alto 667). `app.js` → `fit()` escala el lienzo con `zoom`: 1280×400 = 0,6 (idéntico a la imagen); iPad horizontal lienzo ≥1700 (`body.mid`, 2 columnas de VMs); vertical `body.narrow` (rail abajo, scroll).

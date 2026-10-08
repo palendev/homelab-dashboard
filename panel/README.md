@@ -15,17 +15,17 @@ En producción la configuración vive en `/etc/homelab-panel/` (ver [`../docs/DE
 
 ## Uso táctil
 
-- **Rail izquierdo**: Inicio, Páginas, APIs, Workflows, Proxmox, Canal y Actividad. El número rojo/ámbar es la cantidad de fallos o avisos.
-- **⚙** abre Ajustes. **⟳** fuerza una revisión de todo.
+- **Rail izquierdo**: Inicio, Páginas, APIs, Workflows, Servidores, Canal, Actividad y Ajustes. El número rojo/ámbar es la cantidad de fallos o avisos.
+- **⟳** fuerza una revisión de todo. **👁** activa el modo grabación (oculta IPs y MAC).
 - **Tocar un resumen lleva a su detalle**: el estado general y la píldora de arriba abren el primer problema. Cada página, API, workflow o VM abre una hoja con los datos.
 - **Deslizar** a izquierda o derecha cambia de pestaña.
 - Tras 2 minutos sin uso vuelve a Inicio. De 22:00 a 07:00 se atenúa (configurable en Ajustes).
 
 ## config.json
 
-Parte de [`config.example.json`](config.example.json), que ya trae los servicios de JMTS.
+[`config.lab.json`](config.lab.json) es la configuración real y se instala como `/etc/homelab-panel/config.json` en cada despliegue: los cambios se hacen en el repo.
 
-### checks: páginas y APIs
+### checks: páginas, APIs y servidores
 
 ```json
 {"id": "api-web", "kind": "api", "name": "Sistema · API web",
@@ -36,8 +36,11 @@ Parte de [`config.example.json`](config.example.json), que ya trae los servicios
 
 | Campo | Uso |
 |---|---|
-| `kind` | `page` (pestaña Páginas) o `api` (pestaña APIs). |
-| `name`, `url` | Obligatorios. `http://` o `https://`. Admite `${SECRETO}`. |
+| `kind` | `page` (Páginas), `api` (APIs) o `server` (Servidores: un Debian sin Proxmox, `url: "tcp://IP:22"`). |
+| `name`, `url` | Obligatorios. `http://`, `https://` o `tcp://`. Admite `${SECRETO}`. |
+| `ip` | IP:puerto real del servicio, para mostrarla (la URL puede ir por NPM). Se oculta en modo grabación. |
+| `hidden` | `true` la guarda en el chip «Ocultas» (sigue comprobándose y avisando). |
+| `os` | Texto del sistema en servidores (`Debian 12`). |
 | `headers` | Cabeceras; los valores admiten `${SECRETO}`. Se marcan con 🔑 y nunca se envían al navegador. |
 | `expect` | Código HTTP esperado (número o lista). |
 | `method` | `GET` por defecto. |

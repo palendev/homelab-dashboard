@@ -7,51 +7,50 @@
   const OWNER = 'ajustes';
   const SECURITY = ['requestPin', 'confirmRestart', 'confirmShutdown', 'newPin'];
   const defaults = { checkInterval: 30, manualRefreshSeconds: 5, requestPin: true, brightness: 78, nightMode: true, theme: 'dark',
-    recording: false, retentionDays: 30, alertSound: false, notificationChannel: 'screen', confirmRestart: true, confirmShutdown: true };
+    recording: false, retentionDays: 30, alertSound: false, confirmRestart: true, confirmShutdown: true };
   let dirty = {}, status = '';
   let pinFlow = null;          // { step: 'current'|'new'|'repeat', current, next, pin, reason }
 
   const val = k => (k in dirty ? dirty[k] : Dash.settings[k] ?? defaults[k]);
-  const row = (icon, title, sub, control, attrs = '') => `<div class="setting-row" ${attrs}>${I[icon]}<span class="row-main"><b>${esc(title)}</b><small>${esc(sub)}</small></span>${control}<span class="chev">›</span></div>`;
+  const row = (icon, title, sub, control) => `<div class="setting-row">${I[icon]}<span class="row-main"><b>${esc(title)}</b><small>${esc(sub)}</small></span>${control}</div>`;
   const toggle = k => `<button class="switch-btn" data-toggle="${k}" role="switch" aria-checked="${!!val(k)}" type="button"><span class="switch"></span></button>`;
   const select = (k, opts) => `<select class="setting-select" data-setting="${k}">${opts.map(([v, l]) => `<option value="${v}" ${String(val(k)) === String(v) ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
   const seg = (k, opts) => `<div class="seg">${opts.map(([v, l]) => `<button data-seg="${k}" data-value="${v}" aria-pressed="${String(val(k)) === String(v)}" type="button">${l}</button>`).join('')}</div>`;
-  const card = (icon, title, sub, body) => `<section class="settings-card"><header><i>${I[icon]}</i><div><b>${title}</b><small>${sub}</small></div></header>${body}</section>`;
+  const card = (icon, title, sub, body, cls = '') => `<section class="settings-card ${cls}"><header><i>${I[icon]}</i><div><b>${title}</b><small>${sub}</small></div></header>${body}</section>`;
 
   function page() {
     return `<div class="settings-page">
       <div class="settings-grid">
-        ${card('search', 'Comprobación', 'Configuración del monitoreo de servicios',
+        ${card('search', 'Comprobación', 'Monitoreo de páginas, APIs y servidores',
           row('clock', 'Intervalo de comprobación', 'Frecuencia de verificación de servicios', select('checkInterval', [[15, '15 s'], [30, '30 s'], [60, '60 s'], [120, '2 min']]))
           + row('restart', 'Tiempo de refresco manual', 'Caché antes de nueva comprobación', select('manualRefreshSeconds', [[2, '2 s'], [5, '5 s'], [10, '10 s'], [30, '30 s']])))}
         ${card('shield', 'Seguridad', 'Protege el acceso y las acciones críticas',
           row('lock', 'Solicitar PIN para reiniciar y apagar', 'Requiere PIN en acciones críticas', toggle('requestPin'))
-          + row('lock', 'Cambiar PIN', 'PIN actual configurado', `<button class="pin-dots" data-pin-change type="button"><i></i><i></i><i></i><i></i></button>`))}
+          + row('lock', 'Cambiar PIN', 'Pide el actual y el nuevo dos veces', `<button class="pin-dots" data-pin-change type="button"><i></i><i></i><i></i><i></i><span class="chev">›</span></button>`))}
         ${card('monitor', 'Pantalla', 'Preferencias de visualización',
           row('sun', 'Brillo pantalla', 'Ajusta el brillo de la interfaz', `<input class="range" data-setting="brightness" type="range" min="30" max="100" value="${val('brightness')}"><span class="range-val" data-k="bright">${val('brightness')} %</span>`)
           + row('moon', 'Modo nocturno', 'Atenúa la pantalla de noche', toggle('nightMode'))
-          + row('palette', 'Tema', 'Apariencia de la interfaz', seg('theme', [['dark', 'Oscuro'], ['contrast', 'Contraste alto']])))}
-        ${card('camera', 'Grabación', 'Opciones de privacidad y grabación',
-          row('eyeOff', 'Ocultar IPs al grabar', 'Enmascara direcciones IP en capturas', toggle('recording'))
-          + row('list', 'Conservar eventos', 'Tiempo de retención del historial', select('retentionDays', [[7, '7 días'], [30, '30 días'], [90, '90 días']])))}
-        ${card('bell', 'Notificaciones', 'Alertas en esta pantalla · sin Internet',
-          row('speaker', 'Sonido de alertas', 'Reproduce sonido en nuevas alertas', toggle('alertSound'))
-          + row('bell', 'Canal de notificaciones', 'Dónde mostrar las alertas', seg('notificationChannel', [['screen', 'Pantalla'], ['sound', 'Sonido']])))}
+          + row('palette', 'Tema', 'Apariencia de la interfaz', seg('theme', [['dark', 'Oscuro'], ['contrast', 'Contraste alto']])), 'tall')}
+        ${card('camera', 'Grabación', 'Privacidad al grabar para el canal',
+          row('eyeOff', 'Ocultar IPs y MAC', 'También con el ojo de arriba', toggle('recording')), 'short')}
         ${card('alert', 'Acciones críticas', 'Gestión de operaciones de alto riesgo',
           row('power', 'Confirmar reinicio', 'Mantener pulsado para reiniciar', toggle('confirmRestart'))
           + row('trash', 'Confirmar apagado', 'Mantener pulsado para apagar', toggle('confirmShutdown')))}
-      </div>
-      <div class="settings-footer">
-        <button class="save" data-save type="button">${I.save}<span><b>Guardar cambios</b><small data-k="status">Aplicar la configuración actual</small></span></button>
-        <button data-reset type="button">${I.restart}<span><b>Restablecer</b><small>Volver a valores por defecto</small></span></button>
+        ${card('bell', 'Notificaciones', 'Alertas e historial',
+          row('speaker', 'Sonido de alertas', 'Pitido al aparecer un fallo nuevo', toggle('alertSound'))
+          + row('list', 'Conservar eventos', 'Historial de Actividad', select('retentionDays', [[7, '7 días'], [30, '30 días'], [90, '90 días']])))}
       </div></div>`;
   }
+  // Guardar y Restablecer van junto al título: así las filas de abajo tienen altura de dedo.
+  const actions = () => Dash.setHeading(OWNER, `<div class="settings-actions">
+      <button class="btn primary" data-save type="button">${I.save} Guardar</button>
+      <button class="btn" data-reset type="button">${I.restart} Restablecer</button></div>`);
 
   /* Teclado numérico para el PIN (cambiar PIN o confirmar ajustes de seguridad). */
   function pinSheet(msg = '') {
     const f = pinFlow;
     const title = f.step === 'current' ? 'PIN actual' : f.step === 'new' ? 'Nuevo PIN' : 'Repite el nuevo PIN';
-    const text = f.reason === 'save' ? 'Los ajustes de seguridad necesitan el PIN actual.' : f.step === 'current' ? 'Para cambiar el PIN, primero introduce el actual.' : 'Entre 4 y 12 dígitos.';
+    const text = f.reason === 'save' ? 'Los ajustes de seguridad (PIN y confirmaciones) siempre necesitan el PIN actual.' : f.step === 'current' ? 'Para cambiar el PIN, primero introduce el actual.' : 'Entre 4 y 12 dígitos.';
     const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'Borrar', '0', 'C'];
     return `<div class="confirm"><div>
         <div class="label">Seguridad</div><h2>${title}</h2><p>${esc(text)}</p>
@@ -64,7 +63,8 @@
 
   async function save(el, currentPin) {
     const securityTouched = SECURITY.some(k => k in dirty);
-    if (securityTouched && currentPin === undefined && Dash.settings.requestPin !== false) {
+    // Siempre: aunque «Solicitar PIN» esté apagado, nadie puede reactivarlo/cambiarlo sin el PIN.
+    if (securityTouched && currentPin === undefined) {
       pinFlow = { step: 'current', reason: 'save', pin: '' };
       return Dash.sheet.open(pinSheet(), OWNER);
     }
@@ -77,7 +77,7 @@
       if (pinFlow) { pinFlow.pin = ''; pinFlow.step = 'current'; return Dash.sheet.update(pinSheet(err.message), OWNER); }
       Dash.toast(err.message, 'error');
     }
-    el.querySelector('[data-k="status"]').textContent = status;
+    document.getElementById('tab-sub').textContent = status;
   }
 
   Dash.registerTab({
@@ -94,8 +94,18 @@
         if (k === 'brightness') el.querySelector('[data-k="bright"]').textContent = `${input.value} %`;
         document.getElementById('tab-sub').textContent = 'Cambios sin guardar';
       });
+      document.getElementById('heading-slot').addEventListener('click', e => {
+        if (Dash.current !== OWNER) return;
+        if (e.target.closest('[data-save]')) save(el);
+        if (e.target.closest('[data-reset]')) {
+          dirty = { ...defaults }; delete dirty.recording;
+          el.innerHTML = page();
+          document.getElementById('tab-sub').textContent = 'Valores por defecto · pulsa Guardar';
+        }
+      });
       el.addEventListener('click', e => {
-        const t = e.target.closest('[data-toggle]');
+        // Tocar cualquier parte de una fila con interruptor lo cambia (objetivo táctil grande).
+        const t = e.target.closest('[data-toggle]') || (!e.target.closest('button,select,input') && e.target.closest('.setting-row')?.querySelector('[data-toggle]'));
         if (t) { const v = t.getAttribute('aria-checked') !== 'true'; t.setAttribute('aria-checked', String(v)); dirty[t.dataset.toggle] = v; }
         const s = e.target.closest('[data-seg]');
         if (s) {
@@ -104,12 +114,6 @@
         }
         if (t || s) document.getElementById('tab-sub').textContent = 'Cambios sin guardar';
         if (e.target.closest('[data-pin-change]')) { pinFlow = { step: 'current', reason: 'change', pin: '' }; Dash.sheet.open(pinSheet(), OWNER); }
-        if (e.target.closest('[data-save]')) save(el);
-        if (e.target.closest('[data-reset]')) {
-          dirty = { ...defaults }; delete dirty.recording;
-          el.innerHTML = page();
-          document.getElementById('tab-sub').textContent = 'Valores por defecto · pulsa Guardar';
-        }
       });
       document.getElementById('sheet-body').addEventListener('click', async e => {
         if (Dash.sheet.owner !== OWNER || !pinFlow) return;
@@ -135,7 +139,10 @@
       Dash.on('sheet-closed', () => { pinFlow = null; });
     },
 
+    onShow() { actions(); },
+
     render(d, el) {
+      actions();
       if (Object.keys(dirty).length || el.contains(document.activeElement)) return;
       el.innerHTML = page();
     },

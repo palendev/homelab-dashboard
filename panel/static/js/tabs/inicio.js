@@ -1,14 +1,14 @@
 /* Pestaña Inicio (docs/diseno/00-inicio.png): estado general, 6 tarjetas y "Requiere atención". */
 (function () {
   'use strict';
-  const { esc, ago, checkLevel, clamp, bytes, duration } = Dash.util;
+  const { esc, ago, checkLevel, clamp, bytes } = Dash.util;
   const I = Dash.icons;
 
   const TILES = [
-    ['pages', 'paginas', 'Páginas', 'globe'], ['apis', 'apis', 'APIs', 'code'], ['pve', 'proxmox', 'Proxmox', 'server'],
+    ['pages', 'paginas', 'Páginas', 'globe'], ['apis', 'apis', 'APIs', 'code'], ['pve', 'proxmox', 'Servidores', 'server'],
     ['cpu', 'proxmox', 'CPU', 'cpu'], ['ram', 'proxmox', 'RAM', 'memory'], ['storage', 'proxmox', 'Almacenamiento', 'database'],
   ];
-  const SOURCE_ICON = { 'Página': 'globe', API: 'shield', Proxmox: 'server', Workflow: 'workflow', 'Integración': 'alert', Red: 'globe', GitHub: 'workflow' };
+  const SOURCE_ICON = { 'Página': 'globe', API: 'shield', Proxmox: 'server', Servidor: 'server', Workflow: 'workflow', 'Integración': 'alert', Red: 'globe', GitHub: 'workflow' };
 
   function checksTile(list) {
     const up = list.filter(c => c.status === 'up').length;
@@ -40,30 +40,31 @@
     const on = pve.guests.filter(g => g.status === 'running').length;
     const nodesTxt = pve.nodes.length > 1 ? `${online.length}/${pve.nodes.length} nodos` : `${pve.nodes[0]?.node || 'nodo'} ${online.length ? 'en línea' : 'caído'}`;
     out.pve = { value: `${on}<small>/${pve.guests.length}</small>`, cls: online.length < pve.nodes.length ? 'error' : '', ic: 'p',
-      desc: `encendidas · ${nodesTxt}`, extra: `<div class="dots">${pve.guests.map(g => `<i class="${g.status === 'running' ? '' : 'off'}"></i>`).join('')}</div>` };
+      desc: `VMs·LXC encendidas · ${nodesTxt}`, extra: `<div class="dots">${pve.guests.map(g => `<i class="${g.status === 'running' ? '' : 'off'}"></i>`).join('')}</div>` };
     const memPct = maxmem ? mem / maxmem * 100 : 0, diskPct = maxdisk ? disk / maxdisk * 100 : 0;
     const scope = pve.nodes.length > 1 ? 'clúster' : (pve.nodes[0]?.node || '');
     out.cpu = { value: `${Math.round(cpu)}<small> %</small>`, ic: 'p', desc: `${cores} núcleos · ${scope}`, extra: meter(cpu), label: `CPU · ${scope}` };
     out.ram = { value: `${Math.round(memPct)}<small> %</small>`, ic: 'p', desc: `${bytes(mem, 0)} de ${bytes(maxmem, 0)}`, extra: meter(memPct), label: `RAM · ${scope}` };
-    out.storage = { value: `${Math.round(diskPct)}<small> %</small>`, ic: 'b', desc: `${bytes(maxdisk - disk, 0)} libres · ${pve.storage.length} almacenes`, extra: meter(diskPct) };
+    out.storage = { value: `${Math.round(diskPct)}<small> %</small>`, ic: 'b', desc: `${bytes(maxdisk - disk, 0)} libres de ${bytes(maxdisk, 0)}`, extra: meter(diskPct) };
     return out;
   }
 
   Dash.registerTab({
     id: 'inicio', label: 'Inicio', icon: I.home, order: 10,
-    subtitle: d => `Revisado ${ago(d.summary.last_check)} · cada ${d.summary.interval} s · todo por IP local`,
+    subtitle: () => '',
 
     mount(el) {
       el.innerHTML = `
         <div class="home">
           <button class="card hero" data-hero type="button">
-            <div class="tagline"><b>JMTS</b> × JordanTechRD</div>
+            <div class="tagline brands"><span class="mark">${document.querySelector('.logo.jmts').innerHTML}</span><b>JMTS</b>
+              <i class="sep"></i><img src="img/palendev-wordmark-light.png" alt="palen.dev"></div>
             <div class="hero-state"><div class="sq" data-k="sq"></div>
               <div><h2 data-k="title">Conectando…</h2><p data-k="sub">Esperando datos</p></div></div>
             <div class="mini">
               <div><span>Servicios</span><b data-k="m1">—</b></div>
               <div><span>VMs·LXC</span><b data-k="m2">—</b></div>
-              <div><span data-k="m3l">Nodo</span><b data-k="m3">—</b></div>
+              <div><span>Servidores</span><b data-k="m3">—</b></div>
             </div>
           </button>
           <section class="tiles">${TILES.map(([k, go, label, icon]) => `
@@ -103,13 +104,13 @@
       k('sq').innerHTML = o.level === 'ok' ? I.check : I.alert;
       k('title').textContent = o.errors ? `${o.errors} problema${o.errors > 1 ? 's' : ''}` : o.warns ? `${o.warns} aviso${o.warns > 1 ? 's' : ''}` : 'Todo en orden';
       k('sub').textContent = o.errors ? `${o.warns ? `y ${o.warns} aviso${o.warns > 1 ? 's' : ''} · ` : ''}toca para ver`
-        : o.warns ? 'Todo lo crítico en línea · toca para ver' : 'Páginas, APIs y Proxmox en línea';
+        : o.warns ? 'Todo lo crítico en línea · toca para ver' : 'Páginas, APIs y servidores en línea';
       const pve = d.integrations.proxmox?.data;
-      const node = pve?.nodes?.find(n => n.node === 'lab01') || pve?.nodes?.[0];
       k('m1').innerHTML = `${d.checks.filter(c => c.status === 'up').length}<small>/${d.checks.length}</small>`;
       k('m2').innerHTML = pve ? `${pve.guests.filter(g => g.status === 'running').length}<small>/${pve.guests.length}</small>` : '—';
-      k('m3l').textContent = node?.node || 'Nodo';
-      k('m3').textContent = node ? duration(node.uptime).split(' ')[0] : '—';
+      const srv = d.checks.filter(c => c.kind === 'server'), nodes = pve?.nodes || [];
+      const total = nodes.length + srv.length, srvUp = nodes.filter(n => n.status === 'online').length + srv.filter(c => c.status === 'up').length;
+      k('m3').innerHTML = total ? `${srvUp}<small>/${total}</small>` : '—';
 
       const t = tiles(d);
       for (const [key, , label] of TILES) {

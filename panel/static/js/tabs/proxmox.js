@@ -1,5 +1,5 @@
-/* Pestaña Proxmox (docs/diseno/03-proxmox.webp): nodos, almacenamiento y VMs/LXC con IP y botones
-   de encendido. Las acciones van a /api/unlock y /api/action (PIN, sesión de 5 min, mantener 2 s en críticas). */
+/* Pestaña Servidores (docs/diseno/03-proxmox.webp): nodos de Proxmox, servidores sueltos (Debian…,
+   checks kind "server" por TCP), almacenamiento y VMs/LXC con IP y botones de encendido. Las acciones van a /api/unlock y /api/action (PIN, sesión de 5 min, mantener 2 s en críticas). */
 (function () {
   'use strict';
   const { esc, bytes, duration, clamp, setup } = Dash.util;
@@ -12,6 +12,17 @@
   let holdTimer = null;
 
   const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
+  const servers = d => (d.checks || []).filter(c => c.kind === 'server');
+  /* Servidor sin Proxmox: solo sabemos si responde (TCP) y cuánto tarda. */
+  const serverCard = c => {
+    const lvl = Dash.util.checkLevel(c.status), up = c.status === 'up';
+    return `<button class="card node server" data-server="${esc(c.id)}" type="button">
+      <div class="node-head"><h2>${esc(c.name)}${Dash.target(c) ? ` <span>· ${esc(Dash.target(c))}</span>` : ''}</h2>
+        <span class="node-state ${up ? '' : 'off'}"><i class="dot ${lvl}"></i>${up ? 'En línea' : Dash.util.checkText(c.status)}</span></div>
+      <div class="kv"><span>${esc(c.os || 'Servidor')}${c.description ? ' · ' + esc(c.description) : ''}</span><span>${c.latency != null ? c.latency + ' ms' : '—'}</span></div>
+      <div class="uptime">${I.clock}<div><span>Disponible (24 h)</span><b>${c.uptime != null ? c.uptime + ' %' : '—'}</b></div></div>
+    </button>`;
+  };
   const key = g => `${g.node}/${g.vmid}`;
   const guests = () => Dash.data?.integrations?.proxmox?.data?.guests || [];
   const find = k => guests().find(g => key(g) === k);
@@ -105,12 +116,12 @@
   };
 
   Dash.registerTab({
-    id: 'proxmox', label: 'Proxmox', icon: I.server, order: 50,
+    id: 'proxmox', label: 'Servidores', icon: I.server, order: 50,
     subtitle: () => '',
 
     badge(d) {
       const nodes = d.integrations.proxmox?.data?.nodes || [];
-      const off = nodes.filter(n => n.status !== 'online').length;
+      const off = nodes.filter(n => n.status !== 'online').length + servers(d).filter(c => c.status !== 'up').length;
       return off ? { n: off, level: 'error' } : null;
     },
 
@@ -125,7 +136,20 @@
         const b = e.target.closest('[data-op]');
         if (b) { const g = find(b.dataset.key); if (g) openConfirm(g, b.dataset.op); return; }
         const card = e.target.closest('[data-guest]');
-        if (card) { const g = find(card.dataset.guest); if (g) Dash.sheet.open(detail(g), OWNER); }
+        if (card) { const g = find(card.dataset.guest); if (g) Dash.sheet.open(detail(g), OWNER); return; }
+        const srv = e.target.closest('[data-server]');
+        if (srv) {
+          const c = servers(Dash.data).find(x => x.id === srv.dataset.server);
+          if (c) Dash.sheet.open(`<div class="label">Servidor · ${esc(c.os || 'sin Proxmox')}</div>
+            <h2><i class="dot ${Dash.util.checkLevel(c.status)}"></i>${esc(c.name)}</h2>
+            <div class="sub">${esc(Dash.target(c))}${c.description ? ' · ' + esc(c.description) : ''}</div>
+            ${c.detail ? `<div class="note">${esc(c.detail)}</div>` : ''}
+            <div class="sheet-grid"><div><span class="label">Estado</span><b>${Dash.util.checkText(c.status)}</b></div>
+              <div><span class="label">Latencia</span><b>${c.latency != null ? c.latency + ' ms' : '—'}</b></div>
+              <div><span class="label">Disponible</span><b>${c.uptime != null ? c.uptime + ' %' : '—'}</b></div>
+              <div><span class="label">Comprobación</span><b>TCP</b></div></div>
+            <div class="actions"><button class="btn" data-act="close" type="button">Cerrar</button></div>`, OWNER);
+        }
       });
       const sheet = document.getElementById('sheet-body');
       sheet.addEventListener('click', e => {
@@ -160,6 +184,13 @@
     render(d, el) {
       const it = d.integrations.proxmox;
       const body = el.querySelector('[data-k="body"]');
+      const srv = servers(d);
+      if (!it?.data && srv.length) {
+        Dash.setHeading('proxmox', '');
+        body.innerHTML = `<div class="pve"><div class="pve-side scroll">${srv.map(serverCard).join('')}</div>
+          <div class="pve-main"><div class="empty">${esc(it?.configured ? (it.error || 'Conectando con Proxmox…') : 'Proxmox sin configurar: solo se muestran los servidores sueltos')}</div></div></div>`;
+        return;
+      }
       if (!it?.data) {
         Dash.setHeading('proxmox', '');
         body.innerHTML = setup(it, {
@@ -192,6 +223,7 @@
               <div class="uptime">${I.clock}<div><span>Tiempo activo</span><b>${up ? duration(n.uptime) : '—'}</b></div></div>
             </div>`;
           }).join('')}
+          ${srv.map(serverCard).join('')}
           <div class="card storage"><h3>Almacenamiento</h3>
             ${storage.map(s => { const v = pct(s.disk, s.maxdisk);
               return `<div class="sto">${I.database}<div class="kv"><span>${esc(s.storage)}${!s.shared && nodes.length > 1 ? ` · ${esc(s.node)}` : ''}</span><b>${v} %</b></div>${bar(v)}<small>${bytes(s.disk, 0)} / ${bytes(s.maxdisk, 1)}</small></div>`;

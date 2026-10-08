@@ -1,6 +1,7 @@
 #!/bin/sh
 # Instala o actualiza el Panel HomeLab JMTS en este equipo (el LXC de LAB01 o cualquier Debian).
-# Idempotente: se puede correr las veces que haga falta. Nunca pisa config.json ni secrets.env.
+# Idempotente. Instala config.lab.json (la configuración real, versionada en git) como config.json
+# y guarda la anterior en config.json.anterior. Nunca toca secrets.env.
 #
 #   sudo sh deploy/instalar.sh
 #
@@ -34,7 +35,8 @@ chown -R root:root "$APP"
 
 echo "» Configuración en $ETC"
 mkdir -p "$ETC"
-[ -f "$ETC/config.json" ] || { cp "$APP/config.example.json" "$ETC/config.json"; echo "  creado config.json (edítalo)"; }
+[ -f "$ETC/config.json" ] && cp "$ETC/config.json" "$ETC/config.json.anterior"
+cp "$APP/config.lab.json" "$ETC/config.json"; echo "  config.json ← config.lab.json ($(cat "$APP/REVISION" 2>/dev/null || echo 'sin revisión'))"
 [ -f "$ETC/secrets.env" ] || { cp "$APP/secrets.env.example" "$ETC/secrets.env"; echo "  creado secrets.env (pon los tokens)"; }
 chown root:"$USUARIO" "$ETC" "$ETC/config.json" "$ETC/secrets.env"
 chmod 750 "$ETC"; chmod 640 "$ETC/config.json"; chmod 640 "$ETC/secrets.env"

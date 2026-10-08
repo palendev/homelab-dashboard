@@ -9,35 +9,35 @@
   const iso = s => new Date((t0 - s) * 1000).toISOString();
   const GB = 2 ** 30;
 
+  // Igual que config.lab.json: [id, kind, nombre, grupo, descripción, crítico, con token, IP real, Host, oculta, SO]
   const checks = [
-    ['npm-jmts', 'page', 'jmtranscendsolutions.com', 'JMTS', 'Vía NPM → VM 105 :3100', true],
-    ['npm-tienda', 'page', 'Tienda', 'JMTS', 'Vía NPM → /tienda', true],
-    ['npm-sistema', 'page', 'Sistema JMTS', 'JMTS', 'Vía NPM → VM 105 :3000', true],
-    ['vm105-sistema', 'page', 'Sistema (directo)', 'JMTS', 'VM 105 jmts · :3000'],
-    ['vm105-web', 'page', 'Web (directo)', 'JMTS', 'VM 105 jmts · :3100'],
-    ['npm-jmf', 'page', 'jmfideliza.com', 'JM Fideliza', 'Vía NPM → VM 200 :3000', true],
-    ['npm-jmf-app', 'page', 'app.jmfideliza.com', 'JM Fideliza', 'Panel de negocios', true],
-    ['npm-jmflu', 'page', 'jmf.lu', 'JM Fideliza', 'Enlaces cortos de los QR'],
-    ['vm200-web', 'page', 'Fideliza web (directo)', 'JM Fideliza', 'VM 200 JMFIDELIZA · :3000'],
-    ['npm-jme', 'page', 'JM Employee · panel', 'JM Employee', 'Vía NPM → Core 192.168.1.253:8443', true],
-    ['npm-palendev', 'page', 'palen.dev', 'Jordan', 'Vía NPM'],
-    ['npm-filemde', 'page', 'Filem.de', 'Jordan', 'Vía NPM'],
-    ['npm-admin', 'page', 'Nginx Proxy Manager', 'Infraestructura', 'LXC 108 · 192.168.1.221:81', true],
-    ['lab01', 'page', 'Proxmox LAB01', 'Infraestructura', '192.168.1.250 · interfaz web', true],
-    ['internet', 'page', 'Salida a Internet', 'Infraestructura', 'Solo informativo: el panel funciona sin Internet'],
-    ['api-sistema-web', 'api', 'Sistema · API web', 'Sistema JMTS', 'Token de la web y la tienda', true, true],
-    ['api-sistema-agente', 'api', 'Sistema · agente de impresión', 'Sistema JMTS', 'Token del agente (mini PC / impresoras)', false, true],
-    ['api-jmf-ready', 'api', 'Fideliza API · ready', 'JM Fideliza', 'VM 200 :4000 · incluye base de datos', true],
-    ['api-jmf-npm', 'api', 'api.jmfideliza.com', 'JM Fideliza', 'Vía NPM'],
-    ['api-jme-health', 'api', 'JM Employee Core · health', 'JM Employee', 'Vía NPM (8443 solo acepta a NPM)'],
-    ['api-proxmox', 'api', 'Proxmox API', 'Infraestructura', 'Token panel@pve!lectura', false, true],
-    ['api-github', 'api', 'GitHub API', 'Externas (Internet)', 'Necesita Internet', false, true],
-    ['api-youtube', 'api', 'YouTube Data API', 'Externas (Internet)', 'Necesita Internet', false, false],
+    ['jmts-web', 'page', 'jmtranscendsolutions.com', 'JMTS', 'Página principal · VM 105', true, false, '192.168.1.242:3100', 'jmtranscendsolutions.com'],
+    ['jmts-tienda', 'page', 'Tienda', 'JMTS', 'Tienda en línea · VM 105', true, false, '192.168.1.242:3100', 'jmtranscendsolutions.com'],
+    ['jmts-sistema', 'page', 'Sistema JMTS', 'JMTS', 'Panel interno · VM 105', true, false, '192.168.1.242:3000', 'sistema.jmtranscendsolutions.com'],
+    ['jmf-web', 'page', 'jmfideliza.com', 'JM Fideliza', 'Página principal · VM 200', true, false, '192.168.1.251:3000', 'jmfideliza.com'],
+    ['jmf-app', 'page', 'app.jmfideliza.com', 'JM Fideliza', 'Panel de negocios · VM 200', true, false, '192.168.1.251:3000', 'app.jmfideliza.com'],
+    ['jmf-lu', 'page', 'jmf.lu', 'JM Fideliza', 'Enlaces cortos de los QR · VM 200', false, false, '192.168.1.251:3000', 'jmf.lu'],
+    ['jme-panel', 'page', 'JM Employee · panel', 'JM Employee', 'Panel de control · Core', true, false, '192.168.1.253:8443', 'jmemployee-control.palen.dev'],
+    ['jordan-web', 'page', 'jordanpalen.com', 'Jordan', 'Página personal', false, false, '', 'jordanpalen.com'],
+    ['jordan-link', 'page', 'link.jordanpalen.com', 'Jordan', 'Enlaces', false, false, '', 'link.jordanpalen.com'],
+    ['palendev-web', 'page', 'palen.dev', 'palen.dev', 'Web · VM palen', true, false, '192.168.1.240', 'palen.dev'],
+    ['palendev-admin', 'page', 'palen.dev · administración', 'palen.dev', 'CMS de noticias y contenido', false, false, '192.168.1.240', 'palen.dev'],
+    ['infra-npm', 'page', 'Nginx Proxy Manager', 'Infraestructura', 'LXC 108 · panel de NPM', true, false, '192.168.1.221:81'],
+    ['infra-lab01', 'page', 'Proxmox lab01', 'Infraestructura', 'Interfaz web de Proxmox', true, false, '192.168.1.250:8006'],
+    ['infra-sunny', 'page', 'Proxmox sunny', 'Infraestructura', 'Interfaz web de Proxmox', true, false, '192.168.1.200:8006'],
+    ['internet', 'page', 'Salida a Internet', 'Infraestructura', 'Solo informativo: el panel funciona sin Internet', false, false, '1.1.1.1', '', true],
+    ['api-sistema-web', 'api', 'Sistema · API web', 'Sistema JMTS', 'Token de la web y la tienda', true, true, '192.168.1.242:3000'],
+    ['api-sistema-agente', 'api', 'Sistema · agente de impresión', 'Sistema JMTS', 'Token del agente (mini PC / impresoras)', false, true, '192.168.1.242:3000'],
+    ['api-jmf-ready', 'api', 'api.jmfideliza.com', 'JM Fideliza', 'Salud con base de datos · VM 200', true, false, '192.168.1.251:4000', 'api.jmfideliza.com'],
+    ['api-jme-health', 'api', 'JM Employee Core', 'JM Employee', 'Salud del Core · vía NPM', false, false, '192.168.1.253:8443', 'jmemployee-control.palen.dev'],
+    ['api-palendev', 'api', 'palen.dev · health', 'palen.dev', 'nginx de la VM palen', false, false, '192.168.1.240', 'palen.dev'],
+    ['api-proxmox', 'api', 'Proxmox API', 'Infraestructura', 'Token panel@pve', false, true, '192.168.1.250:8006', '', true],
+    ['api-npm', 'api', 'Nginx Proxy Manager API', 'Infraestructura', 'Estado de la API de NPM', false, false, '192.168.1.221:81', '', true],
+    ['srv-debian', 'server', 'debian-01', 'Servidores', 'Ejemplo de servidor sin Proxmox', false, false, '192.168.1.60:22', '', false, 'Debian 12'],
   ];
-  const broken = alert ? { 'npm-filemde': ['down', 'Sin respuesta (tiempo agotado)'], 'api-sistema-agente': ['auth', 'Token rechazado (401)'] }
-    : offline ? { internet: ['down', 'Sin respuesta (tiempo agotado)'], 'api-github': ['down', 'Sin conexión: Name or service not known'],
-      'api-youtube': ['down', 'Sin conexión: Name or service not known'] } : {};
-  const hist = checks.map((c, i) => Array.from({ length: 40 }, (_, k) => (c[0] === 'npm-palendev' && k > 22 && k < 26) ? 'down' : 'up'));
+  const broken = alert ? { 'jordan-link': ['down', 'Sin respuesta (tiempo agotado)'], 'srv-debian': ['down', 'Sin respuesta (tiempo agotado)'], 'api-sistema-agente': ['auth', 'Token rechazado (401)'] }
+    : offline ? { internet: ['down', 'Sin respuesta (tiempo agotado)'] } : {};
+  const hist = checks.map((c, i) => Array.from({ length: 40 }, (_, k) => (c[0] === 'palendev-web' && k > 22 && k < 26) ? 'down' : 'up'));
   const cpu = Array.from({ length: 90 }, (_, i) => Math.round(3 + 2 * Math.sin(i / 7) + Math.random() * 2));
 
   const wf = (name, conclusion, branch, n, ago, status = 'completed') =>
@@ -72,10 +72,11 @@
     async status() {
       const now = Date.now() / 1000;
       cpu.push(Math.round(3 + Math.random() * 4)); cpu.shift();
-      const list = checks.map(([id, kind, name, group, description, critical = false, authenticated = false], i) => {
+      const list = checks.map(([id, kind, name, group, description, critical = false, authenticated = false, ip = '', host = '', hidden = false, os = ''], i) => {
         const [status, detail] = broken[id] || ['up', ''];
         const h = hist[i].slice(-39).concat(status);
-        return { id, kind, name, group, description, critical, authenticated, url: kind === 'api' ? `https://…/${id}` : `https://${name}`,
+        const url = kind === 'server' ? `tcp://${ip}` : host ? 'http://192.168.1.221/' : `http://${ip}/`;
+        return { id, kind, name, group, description, critical, authenticated, ip, host, hidden, os, url, icon: '', slow_ms: 500,
           verify_tls: true, expect: kind === 'api' ? 200 : null, status, detail, code: status === 'down' ? null : status === 'auth' ? 401 : 200,
           latency: status === 'down' ? null : Math.round(40 + i * 11 + Math.random() * 30), checked_at: now - 8, changed_at: status === 'up' ? t0 - 86400 * 3 : now - 420,
           uptime: Math.round(h.filter(x => x === 'up').length / h.length * 1000) / 10,
@@ -84,27 +85,27 @@
       const sum = kind => { const s = list.filter(c => c.kind === kind); const down = s.filter(c => c.status === 'down');
         return { total: s.length, up: s.filter(c => c.status === 'up').length, down: down.length, warn: s.length - s.filter(c => c.status === 'up').length - down.length, critical_down: down.filter(c => c.critical).length }; };
       const events = (alert ? [
-        { ts: now - 420, source: 'page', id: 'npm-filemde', service: 'Filem.de', from: 'up', to: 'down', level: 'error', detail: 'Sin respuesta (tiempo agotado)' },
+        { ts: now - 420, source: 'page', id: 'jordan-link', service: 'link.jordanpalen.com', from: 'up', to: 'down', level: 'error', detail: 'Sin respuesta (tiempo agotado)' },
         { ts: now - 900, source: 'api', id: 'api-sistema-agente', service: 'Sistema · agente de impresión', from: 'up', to: 'auth', level: 'warn', detail: 'Token rechazado (401)' },
         { ts: now - 1500, source: 'proxmox', id: 'lab01/106', service: '106 · web-publica', from: 'running', to: 'stopped', level: 'warn', detail: '' },
         { ts: now - 3600 * 5, source: 'workflow', id: `palendev/sistema-jmts#${'Desplegar a la VM'.length * 1000 + 88}`, service: 'sistema-jmts · Desplegar a la VM', from: 'success', to: 'failure', level: 'error', detail: '' },
       ] : []).concat([
-        { ts: t0 - 3600 * 7, source: 'page', id: 'npm-palendev', service: 'palen.dev', from: 'down', to: 'up', level: 'ok', detail: '' },
-        { ts: t0 - 3600 * 7 - 180, source: 'page', id: 'npm-palendev', service: 'palen.dev', from: 'up', to: 'down', level: 'error', detail: 'HTTP 502' },
+        { ts: t0 - 3600 * 7, source: 'page', id: 'palendev-web', service: 'palen.dev', from: 'down', to: 'up', level: 'ok', detail: '' },
+        { ts: t0 - 3600 * 7 - 180, source: 'page', id: 'palendev-web', service: 'palen.dev', from: 'up', to: 'down', level: 'error', detail: 'HTTP 502' },
       ]);
       return {
-        version: '3.1.0', host: 'homelab-panel', ip: '192.168.1.30', timestamp: new Date().toISOString(),
+        version: '3.2.0', revision: 'demo', host: 'homelab-panel', ip: '192.168.1.30', timestamp: new Date().toISOString(),
         panel: { uptime: 86400 * 9 + (now - t0), cpu: cpu[cpu.length - 1], cores: 1, load: [0.04, 0.03, 0.01],
           memory: { total: 512 * 2 ** 20, used: 61 * 2 ** 20, percent: 12 }, disks: [{ mount: '/', total: 4 * GB, used: 1.1 * GB, percent: 28 }],
           net: { iface: 'eth0', rx_rate: 2400, tx_rate: 1800 }, cpu_history: cpu.slice() },
         checks: list,
-        summary: { page: sum('page'), api: sum('api'), last_check: now - 8, checking: false, interval: 30 },
+        summary: { page: sum('page'), api: sum('api'), server: sum('server'), last_check: now - 8, checking: false, interval: 30 },
         integrations: {
           proxmox: integ({ latency: 38, guests,
             protected: [105, 200],
             latest_backup: { node: 'lab01', status: 'OK', starttime: now - 3600 * 17, upid: 'demo' },
             nodes: [{ node: 'lab01', ip: '192.168.1.250', status: 'online', cpu: 0.11 + Math.random() * 0.05, maxcpu: 4, mem: 12 * GB, maxmem: 16 * GB, uptime: 86400 * 13 + 3600 * 23 },
-              { node: 'sunny', ip: '192.168.1.251', status: 'online', cpu: 0.2 + Math.random() * 0.05, maxcpu: 4, mem: 28 * GB, maxmem: 30 * GB, uptime: 86400 * 19 + 3600 * 7 }],
+              { node: 'sunny', ip: '192.168.1.200', status: 'online', cpu: 0.2 + Math.random() * 0.05, maxcpu: 4, mem: 28 * GB, maxmem: 30 * GB, uptime: 86400 * 19 + 3600 * 7 }],
             storage: [{ storage: 'truenas-proxmox-share', node: 'lab01', disk: 330 * GB, maxdisk: 940 * GB, shared: 1 }, { storage: 'local-lvm', node: 'sunny', disk: 190 * GB, maxdisk: 350 * GB, shared: 0 },
               { storage: 'local-lvm', node: 'lab01', disk: 70 * GB, maxdisk: 349 * GB, shared: 0 }] }),
           github: { ...(offline ? { configured: true, ok: false, error: 'Sin conexión: Name or service not known', hint: null, updated_at: t0, data: null } : integ({ repos })), enabled: false },
