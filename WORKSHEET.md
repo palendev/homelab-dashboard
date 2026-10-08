@@ -200,7 +200,7 @@ Estados: `pendiente` · `en curso` · `bloqueada` · `hecho`. *Sugerido* es solo
 |---|---|---|---|---|---|
 | T-00 | Base v2: pestañas táctiles, monitor en segundo plano, demo, tests y worksheet | Jordan | Jordan | hecho | |
 | T-00b | v3: marca JMTS, pestañas Páginas/APIs (permisos)/Workflows/Proxmox/Canal, integraciones, LXC y kiosco | Jordan | Jordan | hecho | Esta entrega. |
-| T-01 | **Crear el LXC en LAB01 con una IP fija libre** y dejarlo funcionando con datos reales (pasos abajo) | Codex | Codex | bloqueada | CT 111 activo en `192.168.1.30:8080`, MAC `AA:BB:CC:00:00:05`. Reserva DHCP pendiente; ya se reservaron los tokens de VM 105 vía QEMU Guest Agent. Checks anotados en §11. |
+| T-01 | **Crear el LXC en LAB01 con una IP fija libre** y dejarlo funcionando con datos reales (pasos abajo) | Codex | Codex | bloqueada | CT 111 activo en `192.168.1.30:8080` (IP fija), MAC `AA:BB:CC:00:00:05`. Despliegue, tokens y checks completados; falta la reserva DHCP en OPNsense. Detalle en §11. |
 | T-02 | **Probar `kiosco.sh` en la mini PC** con la pantalla: táctil por USB-C, modo 1280×400, arranque sin teclado | Codex | | bloqueada | Cuando llegue la mini PC. Si `cage` no elige 1280×400, forzar el modo con `wlr-randr`. |
 | T-03 | **Persistencia**: historial y eventos en SQLite (stdlib) para que sobrevivan reinicios; disponibilidad 24 h / 7 d | Codex | | pendiente | `/api/status` debe seguir leyendo de memoria. |
 | T-04 | **Checks avanzados**: palabra clave en el cuerpo, JSON (`"json": {"ok": true}`), TCP (`tcp://host:puerto`), ping | Codex | | pendiente | Retrocompatible con `checks`. |
@@ -212,7 +212,7 @@ Estados: `pendiente` · `en curso` · `bloqueada` · `hecho`. *Sugerido* es solo
 | T-11 | **Botones de encendido**: encender, apagar y reiniciar VMs y LXC desde el panel, con PIN | Codex | Codex | hecho | Acciones PIN, apagado ordenado y forzado tras 60 s; bloqueo al instante y sesión de 5 min. Rol `PanelOperador` aplicado en LAB01. PIN generado dentro de `secrets.env`, fuera de Git. |
 | T-12 | **8.ª pestaña o más**: rail con scroll o pestaña "Más" | Jordan | | pendiente | Hacer cuando haga falta, no antes. |
 | T-13 | **IPs y modo grabación**: IP de cada VM/LXC en Proxmox y un interruptor "Modo grabación" que oculta todas las IPs | Codex | Codex | en curso | 14/15 guests muestran IP detectada y el modo de grabación oculta IP/MAC en nodos de texto; QEMU 110 no tiene IP reportada por agente ni `ipconfig0`. |
-| T-14 | **Rediseño según las imágenes**: Jordan genera mockups con ChatGPT (prompt en `docs/PROMPT-IMAGENES.md`) y se implementa ese diseño | Jordan → Codex | | bloqueada | Esperar a que Jordan apruebe una imagen y la deje en `docs/diseno/`. |
+| T-14 | **Rediseño según las imágenes**: Jordan genera mockups con ChatGPT (prompt en `docs/PROMPT-IMAGENES.md`) y se implementa ese diseño | Jordan → Codex | Codex | bloqueada | Jordan indicó `docs/diseno/00-inicio.png` y `docs/diseno/README.md` §4 junto con otros cinco mockups, pero esos archivos/directorio no están en el workspace ni en las ramas remotas consultadas. Al recibirlos, reclamar/revisar el diseño antes de implementarlo. |
 | T-15 | **Probar en el iPad**: Safari en horizontal y vertical, por IP. Añadir `apple-mobile-web-app-capable` e icono para "Añadir a pantalla de inicio" | Codex | Codex | bloqueada | Meta e icono listos; captura desktop a 1280×400. Falta el iPad real para validar Safari en ambas orientaciones. |
 | T-16 | **Ocultar pestañas apagadas**: si `github` o `youtube` tienen `"enabled": false`, Workflows y Canal no salen en el rail | Codex | Codex | hecho | `integrations.*.enabled` expuesto; Workflows/Canal se ocultan cuando la integración está apagada. |
 
@@ -293,6 +293,8 @@ Estados: `pendiente` · `en curso` · `bloqueada` · `hecho`. *Sugerido* es solo
 ## 11. Bitácora
 
 Formato: `AAAA-MM-DD · agente · tarea · resumen`. Lo más reciente arriba.
+
+- 2026-10-08 · Codex · T-01 / T-14 · Estado para publicación en `codex/panel-local`: CT 111 en LAB01 con IP fija `192.168.1.30/24`, puerta `192.168.1.1`, MAC `AA:BB:CC:00:00:05`; URL para iPad: `http://192.168.1.30:8080`. La reserva DHCP en OPNsense **no quedó hecha**; sigue pendiente añadir la MAC y esa IP en LAN → DHCP según el servicio configurado (Kea: Reservations; ISC: DHCPv4 → LAN → Static mappings; Dnsmasq: Hosts), guardar y aplicar. En `config.json` el check `npm-jmflu` usa la raíz local `http://192.168.1.220/` con `Host: jmf.lu` (se corrigió la ruta anterior `/s/INVALID`); `api-sistema-web`, `api-sistema-agente` y `api-proxmox` quedaron configurados con sus tokens locales y responden HTTP 200 desde el CT. `docs/diseno/00-inicio.png`, `docs/diseno/README.md` §4 y los otros cinco mockups no aparecen en este workspace ni en las ramas remotas; T-14 sigue bloqueada a la espera de esos archivos.
 
 - 2026-10-08 · Codex · T-16 · `enabled` ahora forma parte del estado de cada integración; Workflows y Canal se ocultan del rail cuando GitHub/YouTube están apagados. Estado validado en el CT (`false` para ambas).
 - 2026-10-08 · Codex · T-13 · El estado de Proxmox incluye IPs de guests y actualiza ese dato cada 120 s; 14 de 15 tienen dirección. Se ven en tarjeta y detalle; el escaneo central de texto también enmascara IP y MAC al activar el ojo. VM 110 no informó IP por interfaces/agente ni tiene `ipconfig0`; queda anotada.
