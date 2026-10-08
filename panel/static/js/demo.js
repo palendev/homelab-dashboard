@@ -51,7 +51,7 @@
     { repo: 'palendev/jm-fideliza-infra', access: !alert, error: alert ? 'No existe o sin acceso (404)' : null, workflows: alert ? [] : [wf('Terraform plan', 'success', 'main', 12, 86400 * 6)] },
   ];
   const guests = [
-    [100, 'npm', 'lxc', 'running'], [101, 'cloudflared', 'lxc', 'running'], [102, 'hermes', 'lxc', 'running'],
+    [100, 'npm', 'lxc', 'running'], [101, 'opnsense-dns', 'lxc', 'running'], [102, 'hermes', 'lxc', 'running'],
     [103, 'homelab-panel', 'lxc', 'running'], [104, 'jmemployee-core', 'lxc', 'running'], [105, 'jmts', 'qemu', 'running'],
     [106, 'web-publica', 'lxc', 'running'], [110, 'truenas', 'qemu', 'running'], [120, 'win11-pruebas', 'qemu', 'stopped'], [200, 'JMFIDELIZA', 'qemu', 'running'],
   ].map(([vmid, name, type, status]) => ({ vmid, name, type, status: alert && vmid === 106 ? 'stopped' : status, node: 'lab01',
@@ -102,7 +102,7 @@
           youtube: offline ? { configured: true, ok: false, error: 'Sin conexión: Name or service not known', hint: null, updated_at: t0, data: null } : integ({ title: 'JordanTechRD', handle: '@jordantechrd', subscribers: 12840, views: 1934000, videos: 186, latest: [
             { id: 'a', title: 'Monté un homelab en un rack de 10 pulgadas', published_at: iso(86400 * 2), views: 8420, likes: 611, comments: 94 },
             { id: 'b', title: 'Proxmox para tu negocio: guía completa', published_at: iso(86400 * 9), views: 15210, likes: 1022, comments: 133 },
-            { id: 'c', title: 'Cloudflare Tunnel sin abrir puertos', published_at: iso(86400 * 16), views: 23900, likes: 1730, comments: 201 },
+            { id: 'c', title: 'Mi red local con OPNsense, paso a paso', published_at: iso(86400 * 16), views: 23900, likes: 1730, comments: 201 },
             { id: 'd', title: 'mini PC 3040: el mini PC de 30 dólares', published_at: iso(86400 * 24), views: 41200, likes: 2950, comments: 388 },
             { id: 'e', title: 'Así facturo con mi propio sistema', published_at: iso(86400 * 31), views: 9800, likes: 702, comments: 77 },
           ] }),

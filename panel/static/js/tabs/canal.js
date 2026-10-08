@@ -14,7 +14,7 @@
       if (!it?.data) {
         body.innerHTML = setup(it, {
           title: 'JordanTechRD', what: 'Suscriptores, vistas y rendimiento de los últimos vídeos del canal.',
-          steps: ['Google Cloud Console → crea un proyecto → habilita <b>YouTube Data API v3</b>.',
+          steps: ['Consola de desarrolladores de Google → crea un proyecto → habilita <b>YouTube Data API v3</b>.',
             'Credenciales → <b>API key</b> → restríngela a YouTube Data API v3.',
             'En <code>/etc/homelab-panel/secrets.env</code>: <code>YOUTUBE_API_KEY=…</code>',
             'En <code>config.json → youtube.channel</code>: el ID <code>UC…</code> o el <code>@usuario</code> del canal.',

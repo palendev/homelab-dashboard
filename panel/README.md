@@ -91,4 +91,4 @@ Cada una se consulta en segundo plano: Proxmox cada 15 s, GitHub cada 2 min y Yo
 
 - Solo se sirve `static/`: `server.py`, `config.json` y `secrets.env` no se pueden descargar.
 - Los tokens nunca llegan al navegador. La API devuelve la URL de cada check sin expandir (con `${…}`), y nunca sus cabeceras.
-- El panel no tiene login: es para la LAN. No lo publiques en Internet sin un proxy con autenticación (p. ej. Cloudflare Access).
+- El panel no tiene login: es para la LAN. No lo expongas fuera de la red de la casa.

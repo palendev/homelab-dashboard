@@ -1,5 +1,5 @@
 {
-  "_ayuda": "Copia a /etc/homelab-panel/config.json. Todo se comprueba por la LAN (192.168.1.0/24): nada depende de Internet ni de DNS. Los dominios se prueban contra Nginx Proxy Manager (192.168.1.220) con la cabecera Host, igual que los recibe del túnel. Los ${SECRETOS} van en secrets.env.",
+  "_ayuda": "Copia a /etc/homelab-panel/config.json. Todo se comprueba por IP local (192.168.1.0/24), sin Internet ni DNS. Los dominios se prueban contra Nginx Proxy Manager (192.168.1.220) con la cabecera Host. Los ${SECRETOS} van en secrets.env. github y youtube vienen apagados porque necesitan Internet.",
 
   "checks": [
     {"id": "npm-jmts", "kind": "page", "name": "jmtranscendsolutions.com", "url": "http://192.168.1.220/", "headers": {"Host": "jmtranscendsolutions.com"}, "group": "JMTS", "description": "Vía NPM → VM 105 :3100", "critical": true},
@@ -20,21 +20,19 @@
 
     {"id": "npm-admin", "kind": "page", "name": "Nginx Proxy Manager", "url": "http://192.168.1.220:81/", "group": "Infraestructura", "description": "192.168.1.220 · entrada de todos los dominios", "critical": true},
     {"id": "lab01", "kind": "page", "name": "Proxmox LAB01", "url": "https://192.168.1.250:8006/", "group": "Infraestructura", "description": "192.168.1.250 · interfaz web", "verify_tls": false, "critical": true},
-    {"id": "internet", "kind": "page", "name": "Salida a Internet", "url": "http://1.1.1.1/", "group": "Infraestructura", "description": "Solo informativo: el panel funciona sin Internet"},
 
     {"id": "api-sistema-web", "kind": "api", "name": "Sistema · API web", "url": "http://192.168.1.242:3000/api/web/sitio", "headers": {"Authorization": "Bearer ${API_WEB_TOKEN}", "x-cliente-ip": "panel-homelab"}, "expect": 200, "group": "Sistema JMTS", "description": "Token de la web y la tienda", "critical": true},
     {"id": "api-sistema-agente", "kind": "api", "name": "Sistema · agente de impresión", "url": "http://192.168.1.242:3000/api/agente/estado", "headers": {"x-agente-token": "${AGENTE_TOKEN}"}, "expect": 200, "group": "Sistema JMTS", "description": "Token del agente (mini PC / impresoras)"},
     {"id": "api-jmf-ready", "kind": "api", "name": "Fideliza API · ready", "url": "http://192.168.1.251:4000/api/v1/health/ready", "expect": 200, "group": "JM Fideliza", "description": "VM 200 :4000 · incluye base de datos", "critical": true},
     {"id": "api-jmf-npm", "kind": "api", "name": "api.jmfideliza.com", "url": "http://192.168.1.220/api/v1/health", "headers": {"Host": "api.jmfideliza.com"}, "expect": 200, "group": "JM Fideliza", "description": "Vía NPM"},
     {"id": "api-jme-health", "kind": "api", "name": "JM Employee Core · health", "url": "http://192.168.1.220/api/v1/health", "headers": {"Host": "jmemployee-control.palen.dev"}, "expect": 200, "group": "JM Employee", "description": "Vía NPM (8443 solo acepta a NPM)"},
-    {"id": "api-proxmox", "kind": "api", "name": "Proxmox API", "url": "${PROXMOX_URL}/api2/json/version", "headers": {"Authorization": "PVEAPIToken=${PROXMOX_TOKEN}"}, "expect": 200, "verify_tls": false, "group": "Infraestructura", "description": "Token panel@pve!lectura"},
-    {"id": "api-github", "kind": "api", "name": "GitHub API", "url": "https://api.github.com/rate_limit", "headers": {"Authorization": "Bearer ${GITHUB_TOKEN}"}, "expect": 200, "group": "Externas (Internet)", "description": "Necesita Internet"},
-    {"id": "api-youtube", "kind": "api", "name": "YouTube Data API", "url": "https://www.googleapis.com/youtube/v3/i18nLanguages?part=snippet&hl=es&key=${YOUTUBE_API_KEY}", "expect": 200, "group": "Externas (Internet)", "description": "Necesita Internet"}
+    {"id": "api-proxmox", "kind": "api", "name": "Proxmox API", "url": "${PROXMOX_URL}/api2/json/version", "headers": {"Authorization": "PVEAPIToken=${PROXMOX_TOKEN}"}, "expect": 200, "verify_tls": false, "group": "Infraestructura", "description": "Token panel@pve!lectura"}
   ],
 
   "proxmox": {"url": "${PROXMOX_URL}", "token": "${PROXMOX_TOKEN}", "verify_tls": false, "protected": [105, 200]},
 
   "github": {
+    "enabled": false,
     "token": "${GITHUB_TOKEN}",
     "repos": [
       "palendev/jmfideliza-v2",
@@ -47,5 +45,5 @@
     ]
   },
 
-  "youtube": {"api_key": "${YOUTUBE_API_KEY}", "channel": "@JordanTechRD"}
+  "youtube": {"enabled": false, "api_key": "${YOUTUBE_API_KEY}", "channel": "@JordanTechRD"}
 }

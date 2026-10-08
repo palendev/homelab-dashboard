@@ -573,7 +573,7 @@ class YouTube(Integration):
         selector = {"forHandle": channel} if channel.startswith("@") else {"id": channel}
         code, data, _ = http_json(f"{api}/channels?{urlencode({'part': 'snippet,statistics,contentDetails', 'key': key, **selector})}")
         if code != 200:
-            raise IntegrationError(auth_message(code), "API key de Google Cloud con YouTube Data API v3 habilitada.")
+            raise IntegrationError(auth_message(code), "API key de Google con YouTube Data API v3 habilitada.")
         items = (data or {}).get("items") or []
         if not items:
             raise IntegrationError(f"No se encontró el canal {channel}")

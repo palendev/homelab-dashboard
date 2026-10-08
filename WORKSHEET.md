@@ -23,8 +23,10 @@ Principios:
 4. **Sin dependencias.** Servidor con la biblioteca estándar de Python; frontend sin build ni frameworks.
 5. **Datos reales o nada.** El modo demo existe solo para diseñar.
 6. **Secretos fuera de git.** Siempre como `${VARIABLE}` en `config.json` y su valor en `secrets.env`.
-7. **Local primero.** Todo se comprueba por la LAN. Los dominios van contra NPM con la cabecera `Host`, sin DNS ni Cloudflare, y no se siguen redirecciones. Lo que necesita Internet (GitHub, YouTube) va aparte: si se cae la salida, queda en pausa con un único aviso "Sin Internet".
-8. **Interactivo.** La pantalla tiene botones: revisar, filtrar, abrir detalle y, con PIN, acciones (ver T-11).
+7. **100 % local, sin Internet.** Todo vive en el mismo servidor de la casa y se comprueba por **IP local**. Los dominios se prueban contra NPM (`192.168.1.220`) con la cabecera `Host`, sin DNS. No se siguen redirecciones. Nada del repo depende ni habla de servicios en la nube. GitHub y YouTube son opcionales y vienen **apagados** (`"enabled": false`).
+8. **Interactivo y con control total.** Botones para revisar, filtrar y abrir detalle, y **encender, apagar y reiniciar VMs y LXC** (T-11). Cada VM/LXC muestra su **IP** (T-13).
+9. **Modo grabación.** Un interruptor oculta **todas** las IPs de la pantalla para grabar contenido de JordanTechRD. Normalmente se ven (T-13).
+10. **Primero se prueba desde el iPad** abriendo `http://IP-DEL-CT:8080`. El kiosco de la mini PC viene después, cuando llegue el equipo.
 
 ## 2. Estado actual (v3.1.0)
 
@@ -195,30 +197,46 @@ Estados: `pendiente` · `en curso` · `bloqueada` · `hecho`. *Sugerido* es solo
 |---|---|---|---|---|---|
 | T-00 | Base v2: pestañas táctiles, monitor en segundo plano, demo, tests y worksheet | Jordan | Jordan | hecho | |
 | T-00b | v3: marca JMTS, pestañas Páginas/APIs (permisos)/Workflows/Proxmox/Canal, integraciones, LXC y kiosco | Jordan | Jordan | hecho | Esta entrega. |
-| T-01 | **Crear el LXC en LAB01 y probarlo con datos reales** (ver pasos abajo) | Codex | | pendiente | Codex corre en la máquina de Jordan, con acceso a la LAN; Jordan (en la nube) no llega a `192.168.1.0/24`. |
+| T-01 | **Crear el LXC en LAB01 con una IP fija libre** y dejarlo funcionando con datos reales (pasos abajo) | Codex | | pendiente | **Empezar por aquí.** Codex corre en la red de la casa y llega a `192.168.1.0/24`. |
 | T-02 | **Probar `kiosco.sh` en la mini PC** con la pantalla: táctil por USB-C, modo 1280×400, arranque sin teclado | Codex | | bloqueada | Cuando llegue la mini PC. Si `cage` no elige 1280×400, forzar el modo con `wlr-randr`. |
 | T-03 | **Persistencia**: historial y eventos en SQLite (stdlib) para que sobrevivan reinicios; disponibilidad 24 h / 7 d | Codex | | pendiente | `/api/status` debe seguir leyendo de memoria. |
 | T-04 | **Checks avanzados**: palabra clave en el cuerpo, JSON (`"json": {"ok": true}`), TCP (`tcp://host:puerto`), ping | Codex | | pendiente | Retrocompatible con `checks`. |
 | T-05 | **Pestaña TrueNAS**: pools, capacidad, alertas, último snapshot/replicación (API v2.0 con API key) | Codex + Jordan | | pendiente | Ver P-02. |
 | T-06 | **Copias de seguridad**: último respaldo del Sistema (contenedor `backup`, 03:00) y de Proxmox (vzdump / PBS) | Jordan | | pendiente | En Proxmox: `/cluster/backup` + tareas `vzdump` en `/nodes/{n}/tasks`. Ver P-04. |
 | T-07 | **Notificaciones** de caídas críticas (ntfy / Telegram) con antirrebote | Codex | | pendiente | Ver P-03. |
-| T-08 | **Cloudflare**: estado del túnel «HomeLab JMTS» y de sus hostnames (API con token de lectura) | Codex | | pendiente | Cabría como API + tarjeta en Páginas, o como pestaña propia. |
 | T-09 | **Más del Sistema JMTS**: impresoras (Brother, L3250, TM-m10, Polono) y su estado, cola de impresión | Jordan | | pendiente | Hace falta un endpoint de solo lectura en `sistema-jmts` (p. ej. `/api/panel/estado` con su token). |
 | T-10 | **JM Fideliza / JM Employee**: añadir sus dominios y endpoints de salud a `config.json` | Jordan | | pendiente | Ver P-02. |
-| T-11 | **Botones de acción**: encender, apagar o reiniciar VMs/LXC y relanzar, reintentar o cancelar workflows, con PIN | Jordan | Jordan | bloqueada | Jordan lo pidió (P-07). Diseño abajo. La sesión de Jordan necesita que Jordan autorice el cambio: el clasificador de seguridad frenó la edición. |
+| T-11 | **Botones de encendido**: encender, apagar y reiniciar VMs y LXC desde el panel, con PIN | Codex | | pendiente | Jordan lo pidió explícitamente (control total). Diseño abajo. Hacerlo con el diseño de T-14. |
 | T-12 | **8.ª pestaña o más**: rail con scroll o pestaña "Más" | Jordan | | pendiente | Hacer cuando haga falta, no antes. |
+| T-13 | **IPs y modo grabación**: IP de cada VM/LXC en Proxmox y un interruptor "Modo grabación" que oculta todas las IPs | Codex | | pendiente | Especificación abajo. |
+| T-14 | **Rediseño según las imágenes**: Jordan genera mockups con ChatGPT (prompt en `docs/PROMPT-IMAGENES.md`) y se implementa ese diseño | Jordan → Codex | | bloqueada | Esperar a que Jordan apruebe una imagen y la deje en `docs/diseno/`. |
+| T-15 | **Probar en el iPad**: Safari en horizontal y vertical, por IP. Añadir `apple-mobile-web-app-capable` e icono para "Añadir a pantalla de inicio" | Codex | | pendiente | Tras T-01. 1280×400 sigue mandando para la mini PC. |
+| T-16 | **Ocultar pestañas apagadas**: si `github` o `youtube` tienen `"enabled": false`, Workflows y Canal no salen en el rail | Codex | | pendiente | Hace falta exponer `enabled` en `integrations` (§4). |
 
 ### T-01 · pasos para crear el LXC (Codex)
 
-1. En LAB01 (`ssh root@192.168.1.250`): `git clone https://github.com/palendev/dashboard-homelab-jmts.git /root/dashboard-homelab-jmts` y, dentro de esa carpeta, `bash deploy/lxc/crear-lxc.sh`.
-   - Recomendado: IP fija fuera del rango DHCP, p. ej. `IP=192.168.1.30/24 GW=192.168.1.1` (confirma la puerta de enlace con `ip route` en LAB01).
-   - Almacén: el que usen los otros CT (`pvesm status`). Por defecto, `local-lvm`.
-2. Copia `/etc/homelab-panel/config.json` desde `config.example.json` (ya trae las IPs reales) y comprueba cada check con `curl` desde el CT. Ajusta los `Host` que NPM no tenga dados de alta (p. ej. `filem.de`, `palen.dev`).
-3. En `secrets.env`: `API_WEB_TOKEN` y `AGENTE_TOKEN` del `.env` de la VM 105. `PROXMOX_*` ya los pone el script. `GITHUB_TOKEN` y `YOUTUBE_API_KEY` los genera Jordan.
-4. Si `ufw` de la VM 105 solo deja entrar a `192.168.1.0/24`, el CT ya está dentro. JM Employee Core (`:8443`) solo acepta a NPM, por eso se prueba vía NPM.
-5. Anota en la bitácora la IP y el CTID finales, y qué checks hubo que cambiar.
+1. **Elegir una IP fija libre** (en LAB01, `ssh root@192.168.1.250`):
+   ```bash
+   ip route | grep default                       # puerta de enlace = OPNsense
+   grep -rhoE 'ip=192\.168\.1\.[0-9]+' /etc/pve/nodes/*/lxc/*.conf | sort -u   # IPs ya usadas por CT
+   for i in $(seq 20 99); do ping -c1 -W1 192.168.1.$i >/dev/null && echo "ocupada .$i"; done
+   ip neigh | grep 192.168.1.                      # equipos vistos recientemente
+   ```
+   - Mira en OPNsense el rango DHCP de la LAN y elige una IP **fuera** de ese rango.
+   - Debe no responder al ping, no aparecer en `ip neigh` y no estar en ninguna config de Proxmox.
+   - Evita las ya conocidas: `.220`, `.242`, `.250`, `.251` y `.253`.
+2. Crear el CT: `git clone https://github.com/palendev/dashboard-homelab-jmts.git /root/dashboard-homelab-jmts`, luego `cd /root/dashboard-homelab-jmts` y `IP=192.168.1.X/24 GW=<puerta> bash deploy/lxc/crear-lxc.sh`. Almacén: el que usen los otros CT (`pvesm status`; por defecto `local-lvm`).
+3. **Reservar la IP en OPNsense**, para que nadie más la reciba:
+   - Saca la MAC del CT: `pct config <CTID> | grep hwaddr`.
+   - Crea la reserva según el servicio DHCP que use OPNsense: *Kea DHCP → Reservations*, *ISC DHCPv4 → LAN → Static mappings* o *Dnsmasq → Hosts*.
+   - Si OPNsense no es accesible por API, deja anotado el paso para que lo haga Jordan.
+4. Copia `/etc/homelab-panel/config.json` desde `config.example.json` (ya trae las IPs reales) y comprueba cada check con `curl` desde el CT. Ajusta los `Host` que NPM no tenga dados de alta (p. ej. `filem.de`, `palen.dev`).
+5. En `secrets.env`: `API_WEB_TOKEN` y `AGENTE_TOKEN` del `.env` de la VM 105. `PROXMOX_*` ya los pone el script. GitHub y YouTube se quedan apagados.
+6. Si `ufw` de la VM 105 solo deja entrar a `192.168.1.0/24`, el CT ya está dentro. JM Employee Core (`:8443`) solo acepta a NPM, por eso se prueba vía NPM.
+7. Abre `http://192.168.1.X:8080` desde el iPad y revisa cada pestaña.
+8. Anota en la bitácora la IP, el CTID y la MAC finales, si la reserva en OPNsense quedó hecha, y qué checks hubo que cambiar.
 
-### T-11 · diseño de los botones de acción
+### T-11 · diseño de los botones de encendido
 
 - **Servidor**: `POST /api/unlock {pin}` → token de 5 min en memoria. `POST /api/action {token, kind, …}` con `kind` = `proxmox.power` (`op`: `start`, `shutdown` o `reboot`; nunca `stop` forzado) o `github.run` (`op`: `rerun`, `failed` o `cancel`).
 - **Seguridad**:
@@ -226,18 +244,33 @@ Estados: `pendiente` · `en curso` · `bloqueada` · `hecho`. *Sugerido* es solo
   - 5 PIN erróneos bloquean 5 min. Comparación en tiempo constante.
   - Cabecera `X-Panel: 1` contra CSRF y cuerpo de 4 KB como máximo.
   - Solo se actúa sobre VMs y runs presentes en el último sondeo.
-  - `proxmox.protected` (por defecto `[105, 200]`) y el propio CT del panel solo admiten encender.
+  - **Control total**: todas las VMs/LXC se pueden encender, apagar y reiniciar.
+  - Las de `proxmox.critical` (por defecto `[105, 200]`) piden una segunda confirmación: mantener pulsado el botón 2 s.
+  - Apagar el propio CT del panel avisa de que la pantalla perderá la conexión.
+  - "Apagar" usa `shutdown` (ordenado). Si la VM no responde en 60 s, ofrecer "Forzar apagado" (`stop`), también con PIN.
   - Cada acción va a Actividad (`source: "accion"`) y al journal.
 - **Permisos**:
-  - Proxmox: el rol `PanelOperador` (`VM.Audit`, `VM.PowerMgmt`) para `panel@pve`, además de `PVEAuditor`.
-  - GitHub: token con Actions en escritura.
-  - Workflows necesita `run_id` en el contrato (§4).
+  - Proxmox: el rol `PanelOperador` (`VM.Audit`, `VM.PowerMgmt`, `VM.GuestAgent.Audit`) para `panel@pve`, además de `PVEAuditor`. Añádelo en `crear-lxc.sh`. En Proxmox 8 el agente usa `VM.Monitor` en lugar de `VM.GuestAgent.Audit`.
+  - GitHub (opcional, apagado): relanzar o cancelar workflows solo si algún día se enciende.
 - **UI**:
   - Hoja de confirmación con teclado numérico táctil (botones de 56 px o más).
   - Botones en el detalle de cada VM y workflow; el de apagar, en rojo.
   - Aviso emergente con el resultado.
   - En Ajustes: "Bloquear ahora" y tiempo restante.
   - En la demo, el PIN es `1234`.
+
+### T-13 · IPs y modo grabación
+
+- **Servidor**: añadir `ips: ["192.168.1.x", …]` a cada guest de Proxmox (cambio de contrato: §4, `demo.js` y tests).
+  - LXC: `GET /nodes/{n}/lxc/{vmid}/interfaces` y, como respaldo, el `ip=` de `/lxc/{vmid}/config`.
+  - QEMU: `GET /nodes/{n}/qemu/{vmid}/agent/network-get-interfaces` (necesita el agente invitado) y, como respaldo, `ipconfig0` de cloud-init si existe.
+  - Refrescar las IPs cada 2 min, no cada 15 s.
+- **UI**: la IP va visible en cada tarjeta de VM/LXC y en su detalle.
+- **Modo grabación**:
+  - Interruptor en la barra superior (icono de ojo) y en Ajustes.
+  - Al activarlo, **todas** las IPv4 y MAC de la pantalla (tarjetas, detalles, descripciones, Ajustes, eventos) pasan a `•••.•••.•••.•••`. Hazlo en un único sitio: un pase sobre los nodos de texto tras cada render y al abrir la hoja.
+  - Se guarda por pantalla (`localStorage`). Mientras está activo se ve un indicador "Grabando · IPs ocultas" para no olvidarlo.
+  - Por defecto, desactivado.
 
 ## 10. Preguntas abiertas para Jordan
 
@@ -250,12 +283,22 @@ Estados: `pendiente` · `en curso` · `bloqueada` · `hecho`. *Sugerido* es solo
 | P-05 | Canal de YouTube | **Respondida**: JordanTechRD (`@JordanTechRD`). |
 | P-06 | Colores del canal | **Respondida**: los mismos de JMTS. |
 | P-07 | ¿Botones de acción? | **Respondida**: sí, el panel es interactivo (T-11). |
-| P-08 | ¿Qué VMs/CT no se deben poder apagar desde la pantalla? Hoy: 105 (`jmts`) y 200 (`JMFIDELIZA`). | |
-| P-09 | ¿Qué IP fija y CTID quieres para el CT del panel? | |
+| P-08 | ¿Qué VMs/CT se pueden apagar? | **Respondida**: todas (control total). 105 y 200 piden doble confirmación. |
+| P-09 | IP del CT del panel | **Respondida**: Codex elige una IP fija libre fuera del rango DHCP y se reserva en OPNsense. |
+| P-10 | ¿Qué servicio DHCP usa OPNsense (Kea, ISC o Dnsmasq) y cuál es el rango de la LAN? | |
 
 ## 11. Bitácora
 
 Formato: `AAAA-MM-DD · agente · tarea · resumen`. Lo más reciente arriba.
+
+- 2026-10-08 · Jordan · plan · Instrucciones de Jordan:
+  - Todo por IP local, sin Internet ni referencias a la nube. GitHub y YouTube apagados.
+  - Control total de VMs/LXC (T-11).
+  - IPs visibles, con modo grabación (T-13).
+  - Primero se prueba desde el iPad.
+  - El diseño sale de mockups (T-14, prompt en `docs/PROMPT-IMAGENES.md`).
+  - Codex crea el CT con una IP fija libre y la reserva en OPNsense (T-01).
+  - Orden: **T-01 → T-15 → (imágenes de Jordan) → T-14 + T-11 + T-13 → T-16**.
 
 - 2026-10-08 · Jordan · v3.1 · **Todo local**:
   - Los checks van por la LAN; los dominios, contra NPM `192.168.1.220` con cabecera `Host`.

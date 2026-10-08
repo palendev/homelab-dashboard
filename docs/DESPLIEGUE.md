@@ -2,9 +2,9 @@
 
 ```
                         ┌──────────── Proxmox LAB01 ─────────────┐
- Internet / LAN  ◄──────┤  CT homelab-panel (Debian, 1 vCPU,      │
+ LAN 192.168.1.0/24 ◄─────┤  CT homelab-panel (Debian, 1 vCPU,      │
  (páginas, APIs,        │  512 MB) · python3 server.py :8080      │
-  GitHub, YouTube)      │  /etc/homelab-panel/{config.json,       │
+  VMs y LXC por IP)     │  /etc/homelab-panel/{config.json,       │
                         │                      secrets.env}       │
                         └───────────────▲─────────────────────────┘
                                         │ http://IP-DEL-CT:8080
@@ -15,7 +15,7 @@
                                                      (táctil + alimentación)
 ```
 
-**Todo es local.** El LXC comprueba los servicios por la LAN (NPM `192.168.1.220` con cabecera `Host`, y las VMs por IP). La mini PC solo habla con el LXC. Sin Internet sigue funcionando todo menos GitHub y YouTube, que quedan en pausa con un único aviso.
+**Todo es local.** El LXC comprueba los servicios por la LAN (NPM `192.168.1.220` con cabecera `Host`, y las VMs por IP). La mini PC solo habla con el LXC. No necesita Internet. GitHub y YouTube son opcionales y vienen apagados.
 
 El panel (servidor y datos) vive en el **LXC**: se puede probar desde cualquier navegador de la red antes de que llegue la mini PC. La mini PC solo abre el navegador a pantalla completa.
 
@@ -56,8 +56,8 @@ journalctl -u homelab-panel -f           # registro en vivo
 | `PROXMOX_URL`, `PROXMOX_TOKEN` | Los pone `crear-lxc.sh` (`https://192.168.1.250:8006`) | Pestaña Proxmox, check "Proxmox API" |
 | `API_WEB_TOKEN` | `.env` del Sistema en la VM 105 (`~/jmts/sistema-jmts/.env`) | API "Sistema · API web" |
 | `AGENTE_TOKEN` | Mismo `.env` | API "Sistema · agente de impresión" |
-| `GITHUB_TOKEN` | GitHub → token de grano fino, repos del panel, **Actions: Read-only** + Metadata | Pestaña Workflows, check "GitHub API" |
-| `YOUTUBE_API_KEY` | Google Cloud → API key restringida a **YouTube Data API v3** | Pestaña Canal, check "YouTube Data API" |
+| `GITHUB_TOKEN` (opcional, necesita Internet) | GitHub → token de grano fino, repos del panel, **Actions: Read-only** + Metadata | Pestaña Workflows, check "GitHub API" |
+| `YOUTUBE_API_KEY` | Opcional (necesita Internet, apagado por defecto). API key de Google para **YouTube Data API v3** | Pestaña Canal, check "YouTube Data API" |
 
 La VM 105 solo acepta el puerto 3000 desde `192.168.1.0/24` (ufw). El CT está en esa red, así que las APIs del Sistema se pueden comprobar por IP local.
 
