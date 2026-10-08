@@ -4,7 +4,7 @@
   'use strict';
   const { $, ago } = Dash.util;
   const rail = $('#rail'), views = $('#views');
-  let failures = 0, pollTimer = null, lastTouch = Date.now();
+  let failures = 0, pollTimer = null, lastTouch = Date.now(), activitySeenAt = Number(localStorage.getItem('homelab-activity-seen') || 0);
   const railTabs = Dash.tabs.filter(t => t.rail);
   const visibleTabs = () => railTabs.filter(t => !t.visibleWhen || !Dash.data || t.visibleWhen(Dash.data));
   const sensitiveText = new Map();
@@ -49,7 +49,6 @@
     tab.mount(view);
   });
   $('#refresh').innerHTML = Dash.icons.refresh;
-  $('#settings').innerHTML = Dash.icons.settings;
   $('#recording').innerHTML = Dash.settings.recording ? Dash.icons.eyeOff : Dash.icons.eye;
   $('#sheet-close').innerHTML = Dash.icons.close;
 
@@ -58,9 +57,10 @@
     if (Dash.sheet.isOpen) Dash.sheet.close();
     Dash.current = tab.id;
     rail.querySelectorAll('.tab-btn').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === tab.id));
-    $('#settings').setAttribute('aria-pressed', tab.id === 'ajustes');
     views.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.dataset.view === tab.id));
-    $('#tab-title').textContent = tab.title;
+    $('#tab-title').textContent = tab.label;
+    $('#tab-sub').textContent = tab.id === 'inicio' ? `Revisado ${Dash.data ? ago(Dash.data.summary.last_check) : 'ahora'} · cada ${Dash.data?.summary.interval || 30} s · todo por IP local` : tab.id === 'proxmox' ? 'Clúster local · lab01 y sunny' : '';
+    if (tab.id === 'actividad') { activitySeenAt = Date.now() / 1000; localStorage.setItem('homelab-activity-seen', String(activitySeenAt)); }
     if (Dash.data) tab.render(Dash.data, tab.el);
     tab.onShow?.(tab.el, params);
     maskSensitive();
@@ -70,6 +70,7 @@
   /* ---------- datos ---------- */
   function paint(d) {
     Dash.data = d;
+    Dash.applySettings(d.settings);
     const tab = Dash.tabs.find(t => t.id === Dash.current);
     if (tab) tab.render(d, tab.el);
     railTabs.forEach(t => {
@@ -85,8 +86,12 @@
     if (!visibleTabs().some(t => t.id === Dash.current)) show(visibleTabs()[0]?.id || 'inicio');
     const o = Dash.overall(d), pill = $('#overall');
     pill.className = `pill ${o.level}`;
-    pill.querySelector('span').textContent = o.errors ? `${o.errors} con fallos` : o.warns ? `${o.warns} aviso${o.warns > 1 ? 's' : ''}` : 'Todo en orden';
-    $('#host-label').textContent = d.host;
+    const unread = d.events.filter(e => e.ts > activitySeenAt).length;
+    if (o.errors) pill.querySelector('span').textContent = `${o.errors} con fallos`;
+    else if (o.warns) pill.querySelector('span').textContent = `${o.warns} aviso${o.warns > 1 ? 's' : ''}`;
+    else if (unread) { pill.className = 'pill run'; pill.querySelector('span').textContent = `${unread} eventos nuevos`; }
+    else pill.querySelector('span').textContent = 'Todo en orden';
+    $('#host-label').textContent = Dash.current === 'proxmox' ? 'Proxmox' : 'lab01';
     $('#refresh').classList.toggle('spin', !!d.summary.checking);
     maskSensitive();
   }
@@ -118,7 +123,6 @@
   }
   Dash.on('check', checkNow);
   $('#refresh').addEventListener('click', checkNow);
-  $('#settings').addEventListener('click', () => show(Dash.current === 'ajustes' ? (visibleTabs()[0]?.id || 'inicio') : 'ajustes'));
   $('#recording').addEventListener('click', () => Dash.saveSettings({ recording: !Dash.settings.recording }));
   $('#overall').addEventListener('click', () => {
     const first = Dash.data && Dash.overall(Dash.data).list[0];

@@ -168,17 +168,38 @@
     eye: p('<path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="2.5"/>'),
     eyeOff: p('<path d="m3 3 18 18M10.6 6.2A10.8 10.8 0 0 1 12 6c6.5 0 10 6 10 6a16 16 0 0 1-3.2 3.8M6.2 6.2C3.5 8 2 12 2 12s3.5 6 10 6c1 0 2-.2 2.9-.5"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>'),
     reload: p('<path d="M3 12a9 9 0 0 1 15.4-6.4L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15.4 6.4L3 16"/><path d="M3 21v-5h5"/>'),
+    clock: p('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
+    cpu: p('<rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 9h6v6H9zM9 1v4M15 1v4M9 19v4M15 19v4M1 9h4M1 15h4M19 9h4M19 15h4"/>'),
+    memory: p('<rect x="3" y="7" width="18" height="10" rx="2"/><path d="M7 7V4M11 7V4M15 7V4M19 7V4M7 17v3M11 17v3M15 17v3M19 17v3"/>'),
+    monitor: p('<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/>'),
+    database: p('<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>'),
+    power: p('<path d="M12 2v10M5.6 5.6a9 9 0 1 0 12.8 0"/>'),
+    shield: p('<path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11z"/>'),
+    users: p('<path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M10 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM20 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/>'),
   };
 
   /* ---------- ajustes de esta pantalla ---------- */
-  const KEY = 'homelab-jmts-panel';
   const settings = { autoHome: true, autoHomeMinutes: 2, nightDim: true, nightFrom: 22, nightTo: 7, pollSeconds: 5, recording: false };
-  try { Object.assign(settings, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (_) { /* sin storage */ }
   Dash.settings = settings;
-  Dash.saveSettings = patch => {
-    Object.assign(settings, patch);
-    try { localStorage.setItem(KEY, JSON.stringify(settings)); } catch (_) { /* ignorar */ }
+  Dash.applySettings = incoming => {
+    if (!incoming) return;
+    Object.assign(settings, incoming, {
+      pollSeconds: incoming.manualRefreshSeconds ?? settings.pollSeconds,
+      recording: incoming.recording ?? incoming.hideIPs ?? settings.recording,
+      nightDim: incoming.nightMode ?? incoming.nightDim ?? settings.nightDim,
+    });
+    document.documentElement.style.setProperty('--screen-brightness', String((Number(settings.brightness) || 78) / 78));
+    document.body.classList.toggle('contrast', settings.theme === 'contrast');
     Dash.emit('settings', settings);
+  };
+  Dash.saveSettings = async (patch, currentPin) => {
+    Object.assign(settings, patch);
+    Dash.emit('settings', settings);
+    if (Dash.demo) return;
+    const response = await fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Panel': '1' }, body: JSON.stringify({ settings: patch, currentPin }) });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || `HTTP ${response.status}`);
+    Dash.applySettings(result.settings);
   };
 
   /* ---------- API ---------- */
@@ -192,6 +213,12 @@
     async check() {
       if (Dash.demo) return window.DashDemo.check();
       await fetch('/api/check', { method: 'POST' });
+    },
+    async settings() {
+      if (Dash.demo) return Dash.settings;
+      const r = await fetch('/api/settings', { cache: 'no-store' });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return (await r.json()).settings;
     },
     async post(path, payload) {
       if (Dash.demo) {

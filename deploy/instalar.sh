@@ -53,12 +53,15 @@ Group=$USUARIO
 WorkingDirectory=$APP
 Environment=PANEL_CONFIG=$ETC/config.json
 Environment=PANEL_SECRETS=$ETC/secrets.env
+Environment=PANEL_DATA=/var/lib/homelab-panel
 Environment=PANEL_PORT=$PUERTO
 Environment=PYTHONUNBUFFERED=1
 EnvironmentFile=-$ETC/secrets.env
 ExecStart=/usr/bin/python3 $APP/server.py
 Restart=always
 RestartSec=3
+StateDirectory=homelab-panel
+StateDirectoryMode=0750
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true

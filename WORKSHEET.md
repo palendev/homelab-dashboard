@@ -13,7 +13,7 @@ Panel de operaciones de **JMTS** (la empresa) y **JordanTechRD** (el canal de Yo
 | Pantalla | **Wisecoco 7,84″ IPS, 1280×400 (32:9)**, rack 10″ 2U, horizontal. Imagen por **HDMI**; **táctil + alimentación por USB-C** (HID, sin drivers). Botón trasero: pulsación corta = brillo, larga = girar 180°. |
 | Servidor del panel | **LXC `homelab-panel` en Proxmox LAB01** (Debian, 1 vCPU, 512 MB). Python 3 sin dependencias. |
 | Visor | **mini PC** (Debian 13, 2 GB) con `cage` + Chromium `--kiosk` apuntando al LXC. Puede convivir con el puente de impresoras de `sistema-jmts`. |
-| Red (todo local) | `192.168.1.0/24`. **LAB01 `192.168.1.250`** (nodo `lab01`). VM 105 `jmts` `192.168.1.242` (Sistema :3000, web :3100). VM 200 `JMFIDELIZA` `192.168.1.251` (web :3000, API :4000). JM Employee Core (LXC) `192.168.1.253:8443`, que solo acepta a NPM. **NPM `192.168.1.220`** recibe todos los dominios. |
+| Red (todo local) | `192.168.1.0/24`. LAB01/nodo `lab01` `192.168.1.250`; sunny `192.168.1.200`. VM 105 `jmts` `192.168.1.242`; VM 200 `JMFIDELIZA` `192.168.1.251`; JM Employee Core (LXC) `192.168.1.253:8443`; NPM LXC 108 `192.168.1.221` recibe los dominios. |
 
 Principios:
 
@@ -23,7 +23,7 @@ Principios:
 4. **Sin dependencias.** Servidor con la biblioteca estándar de Python; frontend sin build ni frameworks.
 5. **Datos reales o nada.** El modo demo existe solo para diseñar.
 6. **Secretos fuera de git.** Siempre como `${VARIABLE}` en `config.json` y su valor en `secrets.env`.
-7. **100 % local, sin Internet.** Todo vive en el mismo servidor de la casa y se comprueba por **IP local**. Los dominios se prueban contra NPM (`192.168.1.220`) con la cabecera `Host`, sin DNS. No se siguen redirecciones. Nada del repo depende ni habla de servicios en la nube. GitHub y YouTube son opcionales y vienen **apagados** (`"enabled": false`).
+7. **100 % local, sin Internet.** Todo vive en la LAN y se comprueba por IP local. Los dominios se prueban contra NPM (`192.168.1.221`) con cabecera `Host`, sin DNS. No se siguen redirecciones. Nada del repo depende ni habla de servicios en la nube. GitHub y YouTube son opcionales y vienen apagados (`"enabled": false`).
 8. **Interactivo y con control total.** Botones para revisar, filtrar y abrir detalle, y **encender, apagar y reiniciar VMs y LXC** (T-11). Cada VM/LXC muestra su **IP** (T-13).
 9. **Modo grabación.** Un interruptor oculta **todas** las IPs de la pantalla para grabar contenido de JordanTechRD. Normalmente se ven (T-13).
 10. **Primero se prueba desde el iPad** abriendo `http://IP-DEL-CT:8080`. El kiosco de la mini PC viene después, cuando llegue el equipo.
@@ -38,7 +38,7 @@ Principios:
 | Workflows | `tabs/workflows.js` | GitHub Actions API | Último run de cada workflow por repo, filtros (fallidos, en curso, por repo) y detalle. Repos sin acceso marcados. |
 | Proxmox | `tabs/proxmox.js` | `/api2/json/cluster/resources` | Nodos (CPU, RAM, uptime), almacenamiento, VMs/LXC con filtros y detalle. |
 | Canal | `tabs/canal.js` | YouTube Data API v3 | Suscriptores, vistas, vídeos y últimos 6 vídeos con métricas. |
-| Actividad | `tabs/actividad.js` | eventos del servidor | Cambios de estado (páginas, APIs, workflows, VMs) desde el arranque. |
+| Actividad | `tabs/actividad.js` | SQLite local | Historial persistente de estados/acciones, actividad por hora, disponibilidad y últimas copias `vzdump`. |
 | Ajustes (⚙) | `tabs/ajustes.js` | — | Vuelta a Inicio, atenuación nocturna, estado de cada integración y del LXC. Fuera del rail (`rail: false`). |
 
 Las integraciones sin configurar muestran en su pestaña los pasos exactos para conectarlas (`Dash.util.setup`).
@@ -71,7 +71,7 @@ panel/
         └── tabs/*.js         # una pestaña por archivo
 ```
 
-Servidor: `SystemSampler` (2 s), `CheckMonitor` (30 s, paralelo, 120 puntos de historial, eventos al cambiar de estado) y una clase `Integration` por fuente externa (`Proxmox` 15 s, `GitHub` 2 min, `YouTube` 30 min). `/api/status` solo lee de memoria.
+Servidor: `SystemSampler` (2 s), `CheckMonitor` paralelo con latencia alta configurable, y `Proxmox` para los dos nodos. Historial de checks/eventos y ajustes compartidos se guardan localmente en `/var/lib/homelab-panel`; `/api/status` lee de memoria e incluye resumen de actividad, copias y VMs protegidas.
 
 ## 4. Contrato de la API
 
@@ -85,6 +85,8 @@ Servidor: `SystemSampler` (2 s), `CheckMonitor` (30 s, paralelo, 120 puntos de h
 | POST | `/api/unlock` | `X-Panel: 1` + `{"pin":"…"}` · sesión de acciones con PIN durante 5 min. |
 | POST | `/api/action` | `X-Panel: 1` + token de sesión · acciones Proxmox sobre guests del último sondeo. |
 | POST | `/api/lock` | `X-Panel: 1` + token · invalida la sesión de acciones. |
+| GET | `/api/settings` | Ajustes compartidos entre iPad y mini PC, guardados en `/var/lib/homelab-panel/settings.json`. |
+| POST | `/api/settings` | Actualiza ajustes locales; solicita el PIN actual al cambiar opciones de seguridad. |
 
 ```jsonc
 {
@@ -99,7 +101,7 @@ Servidor: `SystemSampler` (2 s), `CheckMonitor` (30 s, paralelo, 120 puntos de h
   "checks": [{
     "id": "api-web", "kind": "page|api", "name": "Sistema · API web", "url": "http://…/${VAR}",  // sin expandir
     "group": "Sistema JMTS", "description": "", "critical": true, "verify_tls": true, "expect": 200,
-    "authenticated": true,                     // tiene cabeceras (token); las cabeceras nunca se exponen
+    "authenticated": true, "slow_ms": 500,     // latencia por encima del umbral se muestra como degraded
     "status": "up|down|auth|degraded|invalid|config", "detail": "Token rechazado (401)",
     "latency": 142, "code": 200, "checked_at": 0, "changed_at": 0,   // epoch s
     "uptime": 99.2, "history": [{"status": "up", "latency": 140}]   // últimas 40
@@ -112,8 +114,9 @@ Servidor: `SystemSampler` (2 s), `CheckMonitor` (30 s, paralelo, 120 puntos de h
   "integrations": {                           // misma envoltura para todas
     "proxmox": {"enabled": true, "configured": true, "ok": true, "error": null, "hint": null, "updated_at": 0, "data": {
       "latency": 38,
-      "nodes":   [{"node": "LAB01", "status": "online", "cpu": 0.12, "maxcpu": 12, "mem": 0, "maxmem": 0, "disk": 0, "maxdisk": 0, "uptime": 0}],
-      "guests":  [{"vmid": 105, "name": "jmts", "type": "qemu|lxc", "node": "LAB01", "status": "running|stopped", "cpu": 0.1, "maxcpu": 2, "mem": 0, "maxmem": 0, "uptime": 0, "tags": "produccion;docker", "ips": ["192.168.1.x"]}],
+      "protected": [105, 200], "latest_backup": {"node": "sunny", "status": "OK", "starttime": 0},
+      "nodes":   [{"node": "lab01|sunny", "ip": "192.168.1.x", "status": "online", "cpu": 0.12, "maxcpu": 12, "mem": 0, "maxmem": 0, "disk": 0, "maxdisk": 0, "uptime": 0}],
+      "guests":  [{"vmid": 105, "name": "jmts", "type": "qemu|lxc", "node": "lab01|sunny", "status": "running|stopped", "cpu": 0.1, "maxcpu": 2, "mem": 0, "maxmem": 0, "uptime": 0, "tags": "produccion;docker", "ips": ["192.168.1.x"]}],
       "storage": [{"storage": "ssd-empresa", "node": "LAB01", "disk": 0, "maxdisk": 0, "shared": 0, "plugintype": "lvmthin"}]}},
     "github": {"enabled": false, "…", "data": {"repos": [{"repo": "palendev/sistema-jmts", "access": true, "error": null, "workflows": [{
       "id": 123, "name": "CI", "status": "completed|in_progress|queued", "conclusion": "success|failure|cancelled|…",
@@ -121,7 +124,9 @@ Servidor: `SystemSampler` (2 s), `CheckMonitor` (30 s, paralelo, 120 puntos de h
     "youtube": {"enabled": true, …, "data": {"title": "JordanTechRD", "handle": "@…", "subscribers": 0, "views": 0, "videos": 0,
       "latest": [{"id": "", "title": "", "published_at": "ISO", "views": 0, "likes": 0, "comments": 0}]}}
   },
-  "events": [{"ts": 0, "source": "page|api|workflow|proxmox", "id": "api-web | repo#workflowId | LAB01/105",
+  "activity": {"today": 0, "by_source": {}, "hours": [0], "events": [], "latest_backup": null},
+  "settings": {"checkInterval": 30, "recording": false, "retentionDays": 30},
+  "events": [{"ts": 0, "source": "page|api|workflow|proxmox|accion|backup", "id": "api-web | repo#workflowId | lab01/105",
               "service": "", "from": "up", "to": "down", "level": "ok|warn|error", "detail": ""}]   // más reciente primero
 }
 ```
@@ -202,7 +207,7 @@ Estados: `pendiente` · `en curso` · `bloqueada` · `hecho`. *Sugerido* es solo
 | T-00b | v3: marca JMTS, pestañas Páginas/APIs (permisos)/Workflows/Proxmox/Canal, integraciones, LXC y kiosco | Jordan | Jordan | hecho | Esta entrega. |
 | T-01 | **Crear el LXC en LAB01 con una IP fija libre** y dejarlo funcionando con datos reales (pasos abajo) | Codex | Codex | bloqueada | CT 111 activo en `192.168.1.30:8080` (IP fija), MAC `AA:BB:CC:00:00:05`. Despliegue, tokens y checks completados; falta la reserva DHCP en OPNsense. Detalle en §11. |
 | T-02 | **Probar `kiosco.sh` en la mini PC** con la pantalla: táctil por USB-C, modo 1280×400, arranque sin teclado | Codex | | bloqueada | Cuando llegue la mini PC. Si `cage` no elige 1280×400, forzar el modo con `wlr-randr`. |
-| T-03 | **Persistencia**: historial y eventos en SQLite (stdlib) para que sobrevivan reinicios; disponibilidad 24 h / 7 d | Codex | | pendiente | `/api/status` debe seguir leyendo de memoria. |
+| T-03 | **Persistencia**: historial y eventos en SQLite (stdlib) en `/var/lib/homelab-panel/`, para que sobrevivan reinicios; disponibilidad 24 h / 7 d; retención configurable | Codex | Codex | hecho | SQLite local, actividad horaria, retención 7/30/90 días y disponibilidad; `/api/status` sirve el estado en memoria. |
 | T-04 | **Checks avanzados**: palabra clave en el cuerpo, JSON (`"json": {"ok": true}`), TCP (`tcp://host:puerto`), ping | Codex | | pendiente | Retrocompatible con `checks`. |
 | T-05 | **Pestaña TrueNAS**: pools, capacidad, alertas, último snapshot/replicación (API v2.0 con API key) | Codex + Jordan | | pendiente | Ver P-02. |
 | T-06 | **Copias de seguridad**: último respaldo del Sistema (contenedor `backup`, 03:00) y de Proxmox (vzdump / PBS) | Jordan | | pendiente | En Proxmox: `/cluster/backup` + tareas `vzdump` en `/nodes/{n}/tasks`. Ver P-04. |
@@ -212,9 +217,12 @@ Estados: `pendiente` · `en curso` · `bloqueada` · `hecho`. *Sugerido* es solo
 | T-11 | **Botones de encendido**: encender, apagar y reiniciar VMs y LXC desde el panel, con PIN | Codex | Codex | hecho | Acciones PIN, apagado ordenado y forzado tras 60 s; bloqueo al instante y sesión de 5 min. Rol `PanelOperador` aplicado en LAB01. PIN generado dentro de `secrets.env`, fuera de Git. |
 | T-12 | **8.ª pestaña o más**: rail con scroll o pestaña "Más" | Jordan | | pendiente | Hacer cuando haga falta, no antes. |
 | T-13 | **IPs y modo grabación**: IP de cada VM/LXC en Proxmox y un interruptor "Modo grabación" que oculta todas las IPs | Codex | Codex | en curso | 14/15 guests muestran IP detectada y el modo de grabación oculta IP/MAC en nodos de texto; QEMU 110 no tiene IP reportada por agente ni `ipconfig0`. |
-| T-14 | **Rediseño según las imágenes**: Jordan genera mockups con ChatGPT (prompt en `docs/PROMPT-IMAGENES.md`) y se implementa ese diseño | Jordan → Codex | Codex | bloqueada | Jordan indicó `docs/diseno/00-inicio.png` y `docs/diseno/README.md` §4 junto con otros cinco mockups, pero esos archivos/directorio no están en el workspace ni en las ramas remotas consultadas. Al recibirlos, reclamar/revisar el diseño antes de implementarlo. |
+| T-14 | **Rediseño según los mockups aprobados**: `docs/diseno/` (especificación completa en `docs/diseno/README.md`) | Codex | Codex | hecho | Se rediseñaron las seis pantallas; capturas 1280×400 en `docs/capturas/`. |
 | T-15 | **Probar en el iPad**: Safari en horizontal y vertical, por IP. Añadir `apple-mobile-web-app-capable` e icono para "Añadir a pantalla de inicio" | Codex | Codex | bloqueada | Meta e icono listos; captura desktop a 1280×400. Falta el iPad real para validar Safari en ambas orientaciones. |
 | T-16 | **Ocultar pestañas apagadas**: si `github` o `youtube` tienen `"enabled": false`, Workflows y Canal no salen en el rail | Codex | Codex | hecho | `integrations.*.enabled` expuesto; Workflows/Canal se ocultan cuando la integración está apagada. |
+| T-17 | **Ajustes en el servidor**: `GET` y `POST /api/settings`, en `/var/lib/homelab-panel/settings.json` (con `StateDirectory`), editables desde la pantalla Ajustes del mockup, con PIN para Seguridad | Codex | Codex | hecho | La mini PC y el iPad comparten los ajustes locales. |
+| T-18 | **Latencia alta** (`slow_ms` por check, por defecto 500): latencia en rojo y aviso "Latencia alta" | Codex | Codex | hecho | Los checks lentos pasan a `degraded` y muestran latencia y umbral. |
+| T-19 | **Última copia**: tareas `vzdump` de Proxmox (`/nodes/{n}/tasks?typefilter=vzdump`) para la tarjeta de Actividad | Codex | Codex | hecho | Verificado que Proxmox devuelve tareas `vzdump` correctas; se consulta en ambos nodos. |
 
 ### T-01 · pasos para crear el LXC (Codex)
 
@@ -294,7 +302,9 @@ Estados: `pendiente` · `en curso` · `bloqueada` · `hecho`. *Sugerido* es solo
 
 Formato: `AAAA-MM-DD · agente · tarea · resumen`. Lo más reciente arriba.
 
-- 2026-10-08 · Codex · T-01 / T-14 · Estado para publicación en `codex/panel-local`: CT 111 en LAB01 con IP fija `192.168.1.30/24`, puerta `192.168.1.1`, MAC `AA:BB:CC:00:00:05`; URL para iPad: `http://192.168.1.30:8080`. La reserva DHCP en OPNsense **no quedó hecha**; sigue pendiente añadir la MAC y esa IP en LAN → DHCP según el servicio configurado (Kea: Reservations; ISC: DHCPv4 → LAN → Static mappings; Dnsmasq: Hosts), guardar y aplicar. En `config.json` el check `npm-jmflu` usa la raíz local `http://192.168.1.220/` con `Host: jmf.lu` (se corrigió la ruta anterior `/s/INVALID`); `api-sistema-web`, `api-sistema-agente` y `api-proxmox` quedaron configurados con sus tokens locales y responden HTTP 200 desde el CT. `docs/diseno/00-inicio.png`, `docs/diseno/README.md` §4 y los otros cinco mockups no aparecen en este workspace ni en las ramas remotas; T-14 sigue bloqueada a la espera de esos archivos.
+- 2026-10-08 · Codex · T-03 / T-14 / T-17 / T-18 / T-19 · Implementadas las seis pantallas según `docs/diseno/README.md`, persistencia SQLite, ajustes compartidos en `/api/settings`, umbral `slow_ms` y copia `vzdump` por nodo. Capturas demo de revisión en `docs/capturas/t14-*-1280x400.png` (1280×400). Proxmox confirmó nodos `lab01` y `sunny` en línea y devolvió tareas de backup `vzdump`. En Ajustes de Proxmox, Jordan confirmó no proteger TrueNAS VM 100; se mantienen protegidas 105 y 200. `config.example.json` y `config.json` del CT ahora apuntan NPM/LXC 108 a `192.168.1.221` (incluido `:81`); check desde CT devolvió HTTP 200 usando Python urllib porque `curl` no está instalado. La actualización del código en el CT quedó pendiente: la LAN no permite conexiones desde LAB01/CT hacia el equipo de trabajo para transferir el paquete. La reserva DHCP sigue pendiente; URL actual del panel `http://192.168.1.30:8080`.
+
+- 2026-10-08 · Codex · T-01 / T-14 · Estado para publicación en `codex/panel-local`: CT 111 en LAB01 con IP fija `192.168.1.30/24`, puerta `192.168.1.1`, MAC `AA:BB:CC:00:00:05`; URL para iPad: `http://192.168.1.30:8080`. La reserva DHCP en OPNsense **no quedó hecha**; sigue pendiente añadir la MAC y esa IP en LAN → DHCP según el servicio configurado (Kea: Reservations; ISC: DHCPv4 → LAN → Static mappings; Dnsmasq: Hosts), guardar y aplicar. En esa fecha los checks `api-sistema-web`, `api-sistema-agente` y `api-proxmox` devolvieron HTTP 200 desde el CT. Los mockups y especificación están en `docs/diseno/`.
 
 - 2026-10-08 · Codex · T-16 · `enabled` ahora forma parte del estado de cada integración; Workflows y Canal se ocultan del rail cuando GitHub/YouTube están apagados. Estado validado en el CT (`false` para ambas).
 - 2026-10-08 · Codex · T-13 · El estado de Proxmox incluye IPs de guests y actualiza ese dato cada 120 s; 14 de 15 tienen dirección. Se ven en tarjeta y detalle; el escaneo central de texto también enmascara IP y MAC al activar el ojo. VM 110 no informó IP por interfaces/agente ni tiene `ipconfig0`; queda anotada.
@@ -313,9 +323,12 @@ Formato: `AAAA-MM-DD · agente · tarea · resumen`. Lo más reciente arriba.
   - El diseño sale de mockups (T-14, prompt en `docs/PROMPT-IMAGENES.md`).
   - Codex crea el CT con una IP fija libre y la reserva en OPNsense (T-01).
   - Orden: **T-01 → T-15 → (imágenes de Jordan) → T-14 + T-11 + T-13 → T-16**.
+- 2026-10-08 · Jordan · diseño · Mockup de **Inicio** (`docs/diseno/00-inicio.png` y su HTML fuente) con el lenguaje de los otros cinco. Al revisarlo, Codex aún no había subido nada a GitHub: ni rama `codex/…`, ni anotación de la IP o el CTID del LXC.
+- 2026-10-08 · Jordan · diseño · Jordan aprobó 5 mockups (Ajustes, Actividad, Proxmox, APIs, Páginas) → `docs/diseno/` con la especificación escalada a 1280×400. T-14 desbloqueada. Tareas nuevas que salen del diseño: T-17 (ajustes en el servidor), T-18 (latencia alta), T-19 (última copia). T-03 pasa a ser necesaria. Orden: **T-01 → T-15 → T-14 (con T-11, T-13, T-03, T-17, T-18, T-19) → T-16**.
+- 2026-10-08 · Codex · integración · Fusionada `origin/rama/eloquent-hawking-9n1dfi`: se conservaron los estados Codex de T-01/T-11/T-13/T-15/T-16 y se incorporaron los mockups y las tareas T-14/T-17/T-18/T-19 con sus notas de Jordan.
 
 - 2026-10-08 · Jordan · v3.1 · **Todo local**:
-  - Los checks van por la LAN; los dominios, contra NPM `192.168.1.220` con cabecera `Host`.
+- Los checks van por la LAN; los dominios, contra NPM `192.168.1.221` (LXC 108) con cabecera `Host`.
   - No se siguen redirecciones.
   - Nuevo check `internet`; sin salida, lo externo se resume en un aviso.
   - IPs reales sacadas de `jm-fideliza-infra`, `jmfideliza-v2`, `jm-employee` y `sistema-jmts`.

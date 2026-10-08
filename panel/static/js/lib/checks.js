@@ -69,17 +69,17 @@
         const groups = [...new Set(list.map(c => c.group))];
         const bad = list.filter(c => c.status !== 'up').length;
         if (!['all', 'bad'].includes(filter) && !groups.includes(filter)) filter = 'all';
-        const chip = (id, label, n, cls = '') => `<button class="chip ${cls}" data-filter="${esc(id)}" aria-pressed="${filter === id}" type="button">${esc(label)} <b>${n}</b></button>`;
+        const chip = (id, label, n, cls = '', icon = '') => `<button class="chip ${cls}" data-filter="${esc(id)}" aria-pressed="${filter === id}" type="button">${icon}<span>${esc(label)}</span><b>${n}</b></button>`;
         el.querySelector('[data-k="chips"]').innerHTML = chip('all', 'Todas', list.length) + chip('bad', 'Con fallos', bad, bad ? 'alert' : '') +
-          groups.map(g => chip(g, g, list.filter(c => c.group === g).length)).join('');
+          groups.map(g => { const c = list.find(x => x.group === g); return chip(g, g, list.filter(x => x.group === g).length, '', opts.kind === 'api' ? (Dash.icons[c?.icon] || '') : ''); }).join('');
         const rank = { error: 0, warn: 1, ok: 2 };
         const shown = list.filter(c => filter === 'all' || (filter === 'bad' ? c.status !== 'up' : c.group === filter))
           .sort((a, b) => rank[checkLevel(a.status)] - rank[checkLevel(b.status)] || b.critical - a.critical);
         el.querySelector('[data-k="grid"]').innerHTML = shown.length ? shown.map(c => {
-          const lvl = checkLevel(c.status);
-          return `<button class="svc ${lvl === 'ok' ? '' : lvl}" data-id="${esc(c.id)}" type="button">
+          const lvl = checkLevel(c.status), slow = c.detail?.startsWith('Latencia alta');
+          return `<button class="svc ${lvl === 'ok' ? '' : lvl} ${slow ? 'slow' : ''}" data-id="${esc(c.id)}" type="button">
             <i class="dot ${lvl}"></i><b>${esc(c.name)}</b>
-            <span class="lat">${c.status === 'up' ? c.latency + ' ms' : checkText(c.status)}</span>
+            <span class="lat">${slow ? 'Latencia alta' : c.status === 'up' || c.status === 'degraded' ? c.latency + ' ms' : checkText(c.status)}</span>
             <small>${c.authenticated ? '🔑 ' : ''}${esc(c.description || c.group)}${c.uptime != null ? ' · ' + c.uptime + '%' : ''}</small>
             <span class="ticks">${c.history.slice(-30).map(h => `<i class="${checkLevel(h.status)}"></i>`).join('')}</span></button>`;
         }).join('') : `<div class="empty" style="grid-column:1/-1">${list.length ? 'Nada con fallos' : opts.empty}</div>`;

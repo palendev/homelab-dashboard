@@ -22,7 +22,7 @@
     ['npm-jme', 'page', 'JM Employee · panel', 'JM Employee', 'Vía NPM → Core 192.168.1.253:8443', true],
     ['npm-palendev', 'page', 'palen.dev', 'Jordan', 'Vía NPM'],
     ['npm-filemde', 'page', 'Filem.de', 'Jordan', 'Vía NPM'],
-    ['npm-admin', 'page', 'Nginx Proxy Manager', 'Infraestructura', '192.168.1.220 · entrada de todos los dominios', true],
+    ['npm-admin', 'page', 'Nginx Proxy Manager', 'Infraestructura', 'LXC 108 · 192.168.1.221:81', true],
     ['lab01', 'page', 'Proxmox LAB01', 'Infraestructura', '192.168.1.250 · interfaz web', true],
     ['internet', 'page', 'Salida a Internet', 'Infraestructura', 'Solo informativo: el panel funciona sin Internet'],
     ['api-sistema-web', 'api', 'Sistema · API web', 'Sistema JMTS', 'Token de la web y la tienda', true, true],

@@ -15,7 +15,7 @@
                                                      (táctil + alimentación)
 ```
 
-**Todo es local.** El LXC comprueba los servicios por la LAN (NPM `192.168.1.220` con cabecera `Host`, y las VMs por IP). La mini PC solo habla con el LXC. No necesita Internet. GitHub y YouTube son opcionales y vienen apagados.
+**Todo es local.** El LXC comprueba los servicios por la LAN (NPM LXC 108 `192.168.1.221` con cabecera `Host`, y las VMs por IP). La mini PC solo habla con el LXC. No necesita Internet. GitHub y YouTube son opcionales y vienen apagados.
 
 El panel (servidor y datos) vive en el **LXC**: se puede probar desde cualquier navegador de la red antes de que llegue la mini PC. La mini PC solo abre el navegador a pantalla completa.
 

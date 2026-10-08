@@ -50,7 +50,7 @@ Parte de [`config.example.json`](config.example.json), que ya trae los servicios
 
 El panel funciona sin Internet. Las comprobaciones van por la LAN:
 
-- **Dominios** (`jmfideliza.com`, `sistema.jmtranscendsolutions.com`…): a Nginx Proxy Manager `http://192.168.1.220/` con la cabecera `"Host": "dominio"`. Así se prueban NPM y el backend sin DNS.
+- **Dominios** (`jmfideliza.com`, `sistema.jmtranscendsolutions.com`…): a Nginx Proxy Manager LXC 108 `http://192.168.1.221/` con la cabecera `"Host": "dominio"`. Así se prueban NPM y el backend sin DNS.
 - **Backends**: directo por IP y puerto (VM 105 `192.168.1.242`, VM 200 `192.168.1.251`, LAB01 `192.168.1.250`).
 - **Redirecciones**: no se siguen. Un 301/302 hacia el dominio público cuenta como respuesta del servicio local.
 - **Externo**: GitHub y YouTube necesitan Internet. Van en el grupo `Externas (Internet)`. El check `internet` (`http://1.1.1.1/`) detecta si se cae la salida. En ese caso Inicio muestra un único aviso, "Sin Internet", y lo externo queda en pausa sin contar como caída.

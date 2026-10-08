@@ -20,6 +20,7 @@ import hmac
 import os
 import re
 import secrets
+import sqlite3
 import shutil
 import socket
 import ssl
@@ -53,6 +54,9 @@ SAMPLE_INTERVAL = 2
 HISTORY_POINTS = 150   # 5 min de muestras de sistema
 CHECK_POINTS = 120     # 1 h de comprobaciones a 30 s
 MAX_EVENTS = 80
+DATA_DIR = Path(env("DATA", ROOT / "data"))
+SETTINGS_FILE = DATA_DIR / "settings.json"
+DATABASE_FILE = DATA_DIR / "panel.sqlite3"
 USER_AGENT = f"HomelabPanelJMTS/{VERSION}"
 VAR = re.compile(r"\$\{([A-Z0-9_]+)\}")
 
@@ -107,6 +111,47 @@ def read_config():
     return {}
 
 
+DEFAULT_SETTINGS = {
+    "checkInterval": CHECK_INTERVAL, "manualRefreshSeconds": 5, "requestPin": True,
+    "brightness": 78, "nightMode": True, "theme": "dark", "hideIPs": False, "recording": False,
+    "retentionDays": 30, "alertSound": False, "notificationChannel": "screen", "autoHome": True,
+    "autoHomeMinutes": 2, "nightDim": True, "nightFrom": 22, "nightTo": 7, "pollSeconds": 5,
+    "confirmRestart": True, "confirmShutdown": True,
+}
+
+
+def read_settings():
+    try:
+        value = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
+        return {**DEFAULT_SETTINGS, **value} if isinstance(value, dict) else dict(DEFAULT_SETTINGS)
+    except (OSError, json.JSONDecodeError):
+        return dict(DEFAULT_SETTINGS)
+
+
+def verify_pin(candidate):
+    candidate = str(candidate or "")
+    settings = read_settings()
+    configured = os.environ.get("PANEL_PIN", "")
+    salt, digest = settings.get("_pin_salt"), settings.get("_pin_hash")
+    if settings.get("_pin_managed") and salt and digest:
+        actual = __import__("hashlib").pbkdf2_hmac("sha256", candidate.encode(), bytes.fromhex(salt), 180_000).hex()
+        return hmac.compare_digest(actual, digest)
+    if configured and hmac.compare_digest(candidate, configured):
+        return True
+    if not salt or not digest:
+        return False
+    actual = __import__("hashlib").pbkdf2_hmac("sha256", candidate.encode(), bytes.fromhex(salt), 180_000).hex()
+    return hmac.compare_digest(actual, digest)
+
+
+def write_settings(value):
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    temp = SETTINGS_FILE.with_suffix(".tmp")
+    temp.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    os.chmod(temp, 0o600)
+    temp.replace(SETTINGS_FILE)
+
+
 def read_checks(config=None):
     config = read_config() if config is None else config
     checks = []
@@ -125,6 +170,8 @@ def read_checks(config=None):
             "group": str(item.get("group") or "General"),
             "description": str(item.get("description") or ""),
             "critical": bool(item.get("critical", False)),
+            "slow_ms": max(1, int(item.get("slow_ms", 500))),
+            "icon": str((config.get("groups") or {}).get(str(item.get("group") or "General"), {}).get("icon", "")),
             "verify_tls": item.get("verify_tls", True) is not False,
         })
     return checks
@@ -180,10 +227,81 @@ EVENTS = deque(maxlen=MAX_EVENTS)
 EVENTS_LOCK = threading.Lock()
 
 
+class PanelStore:
+    """Historial local durable de eventos y checks. SQLite forma parte de Python."""
+    def __init__(self):
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        with sqlite3.connect(DATABASE_FILE) as db:
+            db.execute("CREATE TABLE IF NOT EXISTS events (ts REAL NOT NULL, source TEXT, ref TEXT, service TEXT, before TEXT, after TEXT, level TEXT, detail TEXT)")
+            db.execute("CREATE INDEX IF NOT EXISTS events_ts ON events(ts DESC)")
+            db.execute("CREATE TABLE IF NOT EXISTS check_samples (ts REAL NOT NULL, id TEXT NOT NULL, status TEXT NOT NULL, latency INTEGER)")
+            db.execute("CREATE INDEX IF NOT EXISTS samples_id_ts ON check_samples(id, ts DESC)")
+            cutoff = time.time() - int(read_settings().get("retentionDays", 30)) * 86400
+            db.execute("DELETE FROM events WHERE ts < ?", (cutoff,))
+            db.execute("DELETE FROM check_samples WHERE ts < ?", (cutoff,))
+
+    def load_events(self):
+        with sqlite3.connect(DATABASE_FILE) as db:
+            return [{"ts": ts, "source": source, "id": ref, "service": service,
+                     "from": before, "to": after, "level": level, "detail": detail}
+                    for ts, source, ref, service, before, after, level, detail in
+                    db.execute("SELECT ts, source, ref, service, before, after, level, detail FROM events WHERE ts>=? ORDER BY ts DESC LIMIT ?", (time.time()-int(read_settings().get("retentionDays",30))*86400, MAX_EVENTS))]
+
+    def event(self, item):
+        with sqlite3.connect(DATABASE_FILE) as db:
+            db.execute("INSERT INTO events VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                       (item["ts"], item["source"], item["id"], item["service"], item["from"], item["to"], item["level"], item["detail"]))
+            cutoff = time.time() - int(read_settings().get("retentionDays", 30)) * 86400
+            db.execute("DELETE FROM events WHERE ts < ?", (cutoff,))
+            db.execute("DELETE FROM check_samples WHERE ts < ?", (cutoff,))
+
+    def sample(self, ts, cid, status, latency):
+        with sqlite3.connect(DATABASE_FILE) as db:
+            db.execute("INSERT INTO check_samples VALUES (?, ?, ?, ?)", (ts, cid, status, latency))
+
+    def check_history(self):
+        cutoff = time.time() - int(read_settings().get("retentionDays", 30)) * 86400
+        with sqlite3.connect(DATABASE_FILE) as db:
+            rows = db.execute("SELECT id, status, latency FROM (SELECT id, status, latency, ts FROM check_samples WHERE ts >= ? ORDER BY ts DESC LIMIT ?) ORDER BY ts", (cutoff, CHECK_POINTS)).fetchall()
+        history = {}
+        for cid, status, latency in reversed(rows):
+            history.setdefault(cid, deque(maxlen=CHECK_POINTS)).append((status, latency))
+        return history
+
+    def uptime(self, cid, seconds):
+        cutoff = time.time() - seconds
+        with sqlite3.connect(DATABASE_FILE) as db:
+            total, up = db.execute("SELECT COUNT(*), SUM(CASE WHEN status='up' THEN 1 ELSE 0 END) FROM check_samples WHERE id=? AND ts>=?", (cid, cutoff)).fetchone()
+        return round(up / total * 100, 1) if total else None
+
+    def activity(self):
+        today = datetime.now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+        retained = time.time() - int(read_settings().get("retentionDays", 30)) * 86400
+        with sqlite3.connect(DATABASE_FILE) as db:
+            rows = db.execute("SELECT source, level, COUNT(*) FROM events WHERE ts>=? GROUP BY source, level", (today,)).fetchall()
+            hours = db.execute("SELECT CAST(strftime('%H', ts, 'unixepoch', 'localtime') AS INTEGER), COUNT(*) FROM events WHERE ts>=? GROUP BY 1", (today,)).fetchall()
+            recent = db.execute("SELECT ts, source, ref, service, before, after, level, detail FROM events WHERE ts>=? ORDER BY ts DESC LIMIT ?", (retained, MAX_EVENTS)).fetchall()
+        return {"today": sum(n for _, _, n in rows), "by_source": {s: sum(n for source, _, n in rows if source == s) for s, _, _ in rows},
+                "hours": [next((n for h, n in hours if h == i), 0) for i in range(24)],
+                "restarts": sum(n for s, _, n in rows if s == "accion"),
+                "failures": sum(n for _, level, n in rows if level == "error"),
+                "events": [{"ts": ts, "source": source, "id": ref, "service": service, "from": before, "to": after, "level": level, "detail": detail}
+                           for ts, source, ref, service, before, after, level, detail in recent]}
+
+
+STORE = PanelStore()
+EVENTS.extend(STORE.load_events())
+
+
 def record_event(source, ref, name, before, after, level, detail=""):
+    item = {"ts": time.time(), "source": source, "id": ref, "service": name,
+            "from": before, "to": after, "level": level, "detail": detail}
     with EVENTS_LOCK:
-        EVENTS.appendleft({"ts": time.time(), "source": source, "id": ref, "service": name,
-                           "from": before, "to": after, "level": level, "detail": detail})
+        EVENTS.appendleft(item)
+    try:
+        STORE.event(item)
+    except (OSError, sqlite3.Error) as error:
+        print(f"persistencia eventos: {error}")
 
 
 def events():
@@ -331,6 +449,8 @@ def run_check(check):
     if expect is not None:
         allowed = expect if isinstance(expect, list) else [expect]
         if code in allowed:
+            if ms >= check.get("slow_ms", 500):
+                return "degraded", ms, code, f"Latencia alta · {ms} ms (umbral {check.get('slow_ms', 500)} ms)"
             return "up", ms, code, ""
         if code in (401, 403):
             return "auth", ms, code, auth_message(code)
@@ -339,9 +459,11 @@ def run_check(check):
         if code in (401, 403):
             return "auth", ms, code, auth_message(code)
         if code < 400:
-            return "up", ms, code, ""
+            return ("degraded", ms, code, f"Latencia alta · {ms} ms (umbral {check.get('slow_ms', 500)} ms)") if ms >= check.get("slow_ms", 500) else ("up", ms, code, "")
         return ("down" if code >= 500 else "degraded"), ms, code, f"HTTP {code}"
     # Páginas: un login (401/403) también es una página viva.
+    if code < 500 and ms >= check.get("slow_ms", 500):
+        return "degraded", ms, code, f"Latencia alta · {ms} ms (umbral {check.get('slow_ms', 500)} ms)"
     return ("up" if code < 500 else "down"), ms, code, "" if code < 500 else f"HTTP {code}"
 
 
@@ -350,7 +472,7 @@ class CheckMonitor(threading.Thread):
         super().__init__(daemon=True, name="checks")
         self.lock = threading.Lock()
         self.wake = threading.Event()
-        self.state, self.history = {}, {}
+        self.state, self.history = {}, STORE.check_history()
         self.last_run, self.running = None, False
 
     def run_checks(self):
@@ -373,6 +495,10 @@ class CheckMonitor(threading.Thread):
                     record_event(check["kind"], cid, check["name"], previous["status"], status, level, detail)
                 history = self.history.setdefault(cid, deque(maxlen=CHECK_POINTS))
                 history.append((status, latency))
+                try:
+                    STORE.sample(ts, cid, status, latency)
+                except (OSError, sqlite3.Error) as error:
+                    print(f"persistencia checks: {error}")
                 public = {k: v for k, v in check.items() if k not in ("headers", "method")}
                 self.state[cid] = {**public, "status": status, "latency": latency, "code": code, "detail": detail,
                                    "authenticated": bool(check["headers"]), "checked_at": ts, "changed_at": changed_at}
@@ -390,7 +516,7 @@ class CheckMonitor(threading.Thread):
                 print(f"checks: {error}")
                 with self.lock:
                     self.running = False
-            self.wake.wait(CHECK_INTERVAL)
+            self.wake.wait(int(read_settings().get("checkInterval", CHECK_INTERVAL)))
             self.wake.clear()
 
     def snapshot(self):
@@ -402,6 +528,9 @@ class CheckMonitor(threading.Thread):
                 up = sum(1 for h in counted if h[0] == "up")
                 items.append({**item, "uptime": round(up / len(counted) * 100, 1) if counted else None,
                               "history": [{"status": s, "latency": l} for s, l in history[-40:]]})
+            for item in items:
+                item["uptime_24h"] = STORE.uptime(item["id"], 86400)
+                item["uptime_7d"] = STORE.uptime(item["id"], 7 * 86400)
             return items, self.last_run, self.running
 
 
@@ -484,6 +613,7 @@ class Proxmox(Integration):
         self.guest_status = {}
         self.guest_ips = {}
         self.ips_refreshed_at = 0
+        self.last_backup_id = None
 
     @staticmethod
     def _ip_values(data):
@@ -493,7 +623,7 @@ class Proxmox(Integration):
                 for key, child in value.items():
                     if key == "ip-address" and isinstance(child, str):
                         candidate = child.split("/", 1)[0]
-                        if re.fullmatch(r"\d{1,3}(?:\.\d{1,3}){3}", candidate) and not candidate.startswith(("127.", "169.254.")):
+                        if re.fullmatch(r"192\.168\.1\.\d{1,3}", candidate):
                             found.add(candidate)
                     visit(child)
             elif isinstance(value, list):
@@ -525,7 +655,7 @@ class Proxmox(Integration):
                 for key, value in config.items():
                     if key.startswith("ipconfig") and isinstance(value, str):
                         values.extend(re.findall(r"(?:^|,)ip=([^,/]+)", value))
-                return sorted({v for v in values if re.fullmatch(r"\d{1,3}(?:\.\d{1,3}){3}", v) and not v.startswith(("127.", "169.254."))})
+                return sorted({v for v in values if re.fullmatch(r"192\.168\.1\.\d{1,3}", v)})
         except (URLError, OSError, TimeoutError):
             pass
         return []
@@ -541,10 +671,11 @@ class Proxmox(Integration):
             raise IntegrationError("El token no ve ningún recurso",
                                    "Con privsep el token necesita su propio permiso: pveum acl modify / --tokens 'panel@pve!lectura' --roles PVEAuditor")
         nodes, guests, storage = [], [], []
+        node_ips = cfg.get("nodes") if isinstance(cfg.get("nodes"), dict) else {}
         for r in rows:
             t = r.get("type")
             if t == "node":
-                nodes.append({k: r.get(k) for k in ("node", "status", "cpu", "maxcpu", "mem", "maxmem", "disk", "maxdisk", "uptime")})
+                nodes.append({k: r.get(k) for k in ("node", "status", "cpu", "maxcpu", "mem", "maxmem", "disk", "maxdisk", "uptime")} | {"ip": node_ips.get(r.get("node"))})
             elif t in ("qemu", "lxc") and not r.get("template"):
                 guests.append({k: r.get(k) for k in ("vmid", "name", "node", "status", "cpu", "maxcpu", "mem", "maxmem", "uptime", "tags")} | {"type": t})
             elif t == "storage" and r.get("status") == "available":
@@ -565,7 +696,30 @@ class Proxmox(Integration):
                 record_event("proxmox", ref, f"{g['vmid']} · {g.get('name') or ''}", before, g["status"],
                              "ok" if g["status"] == "running" else "warn")
             self.guest_status[ref] = g["status"]
-        return {"latency": ms, "nodes": nodes, "guests": guests, "storage": storage}
+        backups = []
+        for node in nodes:  # el endpoint de tareas es por nodo; el clúster puede incluir lab01 y sunny
+            try:
+                q = urlencode({"typefilter": "vzdump", "limit": 50})
+                task_code, task_data, _ = http_json(f"{base.rstrip('/')}/api2/json/nodes/{node['node']}/tasks?{q}",
+                    {"Authorization": f"PVEAPIToken={token}"}, cfg.get("verify_tls", True) is not False)
+                if task_code == 200 and isinstance(task_data, dict):
+                    for task in (task_data.get("data") or []):
+                        backups.append({"node": node["node"], "upid": task.get("upid"), "type": task.get("type"),
+                            "status": task.get("status") or ("running" if task.get("starttime") and not task.get("endtime") else "unknown"),
+                            "starttime": task.get("starttime"), "endtime": task.get("endtime"), "user": task.get("user")})
+            except (URLError, OSError, TimeoutError):
+                continue
+        backups.sort(key=lambda item: item.get("starttime") or 0, reverse=True)
+        latest_backup = backups[0] if backups else None
+        if latest_backup and latest_backup.get("upid") != self.last_backup_id:
+            self.last_backup_id = latest_backup.get("upid")
+            if latest_backup.get("status") != "running":
+                level = "ok" if latest_backup.get("status") == "OK" else "error"
+                record_event("backup", latest_backup["upid"], "Copia Proxmox", "en curso", latest_backup.get("status"), level,
+                             f"Nodo {latest_backup['node']}")
+        protected = sorted({int(v) for v in (cfg.get("protected") or []) if str(v).isdigit()})
+        return {"latency": ms, "nodes": nodes, "guests": guests, "storage": storage,
+                "protected": protected, "backups": backups, "latest_backup": latest_backup}
 
 
 class GitHub(Integration):
@@ -691,9 +845,11 @@ def snapshot():
                   "memory": memory_stats(), "disks": disk_stats(), "net": system["net"], "cpu_history": cpu_history},
         "checks": checks,
         "summary": {"page": summarize(checks, "page"), "api": summarize(checks, "api"),
-                    "last_check": last_run, "checking": running, "interval": CHECK_INTERVAL},
+                    "last_check": last_run, "checking": running, "interval": int(read_settings().get("checkInterval", CHECK_INTERVAL))},
         "integrations": {i.key: i.snapshot() for i in INTEGRATIONS},
         "events": events(),
+        "activity": STORE.activity(),
+        "settings": {k: v for k, v in read_settings().items() if not k.startswith("_")},
     }
 
 
@@ -716,18 +872,96 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json(snapshot())
         if path == "/api/health":
             return self.send_json({"ok": True, "version": VERSION})
+        if path == "/api/settings":
+            return self.send_json({"settings": {k: v for k, v in read_settings().items() if not k.startswith("_")}})
         if path == "/":
             self.path = "/index.html"
         super().do_GET()
 
     def do_POST(self):
         path = self.path.split("?", 1)[0]
+        if path == "/api/settings":
+            return self.handle_settings()
         if path == "/api/check":
             trigger_all()
             return self.send_json({"ok": True}, 202)
         if path in ("/api/unlock", "/api/action", "/api/lock"):
             return self.handle_panel_action(path)
         self.send_error(404)
+
+    def handle_settings(self):
+        if self.headers.get("X-Panel") != "1":
+            return self.send_json({"error": "Cabecera X-Panel requerida"}, 403)
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            return self.send_json({"error": "Longitud inválida"}, 400)
+        if length < 1 or length > 4096:
+            return self.send_json({"error": "Cuerpo inválido"}, 413)
+        try:
+            body = json.loads(self.rfile.read(length))
+        except (ValueError, UnicodeDecodeError):
+            return self.send_json({"error": "JSON inválido"}, 400)
+        if not isinstance(body, dict) or not isinstance(body.get("settings"), dict):
+            return self.send_json({"error": "Se esperaba un objeto settings"}, 400)
+        patch = body["settings"]
+        allowed = {"checkInterval", "manualRefreshSeconds", "requestPin", "brightness", "nightMode", "theme", "hideIPs", "recording",
+                   "autoHome", "autoHomeMinutes", "nightDim", "nightFrom", "nightTo", "pollSeconds",
+                   "retentionDays", "alertSound", "notificationChannel", "confirmRestart", "confirmShutdown", "newPin"}
+        if set(patch) - allowed:
+            return self.send_json({"error": "Ajuste desconocido"}, 400)
+        security_keys = {"requestPin", "confirmRestart", "confirmShutdown", "newPin"}
+        if security_keys.intersection(patch) and not verify_pin(body.get("currentPin")):
+            return self.send_json({"error": "PIN actual incorrecto"}, 401)
+        settings = read_settings()
+        bounded = {"checkInterval": (5, 3600), "manualRefreshSeconds": (2, 60), "brightness": (20, 100)}
+        try:
+            for key, (low, high) in bounded.items():
+                if key in patch:
+                    value = int(patch[key])
+                    if not low <= value <= high:
+                        raise ValueError(key)
+                    settings[key] = value
+            if "retentionDays" in patch:
+                value = int(patch["retentionDays"])
+                if value not in (7, 30, 90): raise ValueError("retentionDays")
+                settings["retentionDays"] = value
+            for key in ("requestPin", "nightMode", "nightDim", "hideIPs", "recording", "alertSound", "confirmRestart", "confirmShutdown", "autoHome"):
+                if key in patch:
+                    if not isinstance(patch[key], bool): raise ValueError(key)
+                    settings[key] = patch[key]
+            if "hideIPs" in patch and "recording" not in patch:
+                settings["recording"] = patch["hideIPs"]
+            if "recording" in patch:
+                settings["hideIPs"] = patch["recording"]
+            if "theme" in patch:
+                if patch["theme"] not in ("dark", "contrast"): raise ValueError("theme")
+                settings["theme"] = patch["theme"]
+            if "notificationChannel" in patch:
+                if patch["notificationChannel"] not in ("screen", "sound"): raise ValueError("notificationChannel")
+                settings["notificationChannel"] = patch["notificationChannel"]
+            for key, (low, high) in {"autoHomeMinutes": (1, 60), "nightFrom": (0, 23), "nightTo": (0, 23), "pollSeconds": (2, 60)}.items():
+                if key in patch:
+                    value = int(patch[key])
+                    if not low <= value <= high: raise ValueError(key)
+                    settings[key] = value
+            if "newPin" in patch:
+                new_pin = str(patch["newPin"])
+                if not re.fullmatch(r"\d{4,12}", new_pin): raise ValueError("newPin")
+                salt = secrets.token_bytes(16)
+                settings["_pin_salt"] = salt.hex()
+                settings["_pin_hash"] = __import__("hashlib").pbkdf2_hmac("sha256", new_pin.encode(), salt, 180_000).hex()
+                settings["_pin_managed"] = True
+                os.environ.pop("PANEL_PIN", None)
+        except (TypeError, ValueError) as error:
+            return self.send_json({"error": f"Valor inválido: {error}"}, 400)
+        try:
+            write_settings(settings)
+        except OSError as error:
+            return self.send_json({"error": f"No se pudo guardar ajustes: {error}"}, 500)
+        CHECKS.wake.set()
+        record_event("accion", "settings", "Ajustes del panel", "anterior", "actualizado", "ok", "Configuración guardada")
+        return self.send_json({"ok": True, "settings": {k: v for k, v in settings.items() if not k.startswith("_")}})
 
     def handle_panel_action(self, path):
         global PIN_BLOCKED_UNTIL
@@ -749,15 +983,15 @@ class Handler(SimpleHTTPRequestHandler):
             with ACTION_LOCK:
                 ACTION_SESSIONS.pop(str(body.get("token", "")), None)
             return self.send_json({"ok": True})
-        pin = os.environ.get("PANEL_PIN", "")
-        if not pin:
+        pin = os.environ.get("PANEL_PIN", "") or read_settings().get("_pin_hash", "")
+        if not pin and read_settings().get("requestPin", True):
             return self.send_json({"error": "Configura PANEL_PIN en secrets.env"}, 503)
         now = time.time()
         if path == "/api/unlock":
             with ACTION_LOCK:
                 if now < PIN_BLOCKED_UNTIL:
                     return self.send_json({"error": "Demasiados intentos; espera 5 minutos"}, 429)
-                if not hmac.compare_digest(str(body.get("pin", "")), pin):
+                if read_settings().get("requestPin", True) and not verify_pin(body.get("pin")):
                     PIN_FAILS.append(now)
                     while PIN_FAILS and PIN_FAILS[0] < now - 300:
                         PIN_FAILS.popleft()
@@ -793,11 +1027,18 @@ class Handler(SimpleHTTPRequestHandler):
         if not guest:
             return self.send_json({"error": "El guest no aparece en el último sondeo"}, 409)
         shutdown_key = f"{guest['node']}/{vmid}"
-        if op == "stop" and (body.get("confirmed_force") is not True or now - SHUTDOWN_SENT.get(shutdown_key, 0) < 60 or guest.get("status") != "running"):
+        shutdown_at = SHUTDOWN_SENT.get(shutdown_key)
+        if op == "stop" and (body.get("confirmed_force") is not True or shutdown_at is None or now - shutdown_at < 60 or guest.get("status") != "running"):
             return self.send_json({"error": "El apagado ordenado debe seguir pendiente durante 60 segundos antes de forzar"}, 409)
-        if vmid in (read_config().get("proxmox", {}).get("protected") or []) and body.get("critical_confirm") is not True:
+        action_settings = read_settings()
+        protected = {int(v) for v in (read_config().get("proxmox", {}).get("protected") or []) if str(v).isdigit()}
+        needs_confirmation = vmid in protected or (op == "shutdown" and action_settings.get("confirmShutdown", True)) or (op == "reboot" and action_settings.get("confirmRestart", True))
+        if needs_confirmation and body.get("critical_confirm") is not True:
             return self.send_json({"error": "Confirma la acción crítica manteniendo pulsado 2 segundos"}, 409)
-        base, api_token = require(read_config().get("proxmox", {}), "url", "token")
+        try:
+            base, api_token = require(read_config().get("proxmox", {}), "url", "token")
+        except IntegrationError as error:
+            return self.send_json({"error": str(error), "hint": error.hint}, 409)
         endpoint = f"{base.rstrip('/')}/api2/json/nodes/{guest['node']}/{guest['type']}/{vmid}/status/{op}"
         try:
             code, _, _ = http(endpoint, {"Authorization": f"PVEAPIToken={api_token}"}, False, method="POST")

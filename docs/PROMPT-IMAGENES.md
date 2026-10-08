@@ -52,7 +52,7 @@ PANTALLA 2 — PROXMOX (la más importante)
   (jmts), tipo (VM / LXC), IP en Geist Mono (192.168.1.242), CPU y RAM pequeñas, punto verde
   de encendido, y tres botones redondos de icono: encender (▶), reiniciar (↻) y apagar (⏻,
   en rojo suave). Ejemplos: 105 jmts VM 192.168.1.242 · 200 JMFIDELIZA VM 192.168.1.251 ·
-  103 homelab-panel LXC · 104 jmemployee-core LXC 192.168.1.253 · 100 npm LXC 192.168.1.220 ·
+  103 homelab-panel LXC · 104 jmemployee-core LXC 192.168.1.253 · 108 nginx-cloudflare LXC 192.168.1.221 ·
   120 win11-pruebas VM apagada (tarjeta atenuada, solo botón encender).
 
 PANTALLA 3 — CONFIRMAR ACCIÓN CON PIN
