@@ -50,13 +50,19 @@
     { repo: 'palendev/jm-employee', access: true, workflows: [wf('CI', 'success', 'main', 97, 86400 * 4)] },
     { repo: 'palendev/jm-fideliza-infra', access: !alert, error: alert ? 'No existe o sin acceso (404)' : null, workflows: alert ? [] : [wf('Terraform plan', 'success', 'main', 12, 86400 * 6)] },
   ];
+  // Guests reales de lab01 y sunny (nombres e IPs del panel desplegado en el CT 111).
   const guests = [
-    [100, 'npm', 'lxc', 'running'], [101, 'opnsense-dns', 'lxc', 'running'], [102, 'hermes', 'lxc', 'running'],
-    [103, 'homelab-panel', 'lxc', 'running'], [104, 'jmemployee-core', 'lxc', 'running'], [105, 'jmts', 'qemu', 'running'],
-    [106, 'web-publica', 'lxc', 'running'], [110, 'truenas', 'qemu', 'running'], [120, 'win11-pruebas', 'qemu', 'stopped'], [200, 'JMFIDELIZA', 'qemu', 'running'],
-  ].map(([vmid, name, type, status], i) => ({ vmid, name, type, status: alert && vmid === 106 ? 'stopped' : status, node: 'lab01', ips: [`192.168.1.${30 + i}`],
-    cpu: status === 'running' ? Math.random() * 0.2 : 0, maxcpu: type === 'qemu' ? 2 : 1, mem: status === 'running' ? (0.3 + Math.random()) * GB : 0,
-    maxmem: (type === 'qemu' ? 4 : 1) * GB, uptime: 86400 * 9, tags: name === 'jmts' ? 'produccion;docker' : '' }));
+    [100, 'TrueNas', 'qemu', 'sunny', '192.168.1.210'], [101, 'adguard2', 'lxc', 'sunny', '192.168.1.46'], [102, 'hermes', 'lxc', 'lab01', '192.168.1.129'],
+    [103, 'vaultwarden', 'lxc', 'sunny', '192.168.1.241'], [104, 'jmemployee', 'lxc', 'lab01', '192.168.1.253'], [105, 'jmts', 'qemu', 'lab01', '192.168.1.242'],
+    [106, 'omniroute', 'lxc', 'sunny', '192.168.1.100'], [107, 'netbox', 'lxc', 'sunny', '192.168.30.143'], [108, 'nginx-cloudflare', 'lxc', 'lab01', '192.168.1.221'],
+    [109, 'jmcut', 'lxc', 'sunny', '192.168.1.222'], [110, 'ubuntu-docker', 'qemu', 'lab01', ''], [111, 'homelab-panel', 'lxc', 'lab01', '192.168.1.30'],
+    [200, 'JMFIDELIZA', 'qemu', 'lab01', '192.168.1.251'], [120, 'win11-pruebas', 'qemu', 'sunny', '192.168.1.230'],
+  ].map(([vmid, name, type, node, ip]) => {
+    const status = vmid === 120 || (alert && vmid === 109) ? 'stopped' : 'running';
+    return { vmid, name, type, node, status, ips: ip ? [ip] : [], cpu: status === 'running' ? 0.02 + Math.random() * 0.18 : 0, maxcpu: type === 'qemu' ? 2 : 1,
+      mem: status === 'running' ? (0.2 + Math.random() * 0.5) * (type === 'qemu' ? 4 : 1) * GB : 0, maxmem: (type === 'qemu' ? 4 : 1) * GB, uptime: 86400 * 13,
+      tags: name === 'jmts' ? 'produccion;docker' : '' };
+  });
 
   const integ = (data, extra = {}) => empty ? { configured: false, enabled: false, ok: null, error: null, hint: null, updated_at: t0, data: null }
     : { configured: true, enabled: true, ok: true, error: null, hint: null, updated_at: t0 - 40, data, ...extra };
@@ -95,17 +101,20 @@
         summary: { page: sum('page'), api: sum('api'), last_check: now - 8, checking: false, interval: 30 },
         integrations: {
           proxmox: integ({ latency: 38, guests,
-            nodes: [{ node: 'lab01', status: 'online', cpu: 0.11 + Math.random() * 0.05, maxcpu: 12, mem: 41 * GB, maxmem: 64 * GB, disk: 30 * GB, maxdisk: 100 * GB, uptime: 86400 * 23 }],
-            storage: [{ storage: 'ssd-empresa', node: 'lab01', disk: 310 * GB, maxdisk: 930 * GB, shared: 0 }, { storage: 'local-lvm', node: 'lab01', disk: 120 * GB, maxdisk: 350 * GB, shared: 0 },
-              { storage: 'truenas-backups', node: 'lab01', disk: 5.4 * 1024 * GB, maxdisk: 8.6 * 1024 * GB, shared: 1 }] }),
-          github: offline ? { configured: true, ok: false, error: 'Sin conexión: Name or service not known', hint: null, updated_at: t0, data: null } : integ({ repos }),
-          youtube: offline ? { configured: true, ok: false, error: 'Sin conexión: Name or service not known', hint: null, updated_at: t0, data: null } : integ({ title: 'JordanTechRD', handle: '@jordantechrd', subscribers: 12840, views: 1934000, videos: 186, latest: [
+            protected: [105, 200],
+            latest_backup: { node: 'lab01', status: 'OK', starttime: now - 3600 * 17, upid: 'demo' },
+            nodes: [{ node: 'lab01', ip: '192.168.1.250', status: 'online', cpu: 0.11 + Math.random() * 0.05, maxcpu: 4, mem: 12 * GB, maxmem: 16 * GB, uptime: 86400 * 13 + 3600 * 23 },
+              { node: 'sunny', ip: '192.168.1.251', status: 'online', cpu: 0.2 + Math.random() * 0.05, maxcpu: 4, mem: 28 * GB, maxmem: 30 * GB, uptime: 86400 * 19 + 3600 * 7 }],
+            storage: [{ storage: 'truenas-proxmox-share', node: 'lab01', disk: 330 * GB, maxdisk: 940 * GB, shared: 1 }, { storage: 'local-lvm', node: 'sunny', disk: 190 * GB, maxdisk: 350 * GB, shared: 0 },
+              { storage: 'local-lvm', node: 'lab01', disk: 70 * GB, maxdisk: 349 * GB, shared: 0 }] }),
+          github: { ...(offline ? { configured: true, ok: false, error: 'Sin conexión: Name or service not known', hint: null, updated_at: t0, data: null } : integ({ repos })), enabled: false },
+          youtube: { ...(offline ? { configured: true, ok: false, error: 'Sin conexión: Name or service not known', hint: null, updated_at: t0, data: null } : integ({ title: 'JordanTechRD', handle: '@jordantechrd', subscribers: 12840, views: 1934000, videos: 186, latest: [
             { id: 'a', title: 'Monté un homelab en un rack de 10 pulgadas', published_at: iso(86400 * 2), views: 8420, likes: 611, comments: 94 },
             { id: 'b', title: 'Proxmox para tu negocio: guía completa', published_at: iso(86400 * 9), views: 15210, likes: 1022, comments: 133 },
             { id: 'c', title: 'Mi red local con OPNsense, paso a paso', published_at: iso(86400 * 16), views: 23900, likes: 1730, comments: 201 },
             { id: 'd', title: 'mini PC 3040: el mini PC de 30 dólares', published_at: iso(86400 * 24), views: 41200, likes: 2950, comments: 388 },
             { id: 'e', title: 'Así facturo con mi propio sistema', published_at: iso(86400 * 31), views: 9800, likes: 702, comments: 77 },
-          ] }),
+          ] })), enabled: false },
         },
         events,
       };

@@ -1,59 +1,112 @@
-/* Pestaña Proxmox: nodos (LAB01…), VMs y LXC con su estado, y almacenamiento. Solo lectura. */
+/* Pestaña Proxmox (docs/diseno/03-proxmox.webp): nodos, almacenamiento y VMs/LXC con IP y botones
+   de encendido. Las acciones van a /api/unlock y /api/action (PIN, sesión de 5 min, mantener 2 s en críticas). */
 (function () {
   'use strict';
-  const { esc, bytes, duration, level, levelColor, clamp, setup } = Dash.util;
-  let filter = 'all';
-  let actionToken = '', actionExpiry = 0, pinValue = '';
-  let selectedGuest = null;
+  const { esc, bytes, duration, clamp, setup } = Dash.util;
+  const I = Dash.icons;
   const OWNER = 'proxmox';
+  const VERB = { start: 'Encender', reboot: 'Reiniciar', shutdown: 'Apagar', stop: 'Forzar apagado' };
+  let filter = 'all';
+  let token = '', expiry = 0;                  // sesión de acciones (en memoria de esta pantalla)
+  let pending = null, pin = '';                // acción en confirmación
+  let holdTimer = null;
+
   const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
-  const bar = (label, value, text) => `<div><div class="kv" style="margin:0"><span>${label}</span><b>${text}</b></div>
-    <div class="meter"><i style="width:${clamp(value)}%;background:${levelColor(level(value))}"></i></div></div>`;
-  const protectedIds = () => Dash.data?.integrations?.proxmox?.data?.protected || [];
+  const key = g => `${g.node}/${g.vmid}`;
+  const guests = () => Dash.data?.integrations?.proxmox?.data?.guests || [];
+  const find = k => guests().find(g => key(g) === k);
+  const protectedIds = () => (Dash.data?.integrations?.proxmox?.data?.protected || []).map(Number);
+  const unlocked = () => Date.now() < expiry && !!token;
+  const needsPin = () => Dash.settings.requestPin !== false;
+  const isSelf = g => g.name === 'homelab-panel' || (Dash.data?.host && g.name === Dash.data.host);
+  const mustHold = (g, op) => protectedIds().includes(Number(g.vmid))
+    || (op === 'reboot' && Dash.settings.confirmRestart !== false) || (['shutdown', 'stop'].includes(op) && Dash.settings.confirmShutdown !== false);
 
-  function detail(g) {
-    selectedGuest = g;
-    const cpu = Math.round((g.cpu || 0) * 100);
-    return `<div class="label">${g.type === 'lxc' ? 'Contenedor LXC' : 'Máquina virtual'} · nodo ${esc(g.node)}</div>
-      <h2><i class="dot ${g.status === 'running' ? 'ok' : 'warn'}"></i>${g.vmid} · ${esc(g.name || '')}</h2>
-      ${g.tags ? `<div>${String(g.tags).split(/[;,]/).map(t => `<span class="tag brand">${esc(t)}</span>`).join(' ')}</div>` : ''}
-      <div class="sheet-grid">
-        <div><span class="label">Estado</span><b class="${g.status === 'running' ? 't-ok' : 't-warn'}">${g.status === 'running' ? 'Encendido' : 'Apagado'}</b></div>
-        <div><span class="label">IP</span><b>${esc((g.ips || []).join(' · ') || 'No detectada')}</b></div>
-        <div><span class="label">CPU</span><b>${cpu}% de ${g.maxcpu || '—'}</b></div>
-        <div><span class="label">Memoria</span><b>${bytes(g.mem)} / ${bytes(g.maxmem)}</b></div>
-        <div><span class="label">Encendido</span><b>${g.status === 'running' ? duration(g.uptime) : '—'}</b></div>
+  /* ---------- hoja de confirmación (PIN + mantener pulsado) ---------- */
+  function confirmSheet(msg = '') {
+    const { g, op } = pending;
+    const hold = mustHold(g, op), askPin = needsPin() && !unlocked();
+    const crit = protectedIds().includes(Number(g.vmid));
+    const lines = [];
+    if (crit) lines.push('VM crítica: mantén pulsado para confirmar.');
+    else if (hold) lines.push('Mantén pulsado el botón 2 s para confirmar.');
+    if (isSelf(g) && op !== 'start') lines.push('Este es el contenedor del panel: la pantalla perderá la conexión unos segundos.');
+    if (op === 'shutdown') lines.push('Apagado ordenado. Si no responde en 60 s podrás forzarlo.');
+    if (op === 'stop') lines.push('Corta la VM sin esperar al sistema operativo.');
+    if (askPin) lines.push('Introduce el PIN del panel.');
+    const danger = op === 'shutdown' || op === 'stop';
+    const pad = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'Borrar', '0', 'C'];
+    return `<div class="confirm">
+      <div>
+        <div class="label">Proxmox · ${g.type === 'lxc' ? 'LXC' : 'VM'} · nodo ${esc(g.node)}</div>
+        <h2>${VERB[op]} ${g.vmid} · ${esc(g.name || '')}</h2>
+        ${lines.map(l => `<p>${esc(l)}</p>`).join('')}
+        ${askPin ? `<div class="pin-display">${Array.from({ length: Math.max(4, pin.length) }, (_, i) => `<i class="${i < pin.length ? 'on' : ''}"></i>`).join('')}</div>` : ''}
+        ${msg ? `<p class="err">${esc(msg)}</p>` : ''}
       </div>
-      ${g.name === 'homelab-panel' ? '<div class="note">Apagar este LXC desconectará esta pantalla.</div>' : ''}
-      <div class="actions power-actions">${Date.now() < actionExpiry ? powerButtons(g) : `<button class="btn primary" data-action="unlock" type="button">${Dash.settings.requestPin === false ? 'Habilitar acciones' : 'Desbloquear acciones con PIN'}</button>`}
-        <button class="btn" data-action="close" type="button">Cerrar</button></div>`;
+      ${askPin ? `<div class="pin-pad">${pad.map(k => `<button class="pin-key ${/\d/.test(k) ? '' : 'fn'}" data-pin="${k}" type="button">${k}</button>`).join('')}</div>` : '<div></div>'}
+      <div class="actions">
+        <button class="btn" data-act="cancel" type="button">Cancelar</button>
+        <button class="btn ${danger ? 'danger' : 'primary'} ${hold ? 'hold' : ''}" data-act="run" type="button"><span class="bar"></span>
+          ${hold ? `Mantén para ${VERB[op].toLowerCase()}` : VERB[op]}</button>
+      </div></div>`;
   }
 
-  function powerButtons(g) {
-    const allowed = g.status === 'running' ? [['shutdown', 'Apagar'], ['reboot', 'Reiniciar']] : [['start', 'Encender']];
-    return allowed.map(([op, label]) => {
-      const critical = protectedIds().includes(Number(g.vmid)) || (op === 'shutdown' && Dash.settings.confirmShutdown !== false) || (op === 'reboot' && Dash.settings.confirmRestart !== false);
-      return `<button class="btn ${op === 'shutdown' ? 'danger' : 'primary'}" data-power="${op}" data-critical="${critical}" type="button">${label}${critical ? ' · mantener 2 s' : ''}</button>`;
-    }).join('');
+  function openConfirm(g, op) { pending = { g, op }; pin = ''; Dash.sheet.open(confirmSheet(), OWNER); }
+
+  async function run() {
+    const { g, op } = pending;
+    try {
+      if (!unlocked()) {
+        if (needsPin() && pin.length < 4) return Dash.sheet.update(confirmSheet('El PIN tiene al menos 4 dígitos'), OWNER);
+        const r = await Dash.api.post('/api/unlock', needsPin() ? { pin } : {});
+        token = r.token; expiry = Date.now() + (r.expires_in || 300) * 1000; pin = '';
+        Dash.emit('panel-actions');
+      }
+      await Dash.api.post('/api/action', { token, kind: 'proxmox.power', node: g.node, vmid: g.vmid, op,
+        critical_confirm: mustHold(g, op), confirmed_force: op === 'stop' });
+      Dash.sheet.close();
+      Dash.toast(`${VERB[op]} · ${g.vmid} ${g.name || ''} · enviado a Proxmox`, 'ok');
+      setTimeout(() => Dash.emit('check'), 1500);
+      if (op === 'shutdown') setTimeout(() => {
+        const now = find(key(g));
+        if (now?.status === 'running') openConfirm(now, 'stop');
+      }, 61000);
+    } catch (err) {
+      pin = '';
+      if (/PIN|Desbloquea/i.test(err.message)) { token = ''; expiry = 0; }
+      Dash.sheet.update(confirmSheet(err.message), OWNER);
+    }
   }
 
-  function pinSheet() {
-    return `<div class="label">PanelOperador</div><h2>Introduce el PIN</h2><p class="sub">${'•'.repeat(pinValue.length) || 'PIN del panel'}</p>
-      <div class="pin-pad">${['1','2','3','4','5','6','7','8','9','⌫','0','OK'].map(k => `<button class="pin-key" data-pin="${k}" type="button">${k}</button>`).join('')}</div>
-      <button class="btn" data-action="cancel-pin" type="button">Cancelar</button>`;
+  /* ---------- detalle (tocar la tarjeta) ---------- */
+  function detail(g) {
+    const running = g.status === 'running';
+    const ops = running ? [['reboot', 'primary', I.restart], ['shutdown', 'danger', I.power]] : [['start', 'primary', I.play2]];
+    return `<div class="label">${g.type === 'lxc' ? 'Contenedor LXC' : 'Máquina virtual'} · nodo ${esc(g.node)}</div>
+      <h2><i class="dot ${running ? 'ok' : 'error'}"></i>${g.vmid} · ${esc(g.name || '')}</h2>
+      ${g.tags ? `<div>${String(g.tags).split(/[;,]/).filter(Boolean).map(t => `<span class="tag brand">${esc(t)}</span>`).join(' ')}</div>` : ''}
+      <div class="sheet-grid">
+        <div><span class="label">IP</span><b>${esc((g.ips || []).join(' · ') || 'No detectada')}</b></div>
+        <div><span class="label">CPU</span><b>${Math.round((g.cpu || 0) * 100)} % de ${g.maxcpu || '—'}</b></div>
+        <div><span class="label">Memoria</span><b>${bytes(g.mem)} / ${bytes(g.maxmem)}</b></div>
+        <div><span class="label">Encendida</span><b>${running ? duration(g.uptime) : '—'}</b></div>
+      </div>
+      <div class="actions power-actions">${ops.map(([op, cls, icon]) => `<button class="btn ${cls}" data-op="${op}" data-key="${esc(key(g))}" type="button">${icon} ${VERB[op]}</button>`).join('')}
+        <button class="btn" data-act="close" type="button">Cerrar</button></div>`;
   }
+
   Dash.panelActions = {
-    expiresAt: () => actionExpiry,
+    expiresAt: () => expiry,
     async lock() {
-      if (actionToken) { try { await Dash.api.post('/api/lock', { token: actionToken }); } catch (_) {} }
-      actionToken = ''; actionExpiry = 0;
-      if (selectedGuest && Dash.sheet.owner === OWNER) Dash.sheet.update(detail(selectedGuest), OWNER);
-      Dash.emit('panel-actions');
+      if (token) { try { await Dash.api.post('/api/lock', { token }); } catch (_) { /* ya caducada */ } }
+      token = ''; expiry = 0; Dash.emit('panel-actions');
     },
   };
 
   Dash.registerTab({
-    id: 'proxmox', label: 'Proxmox', icon: Dash.icons.server, order: 50, title: 'Proxmox · nodos, VMs y LXC',
+    id: 'proxmox', label: 'Proxmox', icon: I.server, order: 50,
+    subtitle: () => '',
 
     badge(d) {
       const nodes = d.integrations.proxmox?.data?.nodes || [];
@@ -63,119 +116,101 @@
 
     mount(el) {
       el.innerHTML = '<div data-k="body" style="height:100%"></div>';
-      el.addEventListener('click', e => {
+      const onFilter = e => {
         const chip = e.target.closest('[data-filter]');
-        if (chip) { filter = chip.dataset.filter; return this.render(Dash.data, el); }
-        const opButton = e.target.closest('[data-guest-op]');
-        if (opButton) {
-          const guest = Dash.data.integrations.proxmox.data.guests.find(x => `${x.node}/${x.vmid}` === opButton.dataset.guestOp);
-          if (guest) Dash.sheet.open(detail(guest), OWNER);
-          return;
-        }
-        const g = e.target.closest('[data-guest]');
-        if (g) {
-          const guest = Dash.data.integrations.proxmox.data.guests.find(x => `${x.node}/${x.vmid}` === g.dataset.guest);
-          if (guest) Dash.sheet.open(detail(guest), OWNER);
-        }
+        if (chip && Dash.current === 'proxmox') { filter = chip.dataset.filter; this.render(Dash.data, el); }
+      };
+      document.getElementById('heading-slot').addEventListener('click', onFilter);
+      el.addEventListener('click', e => {
+        const b = e.target.closest('[data-op]');
+        if (b) { const g = find(b.dataset.key); if (g) openConfirm(g, b.dataset.op); return; }
+        const card = e.target.closest('[data-guest]');
+        if (card) { const g = find(card.dataset.guest); if (g) Dash.sheet.open(detail(g), OWNER); }
       });
-      const actionArea = document.getElementById('sheet-body');
-      let holdTimer = null;
-      actionArea.addEventListener('pointerdown', e => {
-        const b = e.target.closest('[data-power]');
-        if (!b) return;
-        if (b.dataset.critical === 'true') {
-          b.dataset.holding = 'true';
-          holdTimer = setTimeout(() => { b.dataset.confirmed = 'true'; b.textContent = 'Confirmado · toca para ejecutar'; }, 2000);
+      const sheet = document.getElementById('sheet-body');
+      sheet.addEventListener('click', e => {
+        if (Dash.sheet.owner !== OWNER) return;
+        const op = e.target.closest('[data-op]');
+        if (op) { const g = find(op.dataset.key); if (g) openConfirm(g, op.dataset.op); return; }
+        const p = e.target.closest('[data-pin]');
+        if (p) {
+          const k = p.dataset.pin;
+          pin = k === 'Borrar' ? pin.slice(0, -1) : k === 'C' ? '' : (pin + k).slice(0, 12);
+          return Dash.sheet.update(confirmSheet(), OWNER);
         }
+        const act = e.target.closest('[data-act]')?.dataset.act;
+        if (act === 'cancel' || act === 'close') return Dash.sheet.close();
+        if (act === 'run' && pending && !mustHold(pending.g, pending.op)) run();
       });
-      ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => actionArea.addEventListener(ev, () => { clearTimeout(holdTimer); holdTimer = null; }));
-      actionArea.addEventListener('click', async e => {
-        const pin = e.target.closest('[data-pin]');
-        if (pin) {
-          const key = pin.dataset.pin;
-          pinValue = key === '⌫' ? pinValue.slice(0, -1) : key === 'OK' ? pinValue : (pinValue + key).slice(0, 12);
-          if (key === 'OK') {
-            try { const r = await Dash.api.post('/api/unlock', { pin: pinValue }); actionToken = r.token; actionExpiry = Date.now() + r.expires_in * 1000; pinValue = ''; Dash.sheet.update(detail(selectedGuest), OWNER); Dash.emit('panel-actions'); }
-            catch (err) { pinValue = ''; Dash.sheet.update(`<h2>PIN rechazado</h2><p class="err">${esc(err.message)}</p>${pinSheet()}`, OWNER); }
-          } else Dash.sheet.update(pinSheet(), OWNER);
-          return;
-        }
-        if (e.target.closest('[data-action="unlock"]')) {
-          if (Dash.settings.requestPin === false) {
-            try { const r = await Dash.api.post('/api/unlock', {}); actionToken = r.token; actionExpiry = Date.now() + r.expires_in * 1000; Dash.sheet.update(detail(selectedGuest), OWNER); Dash.emit('panel-actions'); }
-            catch (err) { Dash.sheet.update(`<h2>No se pudieron habilitar las acciones</h2><p class="err">${esc(err.message)}</p>`, OWNER); }
-          } else { pinValue = ''; Dash.sheet.update(pinSheet(), OWNER); }
-          return;
-        }
-        if (e.target.closest('[data-action="cancel-pin"]')) { Dash.sheet.update(detail(selectedGuest), OWNER); return; }
-        const button = e.target.closest('[data-power]');
-        if (button) {
-          if (button.dataset.critical === 'true' && button.dataset.confirmed !== 'true') { button.textContent = 'Mantén pulsado 2 s'; return; }
-          const op = button.dataset.power;
-          const verb = { shutdown: 'Apagar', reboot: 'Reiniciar', start: 'Encender', stop: 'Forzar apagado de' }[op];
-          if (!confirm(`${verb} ${selectedGuest.name || selectedGuest.vmid}?`)) return;
-          button.disabled = true;
-          try { await Dash.api.post('/api/action', { token: actionToken, kind: 'proxmox.power', node: selectedGuest.node, vmid: selectedGuest.vmid, op, critical_confirm: button.dataset.critical === 'true', confirmed_force: op === 'stop' });
-            Dash.sheet.update(`<h2>Acción enviada</h2><p>${esc(op)} · ${esc(selectedGuest.name || selectedGuest.vmid)}</p><button class="btn" data-action="close" type="button">Cerrar</button>`, OWNER);
-            if (op === 'shutdown') setTimeout(() => {
-              const latest = Dash.data?.integrations?.proxmox?.data?.guests?.find(g => g.vmid === selectedGuest?.vmid && g.node === selectedGuest?.node);
-              if (latest?.status === 'running' && Date.now() < actionExpiry) Dash.sheet.update(`<h2>El equipo sigue encendido</h2><p>El apagado ordenado lleva 60 segundos pendiente.</p><button class="btn danger" data-power="stop" data-critical="${protectedIds().includes(Number(selectedGuest.vmid))}" type="button">Forzar apagado · confirmar</button>`, OWNER);
-            }, 60000);
-            setTimeout(() => Dash.emit('check'), 1000);
-          } catch (err) { alert(err.message); button.disabled = false; }
-        }
+      // Mantener pulsado 2 s en acciones críticas.
+      sheet.addEventListener('pointerdown', e => {
+        const b = e.target.closest('[data-act="run"].hold');
+        if (!b || Dash.sheet.owner !== OWNER) return;
+        b.classList.add('holding');
+        holdTimer = setTimeout(() => { holdTimer = null; b.classList.remove('holding'); run(); }, 2000);
       });
-      actionArea.addEventListener('click', e => {
-        if (Dash.sheet.owner === OWNER && e.target.closest('[data-action="close"]')) Dash.sheet.close();
-      });
+      const cancelHold = () => {
+        if (!holdTimer) return;
+        clearTimeout(holdTimer); holdTimer = null;
+        sheet.querySelector('.hold.holding')?.classList.remove('holding');
+      };
+      ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => sheet.addEventListener(ev, cancelHold));
     },
 
     render(d, el) {
       const it = d.integrations.proxmox;
       const body = el.querySelector('[data-k="body"]');
       if (!it?.data) {
+        Dash.setHeading('proxmox', '');
         body.innerHTML = setup(it, {
-          title: 'Proxmox', what: 'Nodos, máquinas virtuales y contenedores LXC del clúster, con un token de solo lectura.',
-          steps: ['En el shell de LAB01: <code>pveum user add panel@pve</code>',
-            '<code>pveum user token add panel@pve lectura --privsep 0</code> (copia el secreto: solo se muestra una vez).',
-            '<code>pveum acl modify / --users panel@pve --roles PVEAuditor</code>',
-            'En <code>/etc/homelab-panel/secrets.env</code>: <code>PROXMOX_URL=https://IP:8006</code> y <code>PROXMOX_TOKEN=panel@pve!lectura=SECRETO</code>.',
+          title: 'Proxmox', what: 'Nodos, máquinas virtuales y contenedores LXC del clúster.',
+          steps: ['En el nodo: <code>bash deploy/lxc/crear-lxc.sh</code> crea el usuario <code>panel@pve</code> y su token.',
+            'En <code>/etc/homelab-panel/secrets.env</code>: <code>PROXMOX_URL</code> y <code>PROXMOX_TOKEN</code>.',
             '<code>systemctl restart homelab-panel</code>'],
         });
         return;
       }
-      const { nodes, guests, storage } = it.data;
+      const { nodes, guests: list, storage } = it.data;
       const names = nodes.map(n => n.node);
       if (!['all', 'on', 'off'].includes(filter) && !names.includes(filter)) filter = 'all';
-      const on = guests.filter(g => g.status === 'running');
-      const chip = (id, label, n) => `<button class="chip" data-filter="${esc(id)}" aria-pressed="${filter === id}" type="button">${esc(label)} <b>${n}</b></button>`;
-      const shown = guests.filter(g => filter === 'all' || (filter === 'on' ? g.status === 'running' : filter === 'off' ? g.status !== 'running' : g.node === filter));
+      const on = list.filter(g => g.status === 'running').length;
+      const chip = (id, label, n, color) => `<button class="chip" data-filter="${esc(id)}" aria-pressed="${filter === id}" type="button">${color ? `<i class="cdot" style="background:${color}"></i>` : ''}<span>${esc(label)}</span><b>${n}</b></button>`;
+      Dash.setHeading('proxmox', `<div class="chips">${chip('all', 'Todos', list.length)}${chip('on', 'Encendidos', on, 'var(--green)')}${chip('off', 'Apagados', list.length - on, 'var(--red)')}
+        ${names.length > 1 ? names.map(n => chip(n, n, list.filter(g => g.node === n).length)).join('') : ''}</div>`);
+
+      const shown = list.filter(g => filter === 'all' || (filter === 'on' ? g.status === 'running' : filter === 'off' ? g.status !== 'running' : g.node === filter));
+      const bar = v => `<div class="meter"><i style="width:${clamp(v)}%"></i></div>`;
       body.innerHTML = `<div class="pve">
         <div class="pve-side scroll">
           ${nodes.map(n => {
-            const cpu = Math.round((n.cpu || 0) * 100), mem = pct(n.mem, n.maxmem);
-            return `<div class="card node"><div class="card-head" style="margin:0"><h2><i class="dot ${n.status === 'online' ? 'ok' : 'error'}"></i>&nbsp; ${esc(n.node)} <small>${esc(n.ip || '')}</small></h2>
-              <span class="label">${n.status === 'online' ? 'En línea' : 'offline'}</span></div>
-              <div class="node-uptime">${Dash.icons.clock}<span>Tiempo activo</span><b>${n.status === 'online' ? duration(n.uptime) : '—'}</b></div>
-              <div class="bars">${bar('CPU', cpu, `${cpu}% · ${n.maxcpu || '—'}c`)}${bar('RAM', mem, `${bytes(n.mem, 0)}/${bytes(n.maxmem, 0)}`)}</div></div>`;
+            const cpu = Math.round((n.cpu || 0) * 100), mem = pct(n.mem, n.maxmem), up = n.status === 'online';
+            return `<div class="card node">
+              <div class="node-head"><h2>${esc(n.node)}${n.ip ? ` <span>· ${esc(n.ip)}</span>` : ''}</h2>
+                <span class="node-state ${up ? '' : 'off'}"><i class="dot ${up ? 'ok' : 'error'}"></i>${up ? 'En línea' : 'Caído'}</span></div>
+              <div class="nbar"><div class="kv"><span>CPU</span><span>${cpu} %</span></div>${bar(cpu)}</div>
+              <div class="nbar"><div class="kv"><span>RAM</span><span>${mem} %</span></div>${bar(mem)}</div>
+              <div class="uptime">${I.clock}<div><span>Tiempo activo</span><b>${up ? duration(n.uptime) : '—'}</b></div></div>
+            </div>`;
           }).join('')}
-          <div class="card node"><span class="label">Almacenamiento</span>
-            ${storage.slice(0, 4).map(s => { const v = pct(s.disk, s.maxdisk);
-              return `<div style="margin-top:6px">${bar(esc(s.storage) + (s.shared ? '' : ' · ' + esc(s.node)), v, `${v}% · ${bytes(s.maxdisk - s.disk, 0)} libres`)}</div>`; }).join('') || '<div class="sub">Sin datos</div>'}
+          <div class="card storage"><h3>Almacenamiento</h3>
+            ${storage.map(s => { const v = pct(s.disk, s.maxdisk);
+              return `<div class="sto">${I.database}<div class="kv"><span>${esc(s.storage)}${!s.shared && nodes.length > 1 ? ` · ${esc(s.node)}` : ''}</span><b>${v} %</b></div>${bar(v)}<small>${bytes(s.disk, 0)} / ${bytes(s.maxdisk, 1)}</small></div>`;
+            }).join('') || '<div class="sub">Sin datos</div>'}
           </div>
         </div>
-        <div class="stack">
-          <div class="chips">${chip('all', 'Todos', guests.length)}${chip('on', 'Encendidos', on.length)}${chip('off', 'Apagados', guests.length - on.length)}
-            ${names.length > 1 ? names.map(n => chip(n, n, guests.filter(g => g.node === n).length)).join('') : ''}</div>
-          <div class="guests scroll">${shown.map(g => {
-            const key = esc(g.node + '/' + g.vmid), running = g.status === 'running';
-            const cpu = Math.round((g.cpu || 0) * 100), ram = pct(g.mem, g.maxmem);
-            return `<article class="guest-card ${running ? '' : 'stopped'}">
-              <button class="guest-info" data-guest="${key}" type="button"><span class="vmid">${g.vmid}</span><span class="guest-name"><b>${esc(g.name || '')}</b><small>${g.type === 'lxc' ? 'LXC' : 'VM'} · ${esc(g.node)}</small></span>
-                <span class="guest-status ${running ? 't-ok' : 't-error'}"><i class="dot ${running ? 'ok' : 'error'}"></i>${running ? 'En línea' : 'Apagada'}</span>
-                <span class="guest-ip">${g.ips?.length ? esc(g.ips.join(' · ')) : 'IP sin detectar'}</span><span class="guest-metrics">${Dash.icons.cpu} ${cpu}%　${Dash.icons.memory} ${ram}%</span></button>
-              <div class="guest-actions"><button data-guest-op="${key}" aria-label="Encender" ${running ? 'disabled' : ''} type="button">${Dash.icons.play}</button><button data-guest-op="${key}" aria-label="Reiniciar" ${!running ? 'disabled' : ''} type="button">${Dash.icons.reload}</button><button class="power-off" data-guest-op="${key}" aria-label="Apagar" ${!running ? 'disabled' : ''} type="button">${Dash.icons.power}</button></div>
-            </article>`;
+        <div class="pve-main">
+          <div class="ggrid scroll">${shown.map(g => {
+            const running = g.status === 'running', k = esc(key(g));
+            return `<div class="guest ${running ? '' : 'stopped'}" data-guest="${k}">
+              <div class="g1"><span class="vmid">${g.vmid}</span><span class="gname">${esc(g.name || '')}</span><span class="gtype">${g.type === 'lxc' ? 'LXC' : 'VM'}</span>
+                <span class="gstate ${running ? '' : 'off'}"><i class="dot ${running ? 'ok' : 'error'}"></i>${running ? 'En línea' : g.type === 'lxc' ? 'Apagado' : 'Apagada'}</span></div>
+              <div class="gip">${g.ips?.length ? esc(g.ips[0]) : 'IP sin detectar'}</div>
+              <div class="gmet"><span>${I.cpu} ${Math.round((g.cpu || 0) * 100)} %</span><span>${I.memory} ${pct(g.mem, g.maxmem)} %</span></div>
+              <div class="gbtns">
+                <button class="gbtn play" data-op="start" data-key="${k}" aria-label="Encender" ${running ? 'disabled' : ''} type="button">${I.play2}</button>
+                <button class="gbtn" data-op="reboot" data-key="${k}" aria-label="Reiniciar" ${running ? '' : 'disabled'} type="button">${I.restart}</button>
+                <button class="gbtn off" data-op="shutdown" data-key="${k}" aria-label="Apagar" ${running ? '' : 'disabled'} type="button">${I.power}</button>
+              </div></div>`;
           }).join('') || '<div class="empty" style="grid-column:1/-1">Nada que mostrar</div>'}</div>
         </div></div>`;
     },

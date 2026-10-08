@@ -1,5 +1,5 @@
-/* Fábrica de pestañas de comprobaciones HTTP (Páginas y APIs comparten diseño y lógica).
-   Uso: Dash.checksTab({ id, kind: 'page'|'api', label, icon, order, title, empty }) */
+/* Fábrica de pestañas Páginas y APIs (docs/diseno/04-apis.webp y 05-paginas.webp).
+   Uso: Dash.checksTab({ id, kind: 'page'|'api', label, icon, order, empty, chipIcons }) */
 (function () {
   'use strict';
   const { esc, ago, time, sparkline, checkText, checkLevel } = Dash.util;
@@ -10,19 +10,28 @@
     const lvl = checkLevel(c.status);
     return `
       <div class="label">${c.kind === 'api' ? 'API' : 'Página'} · ${esc(c.group)}${c.critical ? ' · <span class="t-accent">crítico</span>' : ''}</div>
-      <h2><i class="dot ${lvl}"></i>${esc(c.name)} ${c.authenticated ? `<span class="tag brand">${Dash.icons.lock.replace('<svg', '<svg width="12" height="12"')}&nbsp;con token</span>` : ''}</h2>
-      <div class="sub">${esc(c.url)}${c.description ? ' · ' + esc(c.description) : ''}</div>
+      <h2><i class="dot ${lvl}"></i>${esc(c.name)} ${c.authenticated ? `<span class="tag brand">${Dash.icons.lock.replace('<svg', '<svg width="16" height="16"')} con token</span>` : ''}</h2>
+      <div class="sub">${esc(c.url)}${c.headers_host ? ' · Host ' + esc(c.headers_host) : ''}${c.description ? ' · ' + esc(c.description) : ''}</div>
       ${c.detail ? `<div class="note">${esc(c.detail)}</div>` : ''}
       <div class="sheet-grid">
         <div><span class="label">Estado</span><b class="t-${lvl}">${checkText(c.status)}</b></div>
         <div><span class="label">Latencia</span><b>${c.latency != null ? c.latency + ' ms' : '—'}</b></div>
-        <div><span class="label">Disponible</span><b>${c.uptime != null ? c.uptime + '%' : '—'}</b></div>
+        <div><span class="label">Disponible</span><b>${c.uptime != null ? c.uptime + ' %' : '—'}</b></div>
         <div><span class="label">Media</span><b>${avg != null ? avg + ' ms' : '—'}</b></div>
       </div>
       <div class="plot">${sparkline(c.history.map(h => h.latency ?? 0), { color: lvl === 'error' ? 'var(--red)' : 'var(--accent)' })}</div>
       <div class="kv"><span>Cambio de estado ${ago(c.changed_at)}</span><span>Revisado ${c.checked_at ? time(c.checked_at) : '—'}${c.code ? ' · HTTP ' + c.code : ''}${c.expect ? ' · espera ' + esc(JSON.stringify(c.expect)) : ''}</span></div>
-      <div class="actions" style="margin-top:10px"><button class="btn primary" data-action="check" type="button">${Dash.icons.refresh} Revisar ahora</button>
+      <div class="actions"><button class="btn primary" data-action="check" type="button">${Dash.icons.refresh} Revisar ahora</button>
         <button class="btn" data-action="close" type="button">Cerrar</button></div>`;
+  }
+
+  /* Texto y color de la esquina derecha de la tarjeta, como en el mockup. */
+  function corner(c) {
+    const slow = /^Latencia alta/.test(c.detail || '');
+    if (c.status === 'up') return [`${c.latency} ms`, ''];
+    if (slow) return [`${c.latency} ms`, 'error'];
+    if (c.status === 'down') return ['Caído', 'error'];
+    return [checkText(c.status), 'warn'];
   }
 
   Dash.checksTab = function (opts) {
@@ -32,14 +41,14 @@
     const mine = d => (d.checks || []).filter(c => c.kind === opts.kind);
 
     const tab = {
-      id: opts.id, label: opts.label, icon: opts.icon, order: opts.order, title: opts.title,
+      id: opts.id, label: opts.label, icon: opts.icon, order: opts.order,
       badge(d) {
         const offline = Dash.offline(d);
         const bad = mine(d).filter(c => c.status !== 'up' && !(offline && Dash.isExternal(c)));
         return bad.length ? { n: bad.length, level: bad.some(c => c.status === 'down') ? 'error' : 'warn' } : null;
       },
       mount(el) {
-        el.innerHTML = `<div class="stack"><div class="chips" data-k="chips"></div><div class="grid4 scroll" data-k="grid"></div></div>`;
+        el.innerHTML = `<div class="checks"><div class="chips" data-k="chips"></div><div class="cgrid scroll" data-k="grid"></div></div>`;
         el.addEventListener('click', e => {
           const chip = e.target.closest('[data-filter]');
           if (chip) { filter = chip.dataset.filter; return tab.render(Dash.data, el); }
@@ -69,19 +78,22 @@
         const groups = [...new Set(list.map(c => c.group))];
         const bad = list.filter(c => c.status !== 'up').length;
         if (!['all', 'bad'].includes(filter) && !groups.includes(filter)) filter = 'all';
-        const chip = (id, label, n, cls = '', icon = '') => `<button class="chip ${cls}" data-filter="${esc(id)}" aria-pressed="${filter === id}" type="button">${icon}<span>${esc(label)}</span><b>${n}</b></button>`;
-        el.querySelector('[data-k="chips"]').innerHTML = chip('all', 'Todas', list.length) + chip('bad', 'Con fallos', bad, bad ? 'alert' : '') +
-          groups.map(g => { const c = list.find(x => x.group === g); return chip(g, g, list.filter(x => x.group === g).length, '', opts.kind === 'api' ? (Dash.icons[c?.icon] || '') : ''); }).join('');
+        const icon = g => opts.chipIcons ? (Dash.icons[list.find(x => x.group === g)?.icon] || Dash.icons[opts.chipIcons[g]] || Dash.icons.server) : '';
+        const chip = (id, label, n, pre = '') => `<button class="chip" data-filter="${esc(id)}" aria-pressed="${filter === id}" type="button">${pre}<span>${esc(label)}</span><b>${n}</b></button>`;
+        el.querySelector('[data-k="chips"]').innerHTML = chip('all', opts.allLabel || 'Todas', list.length)
+          + (bad ? chip('bad', 'Con fallos', bad, '<i class="cdot" style="background:var(--red)"></i>') : '')
+          + groups.map(g => chip(g, g, list.filter(x => x.group === g).length, icon(g))).join('');
         const rank = { error: 0, warn: 1, ok: 2 };
         const shown = list.filter(c => filter === 'all' || (filter === 'bad' ? c.status !== 'up' : c.group === filter))
           .sort((a, b) => rank[checkLevel(a.status)] - rank[checkLevel(b.status)] || b.critical - a.critical);
         el.querySelector('[data-k="grid"]').innerHTML = shown.length ? shown.map(c => {
-          const lvl = checkLevel(c.status), slow = c.detail?.startsWith('Latencia alta');
-          return `<button class="svc ${lvl === 'ok' ? '' : lvl} ${slow ? 'slow' : ''}" data-id="${esc(c.id)}" type="button">
-            <i class="dot ${lvl}"></i><b>${esc(c.name)}</b>
-            <span class="lat">${slow ? 'Latencia alta' : c.status === 'up' || c.status === 'degraded' ? c.latency + ' ms' : checkText(c.status)}</span>
-            <small>${c.authenticated ? '🔑 ' : ''}${esc(c.description || c.group)}${c.uptime != null ? ' · ' + c.uptime + '%' : ''}</small>
-            <span class="ticks">${c.history.slice(-30).map(h => `<i class="${checkLevel(h.status)}"></i>`).join('')}</span></button>`;
+          const lvl = checkLevel(c.status), [txt, cls] = corner(c);
+          const hist = c.history.slice(-30), pad = Math.max(0, 30 - hist.length);
+          return `<button class="ccard" data-id="${esc(c.id)}" type="button">
+            <div class="chead"><i class="dot ${lvl}"></i><b>${esc(c.name)}</b><span class="lat ${cls}">${esc(txt)}</span></div>
+            <div class="cdesc">${esc(c.description || c.group)}${c.uptime != null ? ` · ${c.uptime} %` : ''}</div>
+            <div class="strip">${hist.map(h => `<i class="${checkLevel(h.status) === 'ok' ? '' : checkLevel(h.status)}"></i>`).join('')}${'<i class="none"></i>'.repeat(pad)}</div>
+          </button>`;
         }).join('') : `<div class="empty" style="grid-column:1/-1">${list.length ? 'Nada con fallos' : opts.empty}</div>`;
         if (openId) {
           const c = list.find(x => x.id === openId);

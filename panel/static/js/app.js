@@ -7,27 +7,61 @@
   let failures = 0, pollTimer = null, lastTouch = Date.now(), activitySeenAt = Number(localStorage.getItem('homelab-activity-seen') || 0);
   const railTabs = Dash.tabs.filter(t => t.rail);
   const visibleTabs = () => railTabs.filter(t => !t.visibleWhen || !Dash.data || t.visibleWhen(Dash.data));
-  const sensitiveText = new Map();
   const ipPattern = /\b(?:\d{1,3}\.){3}\d{1,3}\b/g;
   const macPattern = /\b(?:[0-9a-f]{2}:){5}[0-9a-f]{2}\b/gi;
 
+  /* Modo grabación: oculta todas las IPv4 y MAC de la pantalla. Un MutationObserver vuelve a
+     ocultarlas en cuanto algo se redibuja (filtros, sondeo, hojas), así nunca se escapa una IP. */
+  let wasRecording = false, observer = null;
+  const maskNode = node => {
+    const v = node.nodeValue;
+    if (!v || node.parentElement?.closest('script,style')) return;
+    const masked = v.replace(ipPattern, '•••.•••.•••.•••').replace(macPattern, '••:••:••:••:••:••');
+    if (masked !== v) node.nodeValue = masked;
+  };
+  const maskTree = root => {
+    if (root.nodeType === Node.TEXT_NODE) return maskNode(root);
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    let n; while ((n = walker.nextNode())) maskNode(n);
+  };
   function maskSensitive() {
-    for (const [node, original] of sensitiveText) if (node.isConnected) node.nodeValue = original;
-    sensitiveText.clear();
     const recording = !!Dash.settings.recording;
     document.body.classList.toggle('recording', recording);
     $('#recording').setAttribute('aria-pressed', String(recording));
     $('#recording').innerHTML = recording ? Dash.icons.eyeOff : Dash.icons.eye;
     $('#recording-label').hidden = !recording;
-    if (!recording) return;
-    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-    let node;
-    while ((node = walker.nextNode())) {
-      if (!node.nodeValue || node.parentElement?.closest('script,style')) continue;
-      const masked = node.nodeValue.replace(ipPattern, '•••.•••.•••.•••').replace(macPattern, '••:••:••:••:••:••');
-      if (masked !== node.nodeValue) { sensitiveText.set(node, node.nodeValue); node.nodeValue = masked; }
+    if (recording) {
+      maskTree(document.body);
+      if (!observer) {
+        observer = new MutationObserver(list => list.forEach(m => m.type === 'characterData' ? maskNode(m.target) : m.addedNodes.forEach(maskTree)));
+        observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+      }
+    } else {
+      observer?.disconnect(); observer = null;
+      if (wasRecording && Dash.data) {          // al salir, redibuja todo con las IPs reales
+        Dash.tabs.forEach(t => t.render(Dash.data, t.el));
+        if (Dash.sheet.isOpen) Dash.sheet.close();
+      }
     }
+    wasRecording = recording;
   }
+
+  /* ---------- lienzo escalado ----------
+     El CSS está medido en píxeles del mockup (alto 667). Se escala con zoom para llenar la pantalla:
+     1280×400 → 0,6 (idéntico al mockup); iPad horizontal → lienzo más alto; vertical → modo estrecho. */
+  function fit() {
+    const w = window.innerWidth, h = window.innerHeight;
+    const narrow = w < h * 1.15;
+    const zoom = narrow ? w / 1060 : Math.min(h / 667, w / 1700);
+    document.body.style.zoom = zoom;
+    document.body.classList.toggle('narrow', narrow);
+    document.body.classList.toggle('mid', !narrow && w / zoom < 1900);
+    document.documentElement.style.setProperty('--canvas-w', String(Math.floor(w / zoom)));
+    document.documentElement.style.setProperty('--canvas-h', String(Math.floor(h / zoom)));
+  }
+  fit();
+  window.addEventListener('resize', fit);
+  window.addEventListener('orientationchange', () => setTimeout(fit, 200));
 
   /* ---------- montaje ---------- */
   Dash.tabs.forEach(tab => {
@@ -59,7 +93,8 @@
     rail.querySelectorAll('.tab-btn').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === tab.id));
     views.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.dataset.view === tab.id));
     $('#tab-title').textContent = tab.label;
-    $('#tab-sub').textContent = tab.id === 'inicio' ? `Revisado ${Dash.data ? ago(Dash.data.summary.last_check) : 'ahora'} · cada ${Dash.data?.summary.interval || 30} s · todo por IP local` : tab.id === 'proxmox' ? 'Clúster local · lab01 y sunny' : '';
+    $('#heading-slot').innerHTML = '';
+    heading(tab);
     if (tab.id === 'actividad') { activitySeenAt = Date.now() / 1000; localStorage.setItem('homelab-activity-seen', String(activitySeenAt)); }
     if (Dash.data) tab.render(Dash.data, tab.el);
     tab.onShow?.(tab.el, params);
@@ -67,12 +102,18 @@
   }
   Dash.on('navigate', ({ id, params }) => show(id, params));
 
+  function heading(tab) {
+    $('#tab-sub').textContent = tab.subtitle && Dash.data ? tab.subtitle(Dash.data) : '';
+    $('#brand').innerHTML = tab.id === 'proxmox' ? 'JMTS · <span class="h">Proxmox</span>'
+      : 'JMTS · <span class="h">HomeLab</span> · <span id="host-label">lab01</span>';
+  }
+
   /* ---------- datos ---------- */
   function paint(d) {
     Dash.data = d;
     Dash.applySettings(d.settings);
     const tab = Dash.tabs.find(t => t.id === Dash.current);
-    if (tab) tab.render(d, tab.el);
+    if (tab) { tab.render(d, tab.el); heading(tab); }
     railTabs.forEach(t => {
       const button = rail.querySelector(`[data-tab="${t.id}"]`);
       button.hidden = !!t.visibleWhen && !t.visibleWhen(d);
@@ -91,7 +132,6 @@
     else if (o.warns) pill.querySelector('span').textContent = `${o.warns} aviso${o.warns > 1 ? 's' : ''}`;
     else if (unread) { pill.className = 'pill run'; pill.querySelector('span').textContent = `${unread} eventos nuevos`; }
     else pill.querySelector('span').textContent = 'Todo en orden';
-    $('#host-label').textContent = Dash.current === 'proxmox' ? 'Proxmox' : 'lab01';
     $('#refresh').classList.toggle('spin', !!d.summary.checking);
     maskSensitive();
   }

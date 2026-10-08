@@ -14,28 +14,26 @@
 </head>
 <body>
 <div class="app" id="app">
+  <header class="topbar">
+    <div class="logo" aria-hidden="true">
+      <!-- Marca Jordan Palen / JMTS (jmts-web/public/logo.svg) -->
+      <svg viewBox="0 0 4096 4096"><g fill="none" stroke-linecap="round" stroke="#111">
+        <line x1="740.7" y1="1970.3" x2="2171.5" y2="534.8" stroke-width="414"/>
+        <line x1="1011.7" y1="2922.6" x2="2328.8" y2="1598.1" stroke-width="410"/>
+        <line x1="2503.5" y1="2617.9" x2="3356.7" y2="1756.4" stroke-width="411"/>
+        <line x1="1551.3" y1="3565.1" x2="1919.5" y2="3189.6" stroke-width="406"/>
+        <circle cx="2896.9" cy="1051.8" r="192.2" fill="#8A2BE2" stroke="none"/></g></svg>
+    </div>
+    <div class="brand" id="brand">JMTS · <span class="h">HomeLab</span> · <span id="host-label">lab01</span></div>
+    <span class="recording-label" id="recording-label" hidden>Grabando · IPs ocultas</span>
+    <button class="pill" id="overall" type="button"><i class="dot"></i><span>Conectando…</span></button>
+    <button class="icon-btn" id="refresh" type="button" aria-label="Revisar ahora"></button>
+    <button class="icon-btn" id="recording" type="button" aria-label="Modo grabación" aria-pressed="false"></button>
+    <div class="clock"><b id="clock-time">--:--</b><span id="clock-date">—</span></div>
+  </header>
   <nav class="rail" id="rail" aria-label="Pestañas"></nav>
   <main class="main">
-    <header class="topbar">
-      <div class="logo" aria-hidden="true">
-        <!-- Marca Jordan Palen / JMTS (jmts-web/public/logo.svg) -->
-        <svg viewBox="0 0 4096 4096"><g fill="none" stroke-linecap="round" stroke="#111">
-          <line x1="740.7" y1="1970.3" x2="2171.5" y2="534.8" stroke-width="414"/>
-          <line x1="1011.7" y1="2922.6" x2="2328.8" y2="1598.1" stroke-width="410"/>
-          <line x1="2503.5" y1="2617.9" x2="3356.7" y2="1756.4" stroke-width="411"/>
-          <line x1="1551.3" y1="3565.1" x2="1919.5" y2="3189.6" stroke-width="406"/>
-          <circle cx="2896.9" cy="1051.8" r="192.2" fill="#8A2BE2" stroke="none"/></g></svg>
-      </div>
-      <div class="topbar-title">
-        <div class="eyebrow"><b>JMTS</b> · HomeLab · <span id="host-label">—</span></div>
-      </div>
-      <button class="pill" id="overall" type="button"><i class="dot"></i><span>Conectando…</span></button>
-      <button class="icon-btn" id="refresh" type="button" aria-label="Revisar ahora"></button>
-      <button class="icon-btn" id="recording" type="button" aria-label="Modo grabación" aria-pressed="false"></button>
-      <span class="recording-label" id="recording-label" hidden>Grabando · IPs ocultas</span>
-      <div class="clock"><b id="clock-time">--:--</b><span id="clock-date">—</span></div>
-    </header>
-    <div class="screen-heading"><h1 id="tab-title">Inicio</h1><span id="tab-sub">Todo por IP local</span></div>
+    <div class="screen-heading"><h1 id="tab-title">Inicio</h1><span id="tab-sub"></span><div class="heading-slot" id="heading-slot"></div></div>
     <div class="banner" id="banner" hidden></div>
     <section class="views" id="views"></section>
   </main>

@@ -217,7 +217,7 @@ Estados: `pendiente` · `en curso` · `bloqueada` · `hecho`. *Sugerido* es solo
 | T-11 | **Botones de encendido**: encender, apagar y reiniciar VMs y LXC desde el panel, con PIN | Codex | Codex | hecho | Acciones PIN, apagado ordenado y forzado tras 60 s; bloqueo al instante y sesión de 5 min. Rol `PanelOperador` aplicado en LAB01. PIN generado dentro de `secrets.env`, fuera de Git. |
 | T-12 | **8.ª pestaña o más**: rail con scroll o pestaña "Más" | Jordan | | pendiente | Hacer cuando haga falta, no antes. |
 | T-13 | **IPs y modo grabación**: IP de cada VM/LXC en Proxmox y un interruptor "Modo grabación" que oculta todas las IPs | Codex | Codex | en curso | 14/15 guests muestran IP detectada y el modo de grabación oculta IP/MAC en nodos de texto; QEMU 110 no tiene IP reportada por agente ni `ipconfig0`. |
-| T-14 | **Rediseño según los mockups aprobados**: `docs/diseno/` (especificación completa en `docs/diseno/README.md`) | Codex | Codex | hecho | Se rediseñaron las seis pantallas; capturas 1280×400 en `docs/capturas/`. |
+| T-14 | **Rediseño según los mockups aprobados**: `docs/diseno/` (especificación completa en `docs/diseno/README.md`) | Codex → Jordan | Jordan | hecho | Primera versión de Codex no era fiel; Jordan rehízo la capa visual a escala exacta del mockup (lienzo de 667 px escalado con `zoom`). Capturas `docs/capturas/t14-*`. **Pendiente: desplegar en el CT 111 (Codex).** |
 | T-15 | **Probar en el iPad**: Safari en horizontal y vertical, por IP. Añadir `apple-mobile-web-app-capable` e icono para "Añadir a pantalla de inicio" | Codex | Codex | bloqueada | Meta e icono listos; captura desktop a 1280×400. Falta el iPad real para validar Safari en ambas orientaciones. |
 | T-16 | **Ocultar pestañas apagadas**: si `github` o `youtube` tienen `"enabled": false`, Workflows y Canal no salen en el rail | Codex | Codex | hecho | `integrations.*.enabled` expuesto; Workflows/Canal se ocultan cuando la integración está apagada. |
 | T-17 | **Ajustes en el servidor**: `GET` y `POST /api/settings`, en `/var/lib/homelab-panel/settings.json` (con `StateDirectory`), editables desde la pantalla Ajustes del mockup, con PIN para Seguridad | Codex | Codex | hecho | La mini PC y el iPad comparten los ajustes locales. |
@@ -301,6 +301,15 @@ Estados: `pendiente` · `en curso` · `bloqueada` · `hecho`. *Sugerido* es solo
 ## 11. Bitácora
 
 Formato: `AAAA-MM-DD · agente · tarea · resumen`. Lo más reciente arriba.
+
+- 2026-10-08 · Jordan · T-14 · Rediseño **fiel a los mockups** sobre el trabajo de Codex (se conservan PIN, acciones, IPs, ajustes en servidor y actividad persistente):
+  - CSS reescrito en píxeles del mockup (alto 667). `app.js` → `fit()` escala el lienzo con `zoom`: 1280×400 = 0,6 (idéntico a la imagen); iPad horizontal lienzo ≥1700 (`body.mid`, 2 columnas de VMs); vertical `body.narrow` (rail abajo, scroll).
+  - Barra superior a todo el ancho; rail con icono + texto; título grande con filtros a su lado (`#heading-slot`, `Dash.setHeading`).
+  - Inicio = `00-inicio`; Páginas/APIs = tarjetas de 4 columnas con latencia coloreada y tira de 30 barras; Proxmox = nodos + almacenamiento + tarjetas con VMID, IP, CPU/RAM y botones ▶ ↻ ⏻; Actividad con resumen, gráfico por hora, lista y 3 tarjetas; Ajustes 3×2 con interruptores verdes, segmentados y barra Guardar/Restablecer.
+  - Botones de las tarjetas abren la confirmación: teclado PIN + «Mantén para…» (2 s) en críticas o si Ajustes lo pide; tras apagar, si sigue encendida a los 60 s ofrece forzar. Cambiar PIN y guardar ajustes de seguridad también usan el teclado.
+  - **Modo grabación corregido**: antes las IPs reaparecían al redibujar (filtros, sondeo). Ahora un `MutationObserver` las oculta siempre; probado: 0 IPs visibles tras cambiar filtros.
+  - El filtro de brillo pasa de `body` a `.app` (en `body` rompía los elementos fijos del iPad vertical).
+  - Demo con la red real (lab01/sunny, 14 guests e IPs). 15 tests OK.
 
 - 2026-10-08 · Codex · T-03 / T-14 / T-17 / T-18 / T-19 · Implementadas las seis pantallas según `docs/diseno/README.md`, persistencia SQLite, ajustes compartidos en `/api/settings`, umbral `slow_ms` y copia `vzdump` por nodo. Capturas demo de revisión en `docs/capturas/t14-*-1280x400.png` (1280×400). Proxmox confirmó nodos `lab01` y `sunny` en línea y devolvió tareas de backup `vzdump`. En Ajustes de Proxmox, Jordan confirmó no proteger TrueNAS VM 100; se mantienen protegidas 105 y 200. `config.example.json` y `config.json` del CT ahora apuntan NPM/LXC 108 a `192.168.1.221` (incluido `:81`); check desde CT devolvió HTTP 200 usando Python urllib porque `curl` no está instalado. La actualización del código en el CT quedó pendiente: la LAN no permite conexiones desde LAB01/CT hacia el equipo de trabajo para transferir el paquete. La reserva DHCP sigue pendiente; URL actual del panel `http://192.168.1.30:8080`.
 
