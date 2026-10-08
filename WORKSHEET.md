@@ -199,7 +199,7 @@ Estados: `pendiente` · `en curso` · `bloqueada` · `hecho`. *Sugerido* es solo
 | T-00b | v3: marca JMTS, pestañas Páginas/APIs (permisos)/Workflows/Proxmox/Canal, integraciones, LXC y kiosco | Jordan | Jordan | hecho | Esta entrega. |
 | T-01 | **Crear el LXC en LAB01 con una IP fija libre** y dejarlo funcionando con datos reales (pasos abajo) | Codex | | pendiente | **Empezar por aquí.** Codex corre en la red de la casa y llega a `192.168.1.0/24`. |
 | T-02 | **Probar `kiosco.sh` en la mini PC** con la pantalla: táctil por USB-C, modo 1280×400, arranque sin teclado | Codex | | bloqueada | Cuando llegue la mini PC. Si `cage` no elige 1280×400, forzar el modo con `wlr-randr`. |
-| T-03 | **Persistencia**: historial y eventos en SQLite (stdlib) para que sobrevivan reinicios; disponibilidad 24 h / 7 d | Codex | | pendiente | `/api/status` debe seguir leyendo de memoria. |
+| T-03 | **Persistencia**: historial y eventos en SQLite (stdlib) en `/var/lib/homelab-panel/`, para que sobrevivan reinicios; disponibilidad 24 h / 7 d; retención configurable | Codex | | pendiente | **Necesaria para Actividad** (por hora, hoy, conservar N días). `/api/status` debe seguir leyendo de memoria. |
 | T-04 | **Checks avanzados**: palabra clave en el cuerpo, JSON (`"json": {"ok": true}`), TCP (`tcp://host:puerto`), ping | Codex | | pendiente | Retrocompatible con `checks`. |
 | T-05 | **Pestaña TrueNAS**: pools, capacidad, alertas, último snapshot/replicación (API v2.0 con API key) | Codex + Jordan | | pendiente | Ver P-02. |
 | T-06 | **Copias de seguridad**: último respaldo del Sistema (contenedor `backup`, 03:00) y de Proxmox (vzdump / PBS) | Jordan | | pendiente | En Proxmox: `/cluster/backup` + tareas `vzdump` en `/nodes/{n}/tasks`. Ver P-04. |
@@ -209,8 +209,11 @@ Estados: `pendiente` · `en curso` · `bloqueada` · `hecho`. *Sugerido* es solo
 | T-11 | **Botones de encendido**: encender, apagar y reiniciar VMs y LXC desde el panel, con PIN | Codex | | pendiente | Jordan lo pidió explícitamente (control total). Diseño abajo. Hacerlo con el diseño de T-14. |
 | T-12 | **8.ª pestaña o más**: rail con scroll o pestaña "Más" | Jordan | | pendiente | Hacer cuando haga falta, no antes. |
 | T-13 | **IPs y modo grabación**: IP de cada VM/LXC en Proxmox y un interruptor "Modo grabación" que oculta todas las IPs | Codex | | pendiente | Especificación abajo. |
-| T-14 | **Rediseño según las imágenes**: Jordan genera mockups con ChatGPT (prompt en `docs/PROMPT-IMAGENES.md`) y se implementa ese diseño | Jordan → Codex | | bloqueada | Esperar a que Jordan apruebe una imagen y la deje en `docs/diseno/`. |
+| T-14 | **Rediseño según los mockups aprobados**: `docs/diseno/` (especificación completa en `docs/diseno/README.md`) | Codex | | pendiente | Mockups aprobados el 08/10. Copiar el diseño, no los datos de ejemplo. |
 | T-15 | **Probar en el iPad**: Safari en horizontal y vertical, por IP. Añadir `apple-mobile-web-app-capable` e icono para "Añadir a pantalla de inicio" | Codex | | pendiente | Tras T-01. 1280×400 sigue mandando para la mini PC. |
+| T-17 | **Ajustes en el servidor**: `GET` y `POST /api/settings`, en `/var/lib/homelab-panel/settings.json` (con `StateDirectory`), editables desde la pantalla Ajustes del mockup, con PIN para Seguridad | Codex | | pendiente | La mini PC y el iPad comparten los ajustes. |
+| T-18 | **Latencia alta** (`slow_ms` por check, por defecto 500): latencia en rojo y aviso "Latencia alta" | Codex | | pendiente | Visible en el mockup de APIs. |
+| T-19 | **Última copia**: tareas `vzdump` de Proxmox (`/nodes/{n}/tasks?typefilter=vzdump`) para la tarjeta de Actividad | Codex | | pendiente | Local. Sustituye a T-06 en la parte de Proxmox. |
 | T-16 | **Ocultar pestañas apagadas**: si `github` o `youtube` tienen `"enabled": false`, Workflows y Canal no salen en el rail | Codex | | pendiente | Hace falta exponer `enabled` en `integrations` (§4). |
 
 ### T-01 · pasos para crear el LXC (Codex)
@@ -299,6 +302,7 @@ Formato: `AAAA-MM-DD · agente · tarea · resumen`. Lo más reciente arriba.
   - El diseño sale de mockups (T-14, prompt en `docs/PROMPT-IMAGENES.md`).
   - Codex crea el CT con una IP fija libre y la reserva en OPNsense (T-01).
   - Orden: **T-01 → T-15 → (imágenes de Jordan) → T-14 + T-11 + T-13 → T-16**.
+- 2026-10-08 · Jordan · diseño · Jordan aprobó 5 mockups (Ajustes, Actividad, Proxmox, APIs, Páginas) → `docs/diseno/` con la especificación escalada a 1280×400. T-14 desbloqueada. Tareas nuevas que salen del diseño: T-17 (ajustes en el servidor), T-18 (latencia alta), T-19 (última copia). T-03 pasa a ser necesaria. Orden: **T-01 → T-15 → T-14 (con T-11, T-13, T-03, T-17, T-18, T-19) → T-16**.
 
 - 2026-10-08 · Jordan · v3.1 · **Todo local**:
   - Los checks van por la LAN; los dominios, contra NPM `192.168.1.220` con cabecera `Host`.
