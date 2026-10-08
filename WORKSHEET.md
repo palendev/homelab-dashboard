@@ -13,7 +13,7 @@ Panel de operaciones de **JMTS** (la empresa) y **JordanTechRD** (el canal de Yo
 | Pantalla | **Wisecoco 7,84″ IPS, 1280×400 (32:9)**, rack 10″ 2U, horizontal. Imagen por **HDMI**; **táctil + alimentación por USB-C** (HID, sin drivers). Botón trasero: pulsación corta = brillo, larga = girar 180°. |
 | Servidor del panel | **LXC `homelab-panel` en Proxmox LAB01** (Debian, 1 vCPU, 512 MB). Python 3 sin dependencias. |
 | Visor | **mini PC** (Debian 13, 2 GB) con `cage` + Chromium `--kiosk` apuntando al LXC. Puede convivir con el puente de impresoras de `sistema-jmts`. |
-| Red (todo local) | `192.168.1.0/24`. **LAB01 `192.168.1.250`** (nodo `lab01`). VM 105 `jmts` `192.168.1.242` (Sistema :3000, web :3100). VM 200 `JMFIDELIZA` `192.168.1.251` (web :3000, API :4000). JM Employee Core (LXC) `192.168.1.253:8443`, que solo acepta a NPM. **NPM `192.168.1.220`** recibe todos los dominios del túnel Cloudflare «HomeLab JMTS». |
+| Red (todo local) | `192.168.1.0/24`. **LAB01 `192.168.1.250`** (nodo `lab01`). VM 105 `jmts` `192.168.1.242` (Sistema :3000, web :3100). VM 200 `JMFIDELIZA` `192.168.1.251` (web :3000, API :4000). JM Employee Core (LXC) `192.168.1.253:8443`, que solo acepta a NPM. **NPM `192.168.1.220`** recibe todos los dominios. |
 
 Principios:
 
