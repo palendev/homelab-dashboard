@@ -83,34 +83,18 @@ Arranca sola en el panel a pantalla completa. Si Chromium se cierra, vuelve a ab
 
 ## 4. Actualizar
 
-### Automático (recomendado, se configura una vez)
-
-LAB01 revisa GitHub cada 2 minutos y, si la rama tiene commits nuevos, actualiza el CT 111. Nadie entra a la red de la casa: LAB01 *sale* a GitHub con una **deploy key de solo lectura**.
-
-En LAB01 (`ssh root@192.168.1.250`):
+Lo hace Codex. LAB01 no tiene credenciales de GitHub, así que el código llega como *bundle* de git:
 
 ```bash
-# 1) Crear la llave y mostrarla
-ssh-keygen -t ed25519 -N "" -C lab01-panel-deploy -f /root/.ssh/panel_deploy && cat /root/.ssh/panel_deploy.pub
+# En el equipo de Codex
+git bundle create panel.bundle origin/rama/eloquent-hawking-9n1dfi
+scp panel.bundle root@192.168.1.250:/tmp/
+# En LAB01
+rm -rf /root/panel-deploy && git clone -b rama/eloquent-hawking-9n1dfi /tmp/panel.bundle /root/panel-deploy
+SIN_PULL=1 bash /root/panel-deploy/deploy/lxc/actualizar.sh 111
 ```
 
-2) GitHub → `palendev/dashboard-homelab-jmts` → **Settings → Deploy keys → Add deploy key**. Título `lab01-panel`, pega la llave y **no** marques «Allow write access».
-
-```bash
-# 3) Clonar con esa llave y activar el temporizador (hace el primer despliegue al momento)
-GIT_SSH_COMMAND="ssh -i /root/.ssh/panel_deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new" \
-  git clone -b rama/eloquent-hawking-9n1dfi git@github.com:palendev/dashboard-homelab-jmts.git /root/panel-auto
-bash /root/panel-auto/deploy/lxc/activar-auto.sh
-```
-
-- Registro: `journalctl -u panel-auto -n 30`. Pausar: `systemctl disable --now panel-auto.timer`.
-- Qué versión corre: `http://192.168.1.30:8080/api/health` → `revision` (el commit corto).
-
-### A mano
-
-```bash
-cd /root/dashboard-homelab-jmts && bash deploy/lxc/actualizar.sh
-```
+Comprobar: `http://192.168.1.30:8080/api/health` → `version` 3.2.0 y `revision` = commit desplegado.
 
 Hace `git pull`, copia al CT y reinstala. **`config.lab.json` del repo se instala como `/etc/homelab-panel/config.json`** (la anterior queda en `config.json.anterior`): las páginas, APIs y servidores se cambian en el repo, no en el CT. `secrets.env` nunca se toca. La pantalla recoge la versión nueva sola en el siguiente sondeo o al recargar.
 

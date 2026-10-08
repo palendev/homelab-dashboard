@@ -52,8 +52,6 @@ deploy/
 ├── instalar.sh               # dentro del CT (o cualquier Debian): /opt/homelab-panel/app + systemd
 ├── lxc/crear-lxc.sh          # en LAB01: crea el CT, instala, crea panel@pve!lectura
 ├── lxc/actualizar.sh         # en LAB01: git pull + copiar + reinstalar (instala config.lab.json como config.json)
-├── lxc/activar-auto.sh       # en LAB01, una vez: llave de despliegue (solo lectura) + temporizador cada 2 min
-├── lxc/auto-actualizar.sh    # lo corre el temporizador: si la rama cambió, actualiza el CT
 └── visor/kiosco.sh            # en la mini PC: autologin + cage + Chromium kiosk
 docs/DESPLIEGUE.md · docs/capturas/
 panel/
@@ -230,7 +228,7 @@ Estados: `pendiente` · `en curso` · `bloqueada` · `hecho`. *Sugerido* es solo
 | T-17 | **Ajustes en el servidor**: `GET` y `POST /api/settings`, en `/var/lib/homelab-panel/settings.json` (con `StateDirectory`), editables desde la pantalla Ajustes del mockup, con PIN para Seguridad | Codex | Codex | hecho | La mini PC y el iPad comparten los ajustes locales. |
 | T-18 | **Latencia alta** (`slow_ms` por check, por defecto 500): latencia en rojo y aviso "Latencia alta" | Codex | Codex | hecho | Los checks lentos pasan a `degraded` y muestran latencia y umbral. |
 | T-20 | **Ronda de Jordan (v3.2)**: «Proxmox» → «Servidores» con servidores sueltos por TCP; APIs de Infraestructura ocultas; Páginas por categoría sin duplicados «directo»; IP real en cada tarjeta; logos JMTS + palen.dev; Inicio sin «lab01» ni «Revisado hace…»; almacenamiento sin contar dos veces el compartido; PIN siempre pedido al cambiar seguridad; Notificaciones más pequeña y sonido de alertas | Jordan | Jordan | hecho | Ver bitácora. |
-| T-21 | **Despliegue automático**: `activar-auto.sh` en LAB01 (llave de despliegue de solo lectura + `panel-auto.timer`) | Jordan | Jordan | pendiente | Una sola vez; luego cada push a la rama se instala solo en el CT 111 en ≤ 2 min. Pasos en `docs/DESPLIEGUE.md`. |
+| T-21 | **Desplegar v3.2 en el CT 111** (bundle → LAB01 → `SIN_PULL=1 bash deploy/lxc/actualizar.sh 111`) y verificar en el iPad | Codex | | pendiente | Pasos en `docs/DESPLIEGUE.md` §4. Comprobar `/api/health` (3.2.0 + revision), que `config.json` quedó con `config.lab.json`, Páginas/APIs/Servidores en verde y modo grabación. |
 | T-19 | **Última copia**: tareas `vzdump` de Proxmox (`/nodes/{n}/tasks?typefilter=vzdump`) para la tarjeta de Actividad | Codex | Codex | hecho | Verificado que Proxmox devuelve tareas `vzdump` correctas; se consulta en ambos nodos. |
 
 ### T-01 · pasos para crear el LXC (Codex)
@@ -305,7 +303,7 @@ Estados: `pendiente` · `en curso` · `bloqueada` · `hecho`. *Sugerido* es solo
 | P-07 | ¿Botones de acción? | **Respondida**: sí, el panel es interactivo (T-11). |
 | P-08 | ¿Qué VMs/CT se pueden apagar? | **Respondida**: todas (control total). 105 y 200 piden doble confirmación. |
 | P-09 | IP del CT del panel | **Respondida**: Codex elige una IP fija libre fuera del rango DHCP y se reserva en OPNsense. |
-| P-11 | ¿IPs de «APP01», «Core01» y demás de Infraestructura? ¿Qué otros subdominios tiene palen.dev? ¿Hay servidores Debian sin Proxmox? | Pendiente. Se añaden en `config.lab.json` (Debian: `kind: "server"`, `url: "tcp://IP:22"`). Filem.de salió del mockup de ejemplo y se quitó. |
+| P-11 | ¿Más máquinas en Infraestructura (APP01, Core01…)? ¿Servidores Debian sin Proxmox? | **Respondida**: eran solo de referencia; por ahora no hay más máquinas que las actuales. |
 | P-10 | ¿Qué servicio DHCP usa OPNsense (Kea, ISC o Dnsmasq) y cuál es el rango de la LAN? | Jordan confirma usar `.30` dentro de `192.168.1.0/24` y ajustar DHCP después. La reserva queda pendiente; OPNsense exige aceptar manualmente su certificado local. |
 
 ## 11. Bitácora
@@ -319,7 +317,7 @@ Formato: `AAAA-MM-DD · agente · tarea · resumen`. Lo más reciente arriba.
   - Marca: logos JMTS (fondo negro) + palen.dev, «JMTS · palen.dev · HomeLab»; sin «lab01». Inicio: sin «Revisado hace…», tercer dato = Servidores x/y, «X libres de Y».
   - Modo grabación: ahora hay IPs en Páginas/APIs/Servidores; probado 14→0, 5→0 y 16→0.
   - Ajustes: Guardar/Restablecer junto al título; toda la fila cambia el interruptor; sin «›» decorativos; Notificaciones = sonido + historial; **el PIN se pide siempre** al cambiar PIN/confirmaciones (antes no se pedía con «Solicitar PIN» apagado y el servidor lo rechazaba). Sonido de alertas implementado (WebAudio, sin Internet).
-  - Despliegue automático (`activar-auto.sh`, `auto-actualizar.sh`) y `REVISION` en `/api/health`. 18 tests OK.
+  - `REVISION` (commit desplegado) en `/api/health`. 18 tests OK. Jordan no quiere despliegue automático: se quitaron `activar-auto.sh`/`auto-actualizar.sh`; despliega Codex (T-21).
 
 - 2026-10-08 · Codex · T-14 · Integrada y subida la revisión de Jordan (`e2aa2ba`) a `codex/panel-local`; no edité CSS ni HTML de pestañas en esta revisión. Copié el bundle completo de esa rama a LAB01: `/tmp/dashboard-homelab-jmts.bundle`. El CT sigue sirviendo versión `3.0.0`, así que T-14 **aún no está desplegada**. El clone HTTPS en LAB01 pidió credenciales GitHub que no están configuradas; no introduje credenciales. Para completar desde la shell de LAB01: `git clone --branch codex/panel-local /tmp/dashboard-homelab-jmts.bundle /root/panel-deploy && bash /root/panel-deploy/deploy/lxc/actualizar.sh 111` (el `git pull --ff-only` desde el bundle se verificó localmente). El CT informa 15 guests encendidos; no ejecuté acciones de energía. La sesión autenticada de Proxmox dejó de estar disponible al cambiar el navegador, y la conexión nueva presenta certificado local no validado; no lo omití. Safari/iPad no está disponible en las superficies conectadas, y no generé capturas `real-*` para no presentar la UI anterior o datos obsoletos como el diseño desplegado.
 
