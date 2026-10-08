@@ -302,6 +302,7 @@ Formato: `AAAA-MM-DD · agente · tarea · resumen`. Lo más reciente arriba.
   - El diseño sale de mockups (T-14, prompt en `docs/PROMPT-IMAGENES.md`).
   - Codex crea el CT con una IP fija libre y la reserva en OPNsense (T-01).
   - Orden: **T-01 → T-15 → (imágenes de Jordan) → T-14 + T-11 + T-13 → T-16**.
+- 2026-10-08 · Jordan · diseño · Mockup de **Inicio** (`docs/diseno/00-inicio.png` y su HTML fuente) con el lenguaje de los otros cinco. Al revisarlo, Codex aún no había subido nada a GitHub: ni rama `codex/…`, ni anotación de la IP o el CTID del LXC.
 - 2026-10-08 · Jordan · diseño · Jordan aprobó 5 mockups (Ajustes, Actividad, Proxmox, APIs, Páginas) → `docs/diseno/` con la especificación escalada a 1280×400. T-14 desbloqueada. Tareas nuevas que salen del diseño: T-17 (ajustes en el servidor), T-18 (latencia alta), T-19 (última copia). T-03 pasa a ser necesaria. Orden: **T-01 → T-15 → T-14 (con T-11, T-13, T-03, T-17, T-18, T-19) → T-16**.
 
 - 2026-10-08 · Jordan · v3.1 · **Todo local**:

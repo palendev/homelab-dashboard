@@ -4,13 +4,14 @@ Mockups aprobados por Jordan el 08/10/2026. **Este es el aspecto final del panel
 
 | Archivo | Pantalla |
 |---|---|
+| [`00-inicio.png`](00-inicio.png) | Inicio (fuente editable: [`00-inicio.html`](00-inicio.html)) |
 | [`01-ajustes.webp`](01-ajustes.webp) | Ajustes |
 | [`02-actividad.webp`](02-actividad.webp) | Actividad |
 | [`03-proxmox.webp`](03-proxmox.webp) | Proxmox (VMs y LXC con IP y botones) |
 | [`04-apis.webp`](04-apis.webp) | APIs |
 | [`05-paginas.webp`](05-paginas.webp) | Páginas |
 
-No hay mockup de **Inicio**: se hace con el mismo lenguaje (ver §4).
+**Inicio** lo diseñó Jordan con el mismo lenguaje que los otros cinco (ver §4).
 
 > **Los datos de los mockups son ilustrativos.** Nombres como *OmniRouter*, *API de Usuarios*, *Webhook Stripe*, *jellyfin*, *adguard* o *grafana.jmts.local* son de ejemplo. El panel muestra solo lo que hay de verdad en `config.json` y en Proxmox. **Copia el diseño, no los datos.**
 
@@ -113,13 +114,24 @@ Si una pantalla no cabe en 400 px, la rejilla o la lista hace scroll **interno**
   - Archivo: `/var/lib/homelab-panel/settings.json` (`StateDirectory=homelab-panel` en el servicio, porque `/etc` es de solo lectura con `ProtectSystem=strict`).
 - Si no cabe en 400 px, la rejilla hace scroll interno y la barra de Guardar queda fija.
 
-## 4. Inicio (sin mockup)
+## 4. Inicio (`00-inicio.png`)
 
-Mismo lenguaje que Actividad y Proxmox:
+Se toma como referencia `00-inicio.html`: es HTML y CSS estático, a 2000×667, con las fuentes del repo y medidas exactas. Ábrelo en el navegador para ver colores y tamaños. Se ve así:
 
-- Izquierda: tarjeta de estado general (icono grande en cuadrado verde, ámbar o rojo; "Todo en orden" o "N problemas") con `JMTS × JordanTechRD`.
-- Centro: tarjetas con número grande y tira de historial: Páginas, APIs, Proxmox (encendidas/total), CPU y RAM del nodo, Almacenamiento y Actividad de hoy.
-- Derecha: "Requiere atención", con filas como las de Actividad (icono redondo, título y píldora de estado).
+- Encabezado: "Inicio" y, a su lado, "Revisado hace 8 s · cada 30 s · todo por IP local".
+- **Izquierda, estado general**:
+  - Etiqueta `JMTS × JORDANTECHRD`.
+  - Icono en cuadrado verde, ámbar o rojo, con "Todo en orden", "1 aviso" o "2 problemas".
+  - Abajo, 3 mini tarjetas: Servicios `19/20`, VMs·LXC `9/10` y el tiempo activo de lab01.
+  - Tocarla abre el primer problema.
+- **Centro, 6 tarjetas en 3×2**:
+  - Cada una lleva un icono en cuadrado de color, el título, un chevron, el valor grande en mono, una descripción y un indicador.
+  - Páginas y APIs llevan la tira de historial (un segmento por check). Proxmox, un punto por VM (rojo con borde si está apagada). CPU, RAM y Almacenamiento, una barra morada en degradado.
+  - Cada tarjeta lleva a su pestaña.
+- **Derecha, "Requiere atención"**:
+  - Filas como las de Actividad: icono redondo, título, detalle y píldora de estado (`SIN PERMISO`, `INFORMATIVO`, `COMPLETADA`…).
+  - Cuando no hay nada, "Sin incidencias" y los últimos eventos.
+  - Abajo, dos botones: **Revisar todo** (morado) y **Modo grabación**.
 
 ## 5. Modo grabación
 
