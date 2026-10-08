@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#0b0f0e">
+<title>Homelab · Panel</title>
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div class="app" id="app">
+  <nav class="rail" id="rail" aria-label="Pestañas"></nav>
+  <main class="main">
+    <header class="topbar">
+      <div class="topbar-title">
+        <div class="eyebrow" id="host-label">Jordan Palen · Homelab</div>
+        <h1 id="tab-title">Inicio</h1>
+      </div>
+      <button class="pill" id="overall" type="button"><i class="dot"></i><span>Conectando…</span></button>
+      <button class="icon-btn" id="refresh" type="button" aria-label="Revisar ahora"></button>
+      <div class="clock"><b id="clock-time">--:--</b><span id="clock-date">—</span></div>
+    </header>
+    <div class="banner" id="banner" hidden></div>
+    <section class="views" id="views"></section>
+  </main>
+</div>
+<div class="sheet-backdrop" id="sheet" hidden>
+  <div class="sheet" role="dialog" aria-modal="true">
+    <button class="icon-btn sheet-close" id="sheet-close" type="button" aria-label="Cerrar"></button>
+    <div class="sheet-body" id="sheet-body"></div>
+  </div>
+</div>
+<div class="dimmer" id="dimmer"></div>
+
+<script src="js/core.js"></script>
+<script src="js/demo.js"></script>
+<!-- Una pestaña = un archivo. El orden en el rail lo define `order`, no este listado. -->
+<script src="js/tabs/inicio.js"></script>
+<script src="js/tabs/servicios.js"></script>
+<script src="js/tabs/sistema.js"></script>
+<script src="js/tabs/actividad.js"></script>
+<script src="js/tabs/ajustes.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

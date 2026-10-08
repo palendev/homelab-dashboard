@@ -1,0 +1,10 @@
+[
+  {"name": "Nginx Proxy Manager", "url": "http://npm.lan:81", "group": "Infraestructura", "description": "Entrada HTTPS", "critical": true},
+  {"name": "Proxmox", "url": "https://sunny.lan:8006", "group": "Infraestructura", "description": "Host principal", "critical": true, "verify_tls": false},
+  {"name": "TrueNAS", "url": "http://truenas.lan", "group": "Infraestructura", "description": "Pool principal"},
+  {"name": "JM Fideliza", "url": "https://fideliza.lan", "group": "Aplicaciones JM", "description": "API + panel", "critical": true},
+  {"name": "JM Employee", "url": "https://employee.lan", "group": "Aplicaciones JM", "description": "Control central"},
+  {"name": "JM Project", "url": "https://project.lan", "group": "Aplicaciones JM", "description": "Aplicación"},
+  {"name": "palen.dev", "url": "https://palen.dev", "group": "Web pública", "description": "Noticias"},
+  {"name": "Filem.de", "url": "https://filem.de", "group": "Web pública", "description": "Web / API"}
+]

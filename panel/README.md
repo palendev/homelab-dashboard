@@ -1,6 +1,16 @@
 # Dashboard para mini PC
 
-Panel web ligero, pensado para alojarse en Linux en la mini PC y mostrarse en la pantalla táctil WISECO de rack 2U (7,84″, 1280×400, formato 32:9). El diseño compacto mantiene las métricas y servicios en una sola vista. Usa únicamente Python 3 y la biblioteca estándar: no necesita base de datos, Node.js ni dependencias externas.
+Panel web ligero, pensado para alojarse en Linux en la mini PC y mostrarse en la pantalla táctil WISECO de rack 2U (7,84″, 1280×400, formato 32:9). Usa únicamente Python 3 y la biblioteca estándar: no necesita base de datos, Node.js ni dependencias externas.
+
+## Uso táctil
+
+- **Rail izquierdo**: Inicio, Servicios, Sistema, Actividad y Ajustes. Un número rojo indica servicios con fallos.
+- **Deslizar** a izquierda/derecha sobre el contenido cambia de pestaña.
+- **Tocar un resumen lleva a su detalle**: el estado general abre los servicios con fallos, cada servicio abre una hoja con su gráfica de latencia y el botón *Revisar ahora*.
+- El botón ⟳ de la barra superior fuerza una comprobación inmediata.
+- Tras 2 minutos sin uso vuelve a Inicio; de 22:00 a 07:00 la pantalla se atenúa y el primer toque solo la despierta (configurable en Ajustes).
+
+Para diseñar sin servidor ni red: `?demo` (todo bien) o `?demo=alert` (con caídas). `?tab=sistema` abre una pestaña concreta.
 
 ## Arranque rápido
 
@@ -15,18 +25,28 @@ Con la pantalla conectada a la mini PC, abre el panel en el navegador local a pa
 
 ## Configurar los servicios
 
-Edita `services.json` con los servicios que quieras vigilar. Por ejemplo:
+Edita `services.json` con los servicios que quieras vigilar (parte de `services.example.json`):
 
 ```json
 [
-  {"name": "Proxmox", "url": "https://proxmox.lan:8006"},
-  {"name": "TrueNAS", "url": "http://truenas.lan"}
+  {"name": "Proxmox", "url": "https://proxmox.lan:8006", "group": "Infraestructura", "description": "Host principal", "critical": true, "verify_tls": false},
+  {"name": "TrueNAS", "url": "http://truenas.lan", "group": "Infraestructura"}
 ]
 ```
 
-El servidor comprueba cada URL por HTTP/HTTPS cada vez que el panel solicita una actualización (15 segundos). Cualquier respuesta HTTP menor que 500 cuenta como disponible, porque páginas protegidas con inicio de sesión también pueden responder correctamente.
+| Campo | Uso |
+|---|---|
+| `name`, `url` | Obligatorios. Solo `http://` y `https://`. |
+| `group` | Agrupa los filtros de la pestaña Servicios (por defecto `General`). |
+| `description` | Texto corto bajo el nombre. |
+| `critical` | Marca el servicio como crítico en Inicio y lo ordena primero. |
+| `verify_tls` | `false` para certificados autofirmados (Proxmox, TrueNAS…). |
 
-Las métricas de CPU, memoria, disco y tiempo encendido se leen de Linux en la mini PC. El disco mostrado es el sistema de archivos donde está instalado el panel. Las comprobaciones de red salen desde la mini PC.
+El servidor comprueba todas las URLs en paralelo y en segundo plano cada 30 segundos (`PANEL_CHECK_INTERVAL`), guarda el historial reciente y registra cada caída y recuperación en la pestaña Actividad. Cualquier respuesta HTTP menor que 500 cuenta como disponible, porque páginas protegidas con inicio de sesión también responden correctamente. Los cambios en `services.json` se aplican en la siguiente ronda, sin reiniciar.
+
+Las métricas de CPU, memoria, red, temperatura y tiempo encendido se leen de Linux en la mini PC. Por defecto se muestra el disco `/`; para ver más, `PANEL_DISKS=/,/mnt/nas`. Las comprobaciones de red salen desde la mini PC.
+
+Pruebas: `python3 -m unittest discover tests`.
 
 ## Instalar como servicio
 
