@@ -8,7 +8,7 @@
     ['pages', 'paginas', 'Páginas', 'globe'], ['apis', 'apis', 'APIs', 'code'], ['pve', 'proxmox', 'Servidores', 'server'],
     ['cpu', 'proxmox', 'CPU', 'cpu'], ['ram', 'proxmox', 'RAM', 'memory'], ['storage', 'proxmox', 'Almacenamiento', 'database'],
   ];
-  const SOURCE_ICON = { 'Página': 'globe', API: 'shield', Proxmox: 'server', Servidor: 'server', Workflow: 'workflow', 'Integración': 'alert', Red: 'globe', GitHub: 'workflow' };
+  const SOURCE_ICON = { 'Página': 'globe', API: 'shield', Proxmox: 'server', Servidor: 'server', Workflow: 'workflow', 'Integración': 'alert', Red: 'globe', GitHub: 'workflow', 'palen.dev': 'code' };
 
   function checksTile(list) {
     const up = list.filter(c => c.status === 'up').length;
@@ -58,7 +58,7 @@
         <div class="home">
           <button class="card hero" data-hero type="button">
             <div class="tagline brands"><span class="mark">${document.querySelector('.logo.jmts').innerHTML}</span><b>JMTS</b>
-              <i class="sep"></i><img src="img/palendev-wordmark-light.png" alt="palen.dev"></div>
+              <i class="sep"></i><span class="mark"><img src="img/palendev-mark-light.png" alt=""></span><img class="wordmark" src="img/palendev-wordmark-light.png" alt="palen.dev"></div>
             <div class="hero-state"><div class="sq" data-k="sq"></div>
               <div><h2 data-k="title">Conectando…</h2><p data-k="sub">Esperando datos</p></div></div>
             <div class="mini">

@@ -10,6 +10,7 @@
   let token = '', expiry = 0;                  // sesión de acciones (en memoria de esta pantalla)
   let pending = null, pin = '';                // acción en confirmación
   let holdTimer = null;
+  let openKey = null;                          // detalle abierto: se refresca con cada sondeo
 
   const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
   const servers = d => (d.checks || []).filter(c => c.kind === 'server');
@@ -63,7 +64,7 @@
       </div></div>`;
   }
 
-  function openConfirm(g, op) { pending = { g, op }; pin = ''; Dash.sheet.open(confirmSheet(), OWNER); }
+  function openConfirm(g, op) { pending = { g, op }; openKey = null; pin = ''; Dash.sheet.open(confirmSheet(), OWNER); }
 
   async function run() {
     const { g, op } = pending;
@@ -78,7 +79,8 @@
         critical_confirm: mustHold(g, op), confirmed_force: op === 'stop' });
       Dash.sheet.close();
       Dash.toast(`${VERB[op]} · ${g.vmid} ${g.name || ''} · enviado a Proxmox`, 'ok');
-      setTimeout(() => Dash.emit('check'), 1500);
+      // Proxmox tarda en cambiar de estado y la VM en dar su IP: se vuelve a preguntar durante ~2 min.
+      [1500, 8000, 20000, 40000, 70000, 110000].forEach(t => setTimeout(() => Dash.emit('check'), t));
       if (op === 'shutdown') setTimeout(() => {
         const now = find(key(g));
         if (now?.status === 'running') openConfirm(now, 'stop');
@@ -98,7 +100,7 @@
       <h2><i class="dot ${running ? 'ok' : 'error'}"></i>${g.vmid} · ${esc(g.name || '')}</h2>
       ${g.tags ? `<div>${String(g.tags).split(/[;,]/).filter(Boolean).map(t => `<span class="tag brand">${esc(t)}</span>`).join(' ')}</div>` : ''}
       <div class="sheet-grid">
-        <div><span class="label">IP</span><b>${esc((g.ips || []).join(' · ') || 'No detectada')}</b></div>
+        <div><span class="label">IP</span><b>${esc((g.ips || []).join(' · ') || (running ? 'Buscando…' : 'Apagada'))}</b></div>
         <div><span class="label">CPU</span><b>${Math.round((g.cpu || 0) * 100)} % de ${g.maxcpu || '—'}</b></div>
         <div><span class="label">Memoria</span><b>${bytes(g.mem)} / ${bytes(g.maxmem)}</b></div>
         <div><span class="label">Encendida</span><b>${running ? duration(g.uptime) : '—'}</b></div>
@@ -136,7 +138,7 @@
         const b = e.target.closest('[data-op]');
         if (b) { const g = find(b.dataset.key); if (g) openConfirm(g, b.dataset.op); return; }
         const card = e.target.closest('[data-guest]');
-        if (card) { const g = find(card.dataset.guest); if (g) Dash.sheet.open(detail(g), OWNER); return; }
+        if (card) { const g = find(card.dataset.guest); if (g) { pending = null; openKey = key(g); Dash.sheet.open(detail(g), OWNER); } return; }
         const srv = e.target.closest('[data-server]');
         if (srv) {
           const c = servers(Dash.data).find(x => x.id === srv.dataset.server);
@@ -179,6 +181,7 @@
         sheet.querySelector('.hold.holding')?.classList.remove('holding');
       };
       ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => sheet.addEventListener(ev, cancelHold));
+      Dash.on('sheet-closed', () => { openKey = null; pending = null; });
     },
 
     render(d, el) {
@@ -209,6 +212,7 @@
       Dash.setHeading('proxmox', `<div class="chips">${chip('all', 'Todos', list.length)}${chip('on', 'Encendidos', on, 'var(--green)')}${chip('off', 'Apagados', list.length - on, 'var(--red)')}
         ${names.length > 1 ? names.map(n => chip(n, n, list.filter(g => g.node === n).length)).join('') : ''}</div>`);
 
+      if (openKey && Dash.sheet.owner === OWNER && find(openKey)) Dash.sheet.update(detail(find(openKey)), OWNER);
       const shown = list.filter(g => filter === 'all' || (filter === 'on' ? g.status === 'running' : filter === 'off' ? g.status !== 'running' : g.node === filter));
       const bar = v => `<div class="meter"><i style="width:${clamp(v)}%"></i></div>`;
       body.innerHTML = `<div class="pve">
@@ -236,7 +240,7 @@
             return `<div class="guest ${running ? '' : 'stopped'}" data-guest="${k}">
               <div class="g1"><span class="vmid">${g.vmid}</span><span class="gname">${esc(g.name || '')}</span><span class="gtype">${g.type === 'lxc' ? 'LXC' : 'VM'}</span>
                 <span class="gstate ${running ? '' : 'off'}"><i class="dot ${running ? 'ok' : 'error'}"></i>${running ? 'En línea' : g.type === 'lxc' ? 'Apagado' : 'Apagada'}</span></div>
-              <div class="gip">${g.ips?.length ? esc(g.ips[0]) : 'IP sin detectar'}</div>
+              <div class="gip">${g.ips?.length ? esc(g.ips[0]) : running ? 'Buscando IP…' : 'Sin IP (apagada)'}</div>
               <div class="gmet"><span>${I.cpu} ${Math.round((g.cpu || 0) * 100)} %</span><span>${I.memory} ${pct(g.mem, g.maxmem)} %</span></div>
               <div class="gbtns">
                 <button class="gbtn play" data-op="start" data-key="${k}" aria-label="Encender" ${running ? 'disabled' : ''} type="button">${I.play2}</button>

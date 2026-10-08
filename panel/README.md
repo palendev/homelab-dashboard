@@ -15,7 +15,7 @@ En producción la configuración vive en `/etc/homelab-panel/` (ver [`../docs/DE
 
 ## Uso táctil
 
-- **Rail izquierdo**: Inicio, Páginas, APIs, Workflows, Servidores, Canal, Actividad y Ajustes. El número rojo/ámbar es la cantidad de fallos o avisos.
+- **Rail izquierdo**: Inicio, Páginas, APIs, Workflows, Servidores, Red, palen.dev, Canal, Actividad y Ajustes. El número rojo/ámbar es la cantidad de fallos o avisos.
 - **⟳** fuerza una revisión de todo. **👁** activa el modo grabación (oculta IPs y MAC).
 - **Tocar un resumen lleva a su detalle**: el estado general y la píldora de arriba abren el primer problema. Cada página, API, workflow o VM abre una hoja con los datos.
 - **Deslizar** a izquierda o derecha cambia de pestaña.
@@ -36,7 +36,7 @@ En producción la configuración vive en `/etc/homelab-panel/` (ver [`../docs/DE
 
 | Campo | Uso |
 |---|---|
-| `kind` | `page` (Páginas), `api` (APIs) o `server` (Servidores: un Debian sin Proxmox, `url: "tcp://IP:22"`). |
+| `kind` | `page` (Páginas), `api` (APIs) `server` (Servidores: un Debian sin Proxmox, `url: "tcp://IP:22"`) o `net` (pestaña Red: `internet` y `net-opnsense`). |
 | `name`, `url` | Obligatorios. `http://`, `https://` o `tcp://`. Admite `${SECRETO}`. |
 | `ip` | IP:puerto real del servicio, para mostrarla (la URL puede ir por NPM). Se oculta en modo grabación. |
 | `hidden` | `true` la guarda en el chip «Ocultas» (sigue comprobándose y avisando). |

@@ -195,7 +195,8 @@
   /* ---------- reloj ---------- */
   function clock() {
     const n = new Date();
-    $('#clock-time').textContent = n.toLocaleTimeString('es-DO', { hour: '2-digit', minute: '2-digit', hour12: false });
+    const [hm, ap] = Dash.util.clock12(n);
+    $('#clock-time').innerHTML = `${hm}<small>${ap}</small>`;
     $('#clock-date').textContent = n.toLocaleDateString('es-DO', { weekday: 'short', day: '2-digit', month: 'short' }).replace(/\./g, '');
     idleTick();
   }

@@ -24,6 +24,16 @@ class Fake(BaseHTTPRequestHandler):
             self.send_header("Location", "http://no-existe.invalid/")
             self.end_headers()
             return
+        if self.path == "/rss.xml":
+            body = (b'<?xml version="1.0"?><rss><channel>'
+                    b'<item><title>Vieja</title><link>https://palen.dev/noticias/a/</link><pubDate>Mon, 05 Oct 2026 10:00:00 GMT</pubDate></item>'
+                    b'<item><title>Nueva</title><link>https://palen.dev/noticias/b/</link><pubDate>Wed, 07 Oct 2026 10:00:00 GMT</pubDate><category>Linux</category></item>'
+                    b'<item><title>Post</title><link>https://palen.dev/blog/c/</link><pubDate>Tue, 06 Oct 2026 10:00:00 GMT</pubDate></item>'
+                    b'</channel></rss>')
+            self.send_response(200 if self.headers.get("Host") == "palen.dev" else 404)
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if self.path == "/host":
             code = 200 if self.headers.get("Host") == "sitio.jmts.lan" else 404
         elif self.path == "/secreto":
@@ -83,6 +93,7 @@ class ConfigTests(unittest.TestCase):
         checks = self.load({"checks": [{"url": "tcp://192.168.1.60:22", "kind": "server", "os": "Debian 12", "ip": "192.168.1.60"},
                                        {"url": "http://a", "hidden": True}]})
         self.assertEqual([c["kind"] for c in checks], ["server", "page"])
+        self.assertEqual(self.load({"checks": [{"url": "tcp://192.168.1.1:443", "kind": "net"}]})[0]["kind"], "net")
         self.assertEqual((checks[0]["os"], checks[0]["ip"]), ("Debian 12", "192.168.1.60"))
         self.assertEqual([c["hidden"] for c in checks], [False, True])
 
@@ -144,6 +155,16 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(server.Proxmox._ip_values({"data": [
             {"ip-addresses": [{"ip-address": "192.168.1.30"}, {"ip-address": "127.0.0.1"}, {"ip-address": "169.254.2.1"}]}
         ]}), ["192.168.1.30"])
+
+    def test_palendev_rss_without_cms_token(self):
+        httpd, base = start(Fake)
+        self.addCleanup(httpd.shutdown)
+        data = server.PalenDev().fetch({"url": base, "host": "palen.dev", "token": "${PANEL_TEST_SIN_TOKEN}"})
+        self.assertEqual([p["title"] for p in data["posts"]], ["Nueva", "Post", "Vieja"])
+        self.assertEqual(data["posts"][1]["type"], "blog")
+        self.assertGreater(data["last_news"], data["last_blog"])
+        self.assertIsNone(data["cms"])
+        self.assertIn("PALENDEV_PANEL_TOKEN", data["cms_error"])
 
     def test_shared_storage_counted_once(self):
         storage = [{"storage": "truenas", "node": "lab01", "shared": 1, "disk": 1, "maxdisk": 10},
@@ -225,9 +246,10 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(status, 200)
         for key in ("version", "host", "panel", "checks", "summary", "integrations", "events"):
             self.assertIn(key, data)
-        for key in ("page", "api", "server", "last_check", "interval"):
+        for key in ("page", "api", "server", "net", "last_check", "interval"):
             self.assertIn(key, data["summary"])
-        self.assertEqual(set(data["integrations"]), {"proxmox", "github", "youtube"})
+        self.assertEqual(set(data["integrations"]), {"proxmox", "github", "youtube", "palendev"})
+        self.assertIn("network", data)
 
     def test_static_and_private_files(self):
         self.assertEqual(self.get("/")[0], 200)

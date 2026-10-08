@@ -106,12 +106,19 @@
       k('hours').innerHTML = hours.map((n, h) => `<i class="${h === now ? 'current' : ''}" style="height:${Math.max(4, n / max * 100)}%"></i>`).join('');
 
       const shown = list.filter(e => inGroup(e, filter));
+      // Agrupado por día: «Hoy», «Ayer» o la fecha.
+      const dayLabel = ts => { const d = new Date(ts * 1000), t = new Date(), y = new Date(t - 86400000);
+        return d.toDateString() === t.toDateString() ? 'Hoy' : d.toDateString() === y.toDateString() ? 'Ayer'
+          : d.toLocaleDateString('es-DO', { weekday: 'long', day: 'numeric', month: 'long' }); };
+      let lastDay = '';
       k('list').innerHTML = shown.length ? shown.map(e => {
+        const dl = dayLabel(e.ts), head = dl !== lastDay ? `<div class="day-head">${dl}</div>` : '';
+        lastDay = dl;
         const tab = isSettings(e) ? 'ajustes' : (SOURCE[e.source] || ['', 'inicio'])[1];
         const [cls, label, svg] = state(e), [icls, isvg] = icon(e);
         const open = ['page', 'api'].includes(e.source) ? e.id : '';
         const detailText = e.detail || `${SOURCE[e.source]?.[0] || 'Evento'} · ${e.from || ''} → ${e.to || ''}`;
-        return `<button class="activity-row" data-go="${tab}" data-open="${esc(open)}" type="button">
+        return `${head}<button class="activity-row" data-go="${tab}" data-open="${esc(open)}" type="button">
           <i class="activity-icon ${icls}">${isvg}</i>
           <span class="event-time"><b>${time(e.ts)}</b><small>${ago(e.ts)}</small></span>
           <span class="event-copy"><b>${esc(title(e))}</b><small>${esc(detailText)}</small></span>

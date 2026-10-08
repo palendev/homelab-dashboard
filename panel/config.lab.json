@@ -1,5 +1,5 @@
 {
-  "_ayuda": "Configuración REAL del homelab. Está en git y se instala en /etc/homelab-panel/config.json en cada despliegue (la anterior queda en config.json.anterior). Todo se comprueba por IP local, sin Internet: los dominios contra Nginx Proxy Manager (LXC 108 · 192.168.1.221) con la cabecera Host. Los ${SECRETOS} van en secrets.env, nunca aquí. kind: page (Páginas), api (APIs), server (Servidores, por TCP). hidden: true lo guarda en la pestaña «Ocultas».",
+  "_ayuda": "Configuración REAL del homelab. Está en git y se instala en /etc/homelab-panel/config.json en cada despliegue (la anterior queda en config.json.anterior). Todo se comprueba por IP local, sin Internet: los dominios contra Nginx Proxy Manager (LXC 108 · 192.168.1.221) con la cabecera Host. Los ${SECRETOS} van en secrets.env, nunca aquí. kind: page (Páginas), api (APIs), server (Servidores, por TCP), net (pestaña Red). hidden: true lo guarda en la pestaña «Ocultas».",
 
   "checks": [
     {"id": "jmts-web", "ip": "192.168.1.242:3100", "kind": "page", "name": "jmtranscendsolutions.com", "url": "http://192.168.1.221/", "headers": {"Host": "jmtranscendsolutions.com"}, "group": "JMTS", "description": "Página principal · VM 105", "critical": true},
@@ -10,7 +10,7 @@
     {"id": "jmf-app", "ip": "192.168.1.251:3000", "kind": "page", "name": "app.jmfideliza.com", "url": "http://192.168.1.221/login", "headers": {"Host": "app.jmfideliza.com"}, "group": "JM Fideliza", "description": "Panel de negocios · VM 200", "critical": true},
     {"id": "jmf-lu", "ip": "192.168.1.251:3000", "kind": "page", "name": "jmf.lu", "url": "http://192.168.1.221/", "headers": {"Host": "jmf.lu"}, "group": "JM Fideliza", "description": "Enlaces cortos de los QR · VM 200"},
 
-    {"id": "jme-panel", "ip": "192.168.1.253:8443", "kind": "page", "name": "JM Employee · panel", "url": "http://192.168.1.221/", "headers": {"Host": "jmemployee-control.palen.dev"}, "group": "JM Employee", "description": "Panel de control · Core", "critical": true},
+    {"id": "jme-panel", "ip": "192.168.1.253:8443", "kind": "page", "name": "JM Employee · panel", "url": "http://192.168.1.221/", "headers": {"Host": "jmemployee-control.palen.dev"}, "group": "palen.dev", "description": "JM Employee · panel de control · Core", "critical": true},
 
     {"id": "jordan-web", "kind": "page", "name": "jordanpalen.com", "url": "http://192.168.1.221/", "headers": {"Host": "jordanpalen.com"}, "group": "Jordan", "description": "Página personal"},
     {"id": "jordan-link", "kind": "page", "name": "link.jordanpalen.com", "url": "http://192.168.1.221/", "headers": {"Host": "link.jordanpalen.com"}, "group": "Jordan", "description": "Enlaces"},
@@ -22,10 +22,13 @@
     {"id": "infra-lab01", "kind": "page", "name": "Proxmox lab01", "url": "https://192.168.1.250:8006/", "group": "Infraestructura", "description": "Interfaz web de Proxmox", "verify_tls": false, "critical": true},
     {"id": "infra-sunny", "kind": "page", "name": "Proxmox sunny", "url": "https://192.168.1.200:8006/", "group": "Infraestructura", "description": "Interfaz web de Proxmox", "verify_tls": false, "critical": true},
 
+    {"id": "internet", "kind": "net", "name": "Salida a Internet", "url": "tcp://1.1.1.1:53", "group": "Red", "description": "Solo informativo: el panel funciona sin Internet"},
+    {"id": "net-opnsense", "kind": "net", "name": "OPNsense", "url": "tcp://192.168.1.1:443", "ip": "192.168.1.1", "group": "Red", "description": "Cortafuegos y puerta de enlace", "critical": true},
+
     {"id": "api-sistema-web", "kind": "api", "name": "Sistema · API web", "url": "http://192.168.1.242:3000/api/web/sitio", "headers": {"Authorization": "Bearer ${API_WEB_TOKEN}", "x-cliente-ip": "panel-homelab"}, "expect": 200, "group": "Sistema JMTS", "description": "Token de la web y la tienda", "critical": true},
     {"id": "api-sistema-agente", "kind": "api", "name": "Sistema · agente de impresión", "url": "http://192.168.1.242:3000/api/agente/estado", "headers": {"x-agente-token": "${AGENTE_TOKEN}"}, "expect": 200, "group": "Sistema JMTS", "description": "Token del agente (mini PC / impresoras)"},
     {"id": "api-jmf-ready", "ip": "192.168.1.251:4000", "kind": "api", "name": "api.jmfideliza.com", "url": "http://192.168.1.221/api/v1/health/ready", "headers": {"Host": "api.jmfideliza.com"}, "expect": 200, "group": "JM Fideliza", "description": "Salud con base de datos · VM 200", "critical": true},
-    {"id": "api-jme-health", "ip": "192.168.1.253:8443", "kind": "api", "name": "JM Employee Core", "url": "http://192.168.1.221/api/v1/health", "headers": {"Host": "jmemployee-control.palen.dev"}, "expect": 200, "group": "JM Employee", "description": "Salud del Core · vía NPM"},
+    {"id": "api-jme-health", "ip": "192.168.1.253:8443", "kind": "api", "name": "JM Employee Core", "url": "http://192.168.1.221/api/v1/health", "headers": {"Host": "jmemployee-control.palen.dev"}, "expect": 200, "group": "palen.dev", "description": "JM Employee · salud del Core"},
     {"id": "api-palendev", "ip": "192.168.1.240", "kind": "api", "name": "palen.dev · health", "url": "http://192.168.1.221/health", "headers": {"Host": "palen.dev"}, "expect": 200, "group": "palen.dev", "description": "nginx de la VM palen"},
     {"id": "api-proxmox", "kind": "api", "name": "Proxmox API", "url": "${PROXMOX_URL}/api2/json/version", "headers": {"Authorization": "PVEAPIToken=${PROXMOX_TOKEN}"}, "expect": 200, "verify_tls": false, "group": "Infraestructura", "description": "Token panel@pve", "hidden": true},
     {"id": "api-npm", "kind": "api", "name": "Nginx Proxy Manager API", "url": "http://192.168.1.221:81/api/", "expect": 200, "group": "Infraestructura", "description": "Estado de la API de NPM", "hidden": true}
@@ -37,13 +40,20 @@
     "JMTS": {"icon": "globe"},
     "Sistema JMTS": {"icon": "shield"},
     "JM Fideliza": {"icon": "database"},
-    "JM Employee": {"icon": "users"},
     "Jordan": {"icon": "globe"},
     "palen.dev": {"icon": "code"},
     "Infraestructura": {"icon": "server"}
   },
 
   "proxmox": {"url": "${PROXMOX_URL}", "token": "${PROXMOX_TOKEN}", "verify_tls": false, "protected": [105, 200], "nodes": {"lab01": "192.168.1.250", "sunny": "192.168.1.200"}},
+
+  "network": {
+    "isp": {"name": "Internet", "detail": "Proveedor de Internet"},
+    "firewall": {"name": "OPNsense", "ip": "192.168.1.1", "detail": "Cortafuegos · DHCP · DNS"},
+    "switch": {"name": "Switch", "detail": "LAN 192.168.1.0/24"}
+  },
+
+  "palendev": {"url": "http://192.168.1.240", "host": "palen.dev", "token": "${PALENDEV_PANEL_TOKEN}", "stale_hours": 24, "verify_tls": false},
 
   "github": {"enabled": false, "token": "${GITHUB_TOKEN}", "repos": ["palendev/jmfideliza-v2", "palendev/jm-employee", "palendev/jmemployee-core", "palendev/sistema-jmts", "palendev/jmts-web", "palendev/dashboard-homelab-jmts"]},
 

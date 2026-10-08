@@ -6,7 +6,7 @@
   const I = Dash.icons;
   const OWNER = 'ajustes';
   const SECURITY = ['requestPin', 'confirmRestart', 'confirmShutdown', 'newPin'];
-  const defaults = { checkInterval: 30, manualRefreshSeconds: 5, requestPin: true, brightness: 78, nightMode: true, theme: 'dark',
+  const defaults = { checkInterval: 15, manualRefreshSeconds: 5, requestPin: true, brightness: 78, nightMode: true, theme: 'dark',
     recording: false, retentionDays: 30, alertSound: false, confirmRestart: true, confirmShutdown: true };
   let dirty = {}, status = '';
   let pinFlow = null;          // { step: 'current'|'new'|'repeat', current, next, pin, reason }
@@ -22,23 +22,21 @@
     return `<div class="settings-page">
       <div class="settings-grid">
         ${card('search', 'Comprobación', 'Monitoreo de páginas, APIs y servidores',
-          row('clock', 'Intervalo de comprobación', 'Frecuencia de verificación de servicios', select('checkInterval', [[15, '15 s'], [30, '30 s'], [60, '60 s'], [120, '2 min']]))
-          + row('restart', 'Tiempo de refresco manual', 'Caché antes de nueva comprobación', select('manualRefreshSeconds', [[2, '2 s'], [5, '5 s'], [10, '10 s'], [30, '30 s']])))}
+          row('clock', 'Intervalo de comprobación', 'Frecuencia de verificación de servicios', select('checkInterval', [[15, '15 s'], [30, '30 s'], [60, '1 min'], [120, '2 min']]))
+          + row('restart', 'Refresco de la pantalla', 'Cada cuánto se actualiza lo que ves', select('manualRefreshSeconds', [[2, '2 s'], [5, '5 s'], [10, '10 s'], [30, '30 s']])))}
         ${card('shield', 'Seguridad', 'Protege el acceso y las acciones críticas',
           row('lock', 'Solicitar PIN para reiniciar y apagar', 'Requiere PIN en acciones críticas', toggle('requestPin'))
           + row('lock', 'Cambiar PIN', 'Pide el actual y el nuevo dos veces', `<button class="pin-dots" data-pin-change type="button"><i></i><i></i><i></i><i></i><span class="chev">›</span></button>`))}
         ${card('monitor', 'Pantalla', 'Preferencias de visualización',
           row('sun', 'Brillo pantalla', 'Ajusta el brillo de la interfaz', `<input class="range" data-setting="brightness" type="range" min="30" max="100" value="${val('brightness')}"><span class="range-val" data-k="bright">${val('brightness')} %</span>`)
           + row('moon', 'Modo nocturno', 'Atenúa la pantalla de noche', toggle('nightMode'))
-          + row('palette', 'Tema', 'Apariencia de la interfaz', seg('theme', [['dark', 'Oscuro'], ['contrast', 'Contraste alto']])), 'tall')}
-        ${card('camera', 'Grabación', 'Privacidad al grabar para el canal',
-          row('eyeOff', 'Ocultar IPs y MAC', 'También con el ojo de arriba', toggle('recording')), 'short')}
+          + row('palette', 'Tema', 'Apariencia de la interfaz', seg('theme', [['dark', 'Oscuro'], ['contrast', 'Contraste alto']])), 'full')}
         ${card('alert', 'Acciones críticas', 'Gestión de operaciones de alto riesgo',
           row('power', 'Confirmar reinicio', 'Mantener pulsado para reiniciar', toggle('confirmRestart'))
           + row('trash', 'Confirmar apagado', 'Mantener pulsado para apagar', toggle('confirmShutdown')))}
         ${card('bell', 'Notificaciones', 'Alertas e historial',
           row('speaker', 'Sonido de alertas', 'Pitido al aparecer un fallo nuevo', toggle('alertSound'))
-          + row('list', 'Conservar eventos', 'Historial de Actividad', select('retentionDays', [[7, '7 días'], [30, '30 días'], [90, '90 días']])))}
+          + row('list', 'Conservar eventos', 'Historial de Actividad', select('retentionDays', [[1, '1 día'], [7, '7 días'], [30, '30 días'], [90, '90 días']])))}
       </div></div>`;
   }
   // Guardar y Restablecer van junto al título: así las filas de abajo tienen altura de dedo.

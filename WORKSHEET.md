@@ -28,7 +28,7 @@ Principios:
 9. **Modo grabación.** Un interruptor oculta **todas** las IPs de la pantalla para grabar contenido de JordanTechRD. Normalmente se ven (T-13).
 10. **Primero se prueba desde el iPad** abriendo `http://IP-DEL-CT:8080`. El kiosco de la mini PC viene después, cuando llegue el equipo.
 
-## 2. Estado actual (v3.2.0)
+## 2. Estado actual (v3.3.0)
 
 | Pestaña | Archivo | Fuente | Qué muestra |
 |---|---|---|---|
@@ -37,6 +37,8 @@ Principios:
 | APIs | `tabs/apis.js` → `lib/checks.js` | `checks` `kind:"api"` | Igual, más **permisos**: 401/403 = "Sin permiso", secreto ausente = "Falta secreto". Las de `"hidden": true` (Infraestructura) solo salen en el chip «Ocultas». |
 | Workflows | `tabs/workflows.js` | GitHub Actions API | Último run de cada workflow por repo, filtros (fallidos, en curso, por repo) y detalle. Repos sin acceso marcados. |
 | Servidores | `tabs/proxmox.js` (id `proxmox`) | `/api2/json/cluster/resources` + checks `kind:"server"` | Nodos de Proxmox (CPU, RAM, uptime), servidores sueltos sin Proxmox (Debian…, comprobados por TCP), almacenamiento (los compartidos cuentan una vez), VMs/LXC con filtros, IP y botones de encendido. |
+| Red | `tabs/red.js` | checks `kind:"net"` + Proxmox + `network` | Flujo animado Internet → OPNsense → Switch → nodos/servidores → VMs/LXC. Tramo caído = línea roja quieta. |
+| palen.dev | `tabs/palendev.js` | integración `palendev` (RSS + CMS) | Noticias al día (umbral `stale_hours`), últimas publicaciones, newsletter (con token del CMS, `docs/PALENDEV-CMS.md`) y apps del grupo palen.dev. |
 | Canal | `tabs/canal.js` | YouTube Data API v3 | Suscriptores, vistas, vídeos y últimos 6 vídeos con métricas. |
 | Actividad | `tabs/actividad.js` | SQLite local | Historial persistente de estados/acciones, actividad por hora, disponibilidad y últimas copias `vzdump`. |
 | Ajustes (⚙) | `tabs/ajustes.js` | — | Vuelta a Inicio, atenuación nocturna, estado de cada integración y del LXC. Fuera del rail (`rail: false`). |
@@ -90,7 +92,8 @@ Servidor: `SystemSampler` (2 s), `CheckMonitor` paralelo con latencia alta confi
 
 ```jsonc
 {
-  "version": "3.2.0", "revision": "abc1234",   // commit desplegado (archivo REVISION)
+  "version": "3.3.0", "revision": "abc1234",
+  "network": {"isp": {"name": "Internet", "detail": ""}, "firewall": {"name": "OPNsense", "ip": "192.168.1.1", "detail": ""}, "switch": {"name": "Switch", "detail": ""}},   // commit desplegado (archivo REVISION)
   "host": "homelab-panel", "ip": "192.168.1.30", "timestamp": "ISO-8601 UTC",
   "panel": {                                   // el propio LXC
     "uptime": 0, "cpu": 3, "cores": 1, "load": [0.04, 0.03, 0.01],
@@ -100,7 +103,7 @@ Servidor: `SystemSampler` (2 s), `CheckMonitor` paralelo con latencia alta confi
     "cpu_history": [3, 4]
   },
   "checks": [{
-    "id": "api-web", "kind": "page|api|server", "name": "Sistema · API web", "url": "http://…/${VAR} | tcp://IP:22",  // sin expandir
+    "id": "api-web", "kind": "page|api|server|net", "name": "Sistema · API web", "url": "http://…/${VAR} | tcp://IP:22",  // sin expandir
     "host": "sistema.jmtranscendsolutions.com",  // cabecera Host (vía NPM); los demás headers nunca se envían
     "ip": "192.168.1.242:3000",                     // dónde vive de verdad (se muestra; el modo grabación la oculta)
     "hidden": false, "os": "Debian 12", "icon": "shield",
@@ -114,6 +117,7 @@ Servidor: `SystemSampler` (2 s), `CheckMonitor` paralelo con latencia alta confi
     "page": {"total": 9, "up": 8, "down": 1, "warn": 0, "critical_down": 0},
     "api":  {"total": 5, "up": 4, "down": 0, "warn": 1, "critical_down": 0},
     "server": {"total": 0, "up": 0, "down": 0, "warn": 0, "critical_down": 0},
+    "net": {"total": 2, "up": 2, "down": 0, "warn": 0, "critical_down": 0},
     "last_check": 0, "checking": false, "interval": 30
   },
   "integrations": {                           // misma envoltura para todas
@@ -126,6 +130,9 @@ Servidor: `SystemSampler` (2 s), `CheckMonitor` paralelo con latencia alta confi
     "github": {"enabled": false, "…", "data": {"repos": [{"repo": "palendev/sistema-jmts", "access": true, "error": null, "workflows": [{
       "id": 123, "name": "CI", "status": "completed|in_progress|queued", "conclusion": "success|failure|cancelled|…",
       "branch": "main", "event": "push", "number": 212, "title": "", "actor": "palendev", "started_at": "ISO", "updated_at": "ISO"}]}]}},
+    "palendev": {"enabled": true, …, "data": {"latency": 20, "count": 50, "stale_hours": 24, "last_news": 0, "last_blog": 0,
+      "posts": [{"title": "", "ts": 0, "category": "", "type": "news|blog"}],   // las 8 más recientes del RSS
+      "cms": null, "cms_error": "Falta PALENDEV_PANEL_TOKEN en secrets.env"}},   // cms: docs/PALENDEV-CMS.md
     "youtube": {"enabled": true, …, "data": {"title": "JordanTechRD", "handle": "@…", "subscribers": 0, "views": 0, "videos": 0,
       "latest": [{"id": "", "title": "", "published_at": "ISO", "views": 0, "likes": 0, "comments": 0}]}}
   },
@@ -229,6 +236,9 @@ Estados: `pendiente` · `en curso` · `bloqueada` · `hecho`. *Sugerido* es solo
 | T-18 | **Latencia alta** (`slow_ms` por check, por defecto 500): latencia en rojo y aviso "Latencia alta" | Codex | Codex | hecho | Los checks lentos pasan a `degraded` y muestran latencia y umbral. |
 | T-20 | **Ronda de Jordan (v3.2)**: «Proxmox» → «Servidores» con servidores sueltos por TCP; APIs de Infraestructura ocultas; Páginas por categoría sin duplicados «directo»; IP real en cada tarjeta; logos JMTS + palen.dev; Inicio sin «lab01» ni «Revisado hace…»; almacenamiento sin contar dos veces el compartido; PIN siempre pedido al cambiar seguridad; Notificaciones más pequeña y sonido de alertas | Jordan | Jordan | hecho | Ver bitácora. |
 | T-21 | **Desplegar v3.2 en el CT 111** (bundle → LAB01 → `SIN_PULL=1 bash deploy/lxc/actualizar.sh 111`) y verificar en el iPad | Codex | | pendiente | Pasos en `docs/DESPLIEGUE.md` §4. Comprobar `/api/health` (3.2.0 + revision), que `config.json` quedó con `config.lab.json`, Páginas/APIs/Servidores en verde y modo grabación. |
+| T-22 | **Pestaña Red**: flujo animado Internet → OPNsense → Switch → servidores | Jordan | Jordan | hecho | Nombre del proveedor y del switch en `config.lab.json → network`. |
+| T-23 | **Pestaña palen.dev**: noticias al día, newsletter y apps | Jordan | Jordan | hecho | Noticias por RSS (ya funciona). Newsletter espera T-24. |
+| T-24 | **Endpoint `/api/panel/estado` en el CMS de palen.dev** (repo `palendev/web`) + token en ambos lados | Jordan | | pendiente | Contrato en `docs/PALENDEV-CMS.md`. Necesita permiso de Jordan para tocar `palendev/web`. |
 | T-19 | **Última copia**: tareas `vzdump` de Proxmox (`/nodes/{n}/tasks?typefilter=vzdump`) para la tarjeta de Actividad | Codex | Codex | hecho | Verificado que Proxmox devuelve tareas `vzdump` correctas; se consulta en ambos nodos. |
 
 ### T-01 · pasos para crear el LXC (Codex)
@@ -309,6 +319,14 @@ Estados: `pendiente` · `en curso` · `bloqueada` · `hecho`. *Sugerido* es solo
 ## 11. Bitácora
 
 Formato: `AAAA-MM-DD · agente · tarea · resumen`. Lo más reciente arriba.
+
+- 2026-10-08 · Jordan · T-22 / T-23 · Ronda 2 de Jordan tras desplegar v3.2 (v3.3.0):
+  - **IPs de VMs**: antes solo cada 2 min; ahora las encendidas sin IP, recién arrancadas o que cambiaron de estado se consultan en cada vuelta (15 s) y se conserva la última IP conocida. VMs sin agente QEMU (ubuntu-docker): IP por su MAC en la tabla ARP del CT (barrido UDP de la /24 como mucho cada 5 min). El texto pasa a «Buscando IP…» / «Sin IP (apagada)». El detalle de una VM abierto se actualiza solo y tras una acción se vuelve a preguntar durante ~2 min.
+  - Marca: logos JMTS y palen.dev sin recuadro sobre el negro (`palendev-mark-light.png`), título solo «HomeLab». Hora en 12 h (reloj y eventos).
+  - Ajustes: sin «Ocultar IPs» (ya está el ojo de arriba); comprobación 15 s por defecto; «Refresco de la pantalla»; conservar eventos desde 1 día.
+  - Actividad: columnas fijas (pastillas alineadas) y eventos agrupados por día.
+  - JM Employee pasa al grupo palen.dev (Páginas y APIs).
+  - Pestañas nuevas **Red** y **palen.dev**; checks `kind: "net"` (`internet` tcp 1.1.1.1:53, `net-opnsense` tcp 192.168.1.1:443). Rail a 62 px para 8 pestañas. 19 tests OK.
 
 - 2026-10-08 · Jordan · T-20 / T-21 · Ronda de cambios de Jordan tras desplegar T-14 (v3.2.0):
   - `config.example.json` → **`config.lab.json`** (la config real) y `instalar.sh` la copia a `/etc/homelab-panel/config.json` en cada despliegue (la anterior queda en `config.json.anterior`; `secrets.env` no se toca). Páginas: JMTS (principal, tienda, sistema), JM Fideliza (principal, app, jmf.lu), JM Employee, Jordan (jordanpalen.com, link.), palen.dev (web, administración), Infraestructura (NPM, Proxmox lab01/sunny). Sin «directo» ni Filem.de. Cada check lleva `ip` (servicio real) para mostrarla.

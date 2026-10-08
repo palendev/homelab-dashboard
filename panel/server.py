@@ -35,7 +35,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 
-VERSION = "3.2.0"
+VERSION = "3.3.0"
 ROOT = Path(__file__).resolve().parent
 STATIC = ROOT / "static"
 
@@ -120,7 +120,7 @@ def read_config():
 
 
 DEFAULT_SETTINGS = {
-    "checkInterval": CHECK_INTERVAL, "manualRefreshSeconds": 5, "requestPin": True,
+    "checkInterval": 15, "manualRefreshSeconds": 5, "requestPin": True,
     "brightness": 78, "nightMode": True, "theme": "dark", "hideIPs": False, "recording": False,
     "retentionDays": 30, "alertSound": False, "notificationChannel": "screen", "autoHome": True,
     "autoHomeMinutes": 2, "nightDim": True, "nightFrom": 22, "nightTo": 7, "pollSeconds": 5,
@@ -166,7 +166,7 @@ def read_checks(config=None):
     for index, item in enumerate(config.get("checks") or []):
         if not isinstance(item, dict):
             continue
-        kind = item.get("kind") if item.get("kind") in ("api", "server") else "page"
+        kind = item.get("kind") if item.get("kind") in ("api", "server", "net") else "page"   # net: pestaña Red
         checks.append({
             "id": str(item.get("id") or f"{kind}-{index}"),
             "kind": kind,
@@ -386,6 +386,41 @@ def local_ip():
             return sock.getsockname()[0]
     except OSError:
         return None
+
+
+LAN_IP = re.compile(r"(?:10\.\d{1,3}|192\.168)\.\d{1,3}\.\d{1,3}")   # 172.x se ignora: suelen ser redes de Docker
+ARP_SWEEP = {"at": 0.0}
+
+
+def arp_table():
+    """MAC → IP según la tabla ARP del propio CT (/proc/net/arp)."""
+    table = {}
+    for line in read_file("/proc/net/arp").splitlines()[1:]:
+        parts = line.split()
+        if len(parts) >= 4 and parts[2] != "0x0" and parts[3] != "00:00:00:00:00:00":
+            table[parts[3].lower()] = parts[0]
+    return table
+
+
+def arp_lookup(macs):
+    """IP de VMs sin agente QEMU (p. ej. ubuntu-docker): se busca su MAC en la tabla ARP del CT.
+    Si no está, se manda un datagrama UDP a cada IP de la /24 del panel (solo LAN, como mucho
+    cada 5 min) para que el kernel resuelva por ARP a los equipos encendidos, y se vuelve a mirar."""
+    macs = {m.lower() for m in macs}
+    found = {m: ip for m, ip in arp_table().items() if m in macs}
+    mine = local_ip()
+    if len(found) < len(macs) and mine and time.time() - ARP_SWEEP["at"] >= 300:
+        ARP_SWEEP["at"] = time.time()
+        prefix = mine.rsplit(".", 1)[0]
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            for i in range(1, 255):
+                try:
+                    sock.sendto(b"", (f"{prefix}.{i}", 9))   # puerto discard: nadie responde, solo provoca ARP
+                except OSError:
+                    pass
+        time.sleep(1.5)
+        found = {m: ip for m, ip in arp_table().items() if m in macs}
+    return found
 
 
 def boot_time():
@@ -652,7 +687,7 @@ class Proxmox(Integration):
                 for key, child in value.items():
                     if key == "ip-address" and isinstance(child, str):
                         candidate = child.split("/", 1)[0]
-                        if re.fullmatch(r"192\.168\.1\.\d{1,3}", candidate):
+                        if LAN_IP.fullmatch(candidate):
                             found.add(candidate)
                     visit(child)
             elif isinstance(value, list):
@@ -684,7 +719,13 @@ class Proxmox(Integration):
                 for key, value in config.items():
                     if key.startswith("ipconfig") and isinstance(value, str):
                         values.extend(re.findall(r"(?:^|,)ip=([^,/]+)", value))
-                return sorted({v for v in values if re.fullmatch(r"192\.168\.1\.\d{1,3}", v)})
+                values = sorted({v for v in values if LAN_IP.fullmatch(v)})
+                if values or guest.get("status") != "running":
+                    return values
+                # Sin agente ni IP fija: por la MAC de su tarjeta de red en la tabla ARP.
+                macs = [m for key, value in config.items() if re.fullmatch(r"net\d+", key) and isinstance(value, str)
+                        for m in re.findall(r"([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})", value)]
+                return sorted(set(arp_lookup(macs).values())) if macs else []
         except (URLError, OSError, TimeoutError):
             pass
         return []
@@ -712,13 +753,22 @@ class Proxmox(Integration):
         storage = self.unique_storage(storage)
         guests.sort(key=lambda g: (g["status"] != "running", g.get("vmid") or 0))
         nodes.sort(key=lambda n: n.get("node") or "")
-        if time.time() - self.ips_refreshed_at >= 120:
+        # Todas cada 2 min; las encendidas sin IP, las recién arrancadas (< 5 min) y las que
+        # cambiaron de estado, en cada vuelta (15 s): tras reiniciar una VM su IP vuelve enseguida.
+        full = time.time() - self.ips_refreshed_at >= 120
+        ref = lambda g: f"{g['node']}/{g['vmid']}"
+        pending = [g for g in guests if full or (g["status"] == "running" and (not self.guest_ips.get(ref(g))
+                   or (g.get("uptime") or 0) < 300 or self.guest_status.get(ref(g)) != "running"))]
+        if pending:
             with ThreadPoolExecutor(max_workers=8) as pool:
-                values = list(pool.map(lambda g: (f"{g['node']}/{g['vmid']}", self._guest_ips(base, token, g)), guests))
-            self.guest_ips = dict(values)
-            self.ips_refreshed_at = time.time()
+                values = list(pool.map(lambda g: (ref(g), self._guest_ips(base, token, g)), pending))
+            for key, ips in values:
+                if ips:   # sin respuesta (VM apagada, agente arrancando): se conserva la última conocida
+                    self.guest_ips[key] = ips
+            if full:
+                self.ips_refreshed_at = time.time()
         for guest in guests:
-            guest["ips"] = self.guest_ips.get(f"{guest['node']}/{guest['vmid']}", [])
+            guest["ips"] = self.guest_ips.get(ref(guest), [])
         for g in guests:  # eventos de arranque / parada
             ref = f"{g['node']}/{g['vmid']}"
             before = self.guest_status.get(ref)
@@ -839,7 +889,49 @@ class YouTube(Integration):
 
 SAMPLER = SystemSampler()
 CHECKS = CheckMonitor()
-INTEGRATIONS = [Proxmox(), GitHub(), YouTube()]
+class PalenDev(Integration):
+    """palen.dev: noticias del RSS (público, por la IP local de la VM) y, con token, el estado del CMS
+    (borradores, newsletter, cola de correo) en /api/panel/estado."""
+    key, interval = "palendev", 120
+
+    def fetch(self, cfg):
+        import xml.etree.ElementTree as ET
+        from email.utils import parsedate_to_datetime
+        (base,) = require(cfg, "url")
+        base, host = base.rstrip("/"), str(cfg.get("host") or "palen.dev")
+        code, body, ms = http(f"{base}/rss.xml", {"Host": host}, cfg.get("verify_tls", True) is not False, timeout=8)
+        if code != 200:
+            raise IntegrationError(f"rss.xml respondió {auth_message(code)}", "Revisa que la VM palen sirva /rss.xml (se genera al compilar la web).")
+        posts = []
+        try:
+            for item in ET.fromstring(body).iter("item"):
+                try:
+                    ts = parsedate_to_datetime(item.findtext("pubDate") or "").timestamp()
+                except (TypeError, ValueError):
+                    ts = None
+                link = item.findtext("link") or ""
+                posts.append({"title": (item.findtext("title") or "").strip(), "ts": ts, "category": item.findtext("category") or "",
+                              "type": "blog" if "/blog/" in link else "news"})
+        except ET.ParseError as error:
+            raise IntegrationError(f"rss.xml no es XML válido: {error}")
+        posts.sort(key=lambda p: p["ts"] or 0, reverse=True)
+        cms, cms_error = None, None
+        token, missing = expand(cfg.get("token", ""))
+        if missing or not token:
+            cms_error = "Falta PALENDEV_PANEL_TOKEN en secrets.env" if missing else "Sin token del CMS"
+        else:
+            try:
+                ccode, data, _ = http_json(f"{base}/api/panel/estado", {"Host": host, "X-Panel-Token": token},
+                                           cfg.get("verify_tls", True) is not False, timeout=8)
+                cms, cms_error = (data, None) if ccode == 200 and isinstance(data, dict) else (None, f"CMS: {auth_message(ccode)}")
+            except (URLError, OSError, TimeoutError) as error:
+                cms_error = f"CMS sin conexión: {getattr(error, 'reason', error)}"
+        last = lambda kind: next((p["ts"] for p in posts if p["type"] == kind and p["ts"]), None)
+        return {"latency": ms, "posts": posts[:8], "count": len(posts), "last_news": last("news"), "last_blog": last("blog"),
+                "stale_hours": int(cfg.get("stale_hours", 24)), "cms": cms, "cms_error": cms_error}
+
+
+INTEGRATIONS = [Proxmox(), GitHub(), YouTube(), PalenDev()]
 BOOT_TIME = boot_time()
 ACTION_LOCK = threading.Lock()
 ACTION_SESSIONS = {}
@@ -862,6 +954,15 @@ def summarize(items, kind):
             "critical_down": sum(1 for c in subset if c["status"] == "down" and c["critical"])}
 
 
+def network_map():
+    """Nombres e IPs para la pestaña Red (config "network"); solo texto, nunca secretos."""
+    net = read_config().get("network")
+    if not isinstance(net, dict):
+        return {}
+    clean = lambda d: {k: str(v) for k, v in d.items() if isinstance(v, (str, int, float))} if isinstance(d, dict) else {}
+    return {k: clean(net.get(k)) for k in ("isp", "firewall", "switch")}
+
+
 def snapshot():
     system, cpu_history = SAMPLER.snapshot()
     checks, last_run, running = CHECKS.snapshot()
@@ -875,7 +976,8 @@ def snapshot():
                   "load": [round(x, 2) for x in os.getloadavg()] if hasattr(os, "getloadavg") else [],
                   "memory": memory_stats(), "disks": disk_stats(), "net": system["net"], "cpu_history": cpu_history},
         "checks": checks,
-        "summary": {"page": summarize(checks, "page"), "api": summarize(checks, "api"), "server": summarize(checks, "server"),
+        "network": network_map(),
+        "summary": {"page": summarize(checks, "page"), "api": summarize(checks, "api"), "server": summarize(checks, "server"), "net": summarize(checks, "net"),
                     "last_check": last_run, "checking": running, "interval": int(read_settings().get("checkInterval", CHECK_INTERVAL))},
         "integrations": {i.key: i.snapshot() for i in INTEGRATIONS},
         "events": events(),
@@ -955,7 +1057,7 @@ class Handler(SimpleHTTPRequestHandler):
                     settings[key] = value
             if "retentionDays" in patch:
                 value = int(patch["retentionDays"])
-                if value not in (7, 30, 90): raise ValueError("retentionDays")
+                if value not in (1, 7, 30, 90): raise ValueError("retentionDays")
                 settings["retentionDays"] = value
             for key in ("requestPin", "nightMode", "nightDim", "hideIPs", "recording", "alertSound", "confirmRestart", "confirmShutdown", "autoHome"):
                 if key in patch:

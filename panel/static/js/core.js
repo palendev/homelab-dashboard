@@ -59,7 +59,9 @@
     if (s < 86400) return `hace ${Math.floor(s / 3600)} h`;
     return `hace ${Math.floor(s / 86400)} d`;
   }
-  const time = ts => new Date(toEpoch(ts) * 1000).toLocaleTimeString('es-DO', { hour: '2-digit', minute: '2-digit', hour12: false });
+  /* Hora en 12 h: «9:41 p. m.» → «9:41 PM». */
+  const clock12 = d => { const h = d.getHours(); return [`${h % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')}`, h < 12 ? 'AM' : 'PM']; };
+  const time = ts => clock12(new Date(toEpoch(ts) * 1000)).join(' ');
   const level = (v, warn = 70, crit = 85) => v == null ? 'dim' : v >= crit ? 'error' : v >= warn ? 'warn' : 'ok';
   const levelColor = l => ({ ok: 'var(--accent)', warn: 'var(--amber)', error: 'var(--red)', dim: 'var(--dim)' }[l]);
 
@@ -115,21 +117,23 @@
     const out = [];
     const offline = Dash.offline(d);
     if (offline) out.push({ level: 'warn', name: 'Sin Internet', source: 'Red', text: 'Lo local sigue funcionando · GitHub y YouTube en pausa',
-      end: 'Externo', go: ['paginas', { open: 'internet' }] });
+      end: 'Externo', go: ['red'] });
     for (const c of d.checks || []) {
       if (c.status === 'up' || (offline && Dash.isExternal(c))) continue;
-      const [source, tab] = c.kind === 'api' ? ['API', 'apis'] : c.kind === 'server' ? ['Servidor', 'proxmox'] : ['Página', 'paginas'];
+      if (c.id === 'internet') continue;   // la salida a Internet ya tiene su aviso «Sin Internet»
+      const [source, tab] = c.kind === 'api' ? ['API', 'apis'] : c.kind === 'server' ? ['Servidor', 'proxmox'] : c.kind === 'net' ? ['Red', 'red'] : ['Página', 'paginas'];
       out.push({ level: checkLevel(c.status), name: c.name, source,
         text: c.detail || checkText(c.status), end: checkText(c.status), ts: c.changed_at, critical: c.critical,
-        go: c.kind === 'server' ? [tab] : [tab, { open: c.id, filter: c.hidden ? 'hidden' : undefined }] });
+        go: ['server', 'net'].includes(c.kind) ? [tab] : [tab, { open: c.id, filter: c.hidden ? 'hidden' : undefined }] });
     }
     const it = d.integrations || {};
-    const labels = { proxmox: ['Proxmox (Servidores)', 'proxmox'], github: ['GitHub', 'workflows'], youtube: ['YouTube', 'canal'] };
+    const labels = { proxmox: ['Proxmox (Servidores)', 'proxmox'], github: ['GitHub', 'workflows'], youtube: ['YouTube', 'canal'], palendev: ['palen.dev', 'palendev'] };
     for (const [key, [name, tab]] of Object.entries(labels)) {
       const i = it[key];
       if (offline && EXTERNAL.has(key)) continue;
       if (i?.configured && i.ok === false) out.push({ level: 'warn', name, source: 'Integración', text: i.error, end: 'Error', go: [tab] });
     }
+    if (Dash.palenStale?.(d)) out.push({ level: 'warn', name: 'Noticias de palen.dev', source: 'palen.dev', text: `Sin publicar desde hace más de ${it.palendev.data.stale_hours} h`, end: 'Atrasadas', go: ['palendev'] });
     for (const n of it.proxmox?.data?.nodes || []) {
       if (n.status !== 'online') out.push({ level: 'error', name: `Nodo ${n.node}`, source: 'Servidor', text: 'Nodo fuera de línea', end: 'Offline', critical: true, go: ['proxmox'] });
     }
@@ -272,7 +276,7 @@
     clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 4000);
   };
 
-  Dash.util = { $, esc, clamp, bytes, rate, compact, number, duration, ago, time, toEpoch, level, levelColor, sparkline,
+  Dash.util = { $, esc, clamp, bytes, rate, compact, number, duration, ago, time, clock12, toEpoch, level, levelColor, sparkline,
     checkText, checkLevel, runLevel, runText, setup };
   window.Dash = Dash;
 })();
