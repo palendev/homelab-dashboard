@@ -83,18 +83,17 @@ Arranca sola en el panel a pantalla completa. Si Chromium se cierra, vuelve a ab
 
 ## 4. Actualizar
 
-Lo hace Codex. LAB01 no tiene credenciales de GitHub, así que el código llega como *bundle* de git:
+Con la llave SSH autorizada para el usuario `jordan` del CT, el despliegue directo desde este equipo empaqueta el commit actual y espera a que `/api/health` confirme la revisión:
 
 ```bash
-# En el equipo de Codex
-git bundle create panel.bundle origin/rama/eloquent-hawking-9n1dfi
-scp panel.bundle root@192.168.1.250:/tmp/
-# En LAB01
-rm -rf /root/panel-deploy && git clone -b rama/eloquent-hawking-9n1dfi /tmp/panel.bundle /root/panel-deploy
-SIN_PULL=1 bash /root/panel-deploy/deploy/lxc/actualizar.sh 111
+bash deploy/lxc/desplegar-ct111.sh
 ```
 
-Comprobar: `http://192.168.1.30:8080/api/health` → `version` 3.2.0 y `revision` = commit desplegado.
+La llave privada queda en `~/.ssh/codex_homelab_panel_ct111` y nunca entra al repo. El CT observa `/home/usuario/panel-update.tar.gz`; al recibir un bundle por SSH, instala `config.lab.json` como `/etc/homelab-panel/config.json`, conserva la anterior y reinicia el servicio. `secrets.env` y los datos SQLite quedan fuera del paquete. El servicio local registra el resultado en `journalctl -u homelab-panel-deploy`.
+
+El despliegue requiere un commit limpio. Para otra IP, usuario o ubicación de llave se admiten `PANEL_HOST`, `PANEL_USER` y `PANEL_SSH_KEY`. El bundle se limita al código de la aplicación y los scripts de instalación; la autenticación SSH queda protegida por la clave pública de `jordan`.
+
+Si SSH no está disponible, despliega desde la consola de LAB01 con el mecanismo de bundle local indicado por el operador. Comprobar: `http://192.168.1.30:8080/api/health` → versión y revisión del commit desplegado.
 
 Hace `git pull`, copia al CT y reinstala. **`config.lab.json` del repo se instala como `/etc/homelab-panel/config.json`** (la anterior queda en `config.json.anterior`): las páginas, APIs y servidores se cambian en el repo, no en el CT. `secrets.env` nunca se toca. La pantalla recoge la versión nueva sola en el siguiente sondeo o al recargar.
 

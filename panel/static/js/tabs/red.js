@@ -1,28 +1,23 @@
-/* Pestaña Red: cómo llega Internet a cada máquina, con el flujo animado.
-   Internet (proveedor) → OPNsense → Switch → nodos y servidores → sus VMs/LXC.
-   Estado: checks kind "net" (internet, net-opnsense), nodos de Proxmox y checks kind "server".
-   Nombres e IPs de config.json → "network" (snapshot.network). */
+/* Red local: comprobaciones reales y contadores del propio CT. No simula paquetes ni el estado
+   del switch; para WAN/IP pública hace falta habilitar una lectura local de OPNsense. */
 (function () {
   'use strict';
   const { esc, checkLevel } = Dash.util;
   const I = Dash.icons;
-
-  // Una conexión: puntos que avanzan si pasa tráfico; gris quieta si el tramo está caído.
-  const flow = st => `<div class="flow ${st}"><i></i></div>`;
   const state = c => !c ? 'unknown' : c.status === 'up' ? 'ok' : checkLevel(c.status);
-  const hop = (icon, name, sub, st, extra = '', attrs = '') => `
-    <button class="hop ${st}" type="button" ${attrs}>
-      <i class="hop-ic">${I[icon]}</i>
-      <b>${esc(name)}</b><small>${sub}</small>
-      <span class="hop-st"><i class="dot ${st === 'unknown' ? '' : st}"></i>${extra}</span>
-    </button>`;
+  const rate = n => {
+    if (n == null) return 'Sin lectura';
+    if (n < 1024) return `${Math.round(n)} B/s`;
+    if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB/s`;
+    return `${(n / 1024 / 1024).toFixed(1)} MB/s`;
+  };
 
   Dash.registerTab({
     id: 'red', label: 'Red', icon: I.globe, order: 55, title: 'Red',
     subtitle: () => '',
 
     mount(el) {
-      el.innerHTML = '<div class="net" data-k="body"></div>';
+      el.innerHTML = '<div class="net-board" data-k="body"></div>';
       el.addEventListener('click', e => {
         const go = e.target.closest('[data-go]');
         if (go) Dash.go(go.dataset.go);
@@ -30,37 +25,66 @@
     },
 
     render(d, el) {
-      const net = d.network || {}, checks = d.checks || [];
-      const wan = checks.find(c => c.id === 'internet'), fw = checks.find(c => c.id === 'net-opnsense');
+      const network = d.network || {}, checks = d.checks || [];
+      const firewallCheck = checks.find(c => c.id === 'net-opnsense');
       const pve = d.integrations.proxmox?.data;
-      const servers = [
-        ...(pve?.nodes || []).map(n => ({ name: n.node, ip: n.ip, st: n.status === 'online' ? 'ok' : 'error', kind: 'Proxmox',
-          guests: (pve.guests || []).filter(g => g.node === n.node) })),
-        ...checks.filter(c => c.kind === 'server').map(c => ({ name: c.name, ip: Dash.target(c), st: state(c), kind: c.os || 'Servidor', guests: [] })),
-      ];
-      // El switch no se puede consultar: está bien si algún equipo detrás responde.
-      const sw = servers.some(s => s.st === 'ok') ? 'ok' : servers.length ? 'error' : 'unknown';
-      const lat = c => c?.latency != null ? `${c.latency} ms` : c ? Dash.util.checkText(c.status) : 'Sin check';
-      const isp = net.isp || {}, firewall = net.firewall || {}, swi = net.switch || {};
+      const servers = (pve?.nodes || []).map(n => ({
+        name: n.node, ip: n.ip, state: n.status === 'online' ? 'ok' : 'error',
+        guests: (pve.guests || []).filter(g => g.node === n.node),
+      }));
+      const firewall = network.firewall || {}, isp = network.isp || {}, lan = network.switch || {};
+      const panelNet = d.panel?.net;
+      const latency = firewallCheck?.latency == null ? Dash.util.checkText(firewallCheck?.status || 'unknown') : `${firewallCheck.latency} ms`;
+      const body = el.querySelector('[data-k="body"]');
 
-      el.querySelector('[data-k="body"]').innerHTML = `
-        ${hop('globe', isp.name || 'Internet', esc(isp.detail || 'Proveedor'), state(wan), lat(wan))}
-        ${flow(state(wan))}
-        ${hop('shield', firewall.name || 'OPNsense', `${esc(firewall.ip || '')}${firewall.detail ? ' · ' + esc(firewall.detail) : ''}`, state(fw), lat(fw))}
-        ${flow(state(fw))}
-        ${hop('server', swi.name || 'Switch', esc(swi.ip || swi.detail || 'LAN'), sw, sw === 'ok' ? 'En línea' : sw === 'error' ? 'Sin respuesta' : '—')}
-        ${flow(sw)}
-        <div class="fan" style="--n:${Math.max(1, servers.length)}">
-          ${servers.map(s => {
-            const on = s.guests.filter(g => g.status === 'running').length;
-            return `<div class="fan-row">${flow(sw === 'ok' ? s.st : 'unknown')}
-              <button class="srv ${s.st}" data-go="proxmox" type="button">
-                <div class="srv-head"><i class="dot ${s.st}"></i><b>${esc(s.name)}</b><span class="tag">${esc(s.kind)}</span>
-                  <span class="srv-ip">${esc(s.ip || '')}</span>${s.guests.length ? `<span class="srv-n">${on}<small>/${s.guests.length}</small></span>` : ''}</div>
-                ${s.guests.length ? `<div class="srv-guests">${s.guests.map(g => `<span class="${g.status === 'running' ? '' : 'off'}"><i></i>${esc(g.name || g.vmid)}</span>`).join('')}</div>` : ''}
-              </button></div>`;
-          }).join('') || '<div class="empty">Sin servidores: configura Proxmox o añade checks kind "server"</div>'}
-        </div>`;
+      body.innerHTML = `
+        <section class="net-path" aria-label="Estado de la conexión local">
+          <article class="card net-hop net-wan">
+            <i class="net-icon">${I.globe}</i>
+            <div class="net-hop-copy"><span class="label">Salida WAN</span><b>${esc(isp.name || 'Proveedor de Internet')}</b>
+              <small>${firewall.wan_ip ? `IP ${esc(firewall.wan_ip)}` : 'IP WAN · API local pendiente'}</small></div>
+            <span class="net-state unknown"><i class="dot"></i>${firewall.wan_status ? esc(firewall.wan_status) : 'Sin telemetría'}</span>
+          </article>
+          <div class="net-link"><span>WAN</span><i></i></div>
+          <article class="card net-hop net-firewall ${state(firewallCheck)}">
+            <i class="net-icon">${I.shield}</i>
+            <div class="net-hop-copy"><span class="label">Cortafuegos</span><b>${esc(firewall.name || 'OPNsense')}</b>
+              <small>${esc(firewall.ip || '')} · ${esc(firewall.detail || 'Comprobación TCP local')}</small></div>
+            <span class="net-state ${state(firewallCheck)}"><i class="dot ${state(firewallCheck)}"></i>${esc(latency)}</span>
+          </article>
+          <div class="net-link"><span>LAN</span><i></i></div>
+          <article class="card net-hop net-lan">
+            <i class="net-icon">${I.server}</i>
+            <div class="net-hop-copy"><span class="label">Red local</span><b>${esc(lan.name || 'LAN')}</b>
+              <small>${esc(lan.detail || 'Subred configurada')}</small></div>
+            <span class="net-state unknown"><i class="dot"></i>Switch sin telemetría</span>
+          </article>
+        </section>
+        <section class="net-lower">
+          <article class="card net-traffic">
+            <div class="net-card-head"><div><span class="label">Tráfico observado</span><b>Panel · ${esc(panelNet?.iface || 'interfaz local')}</b></div><i class="live-mark"><i></i>2 s</i></div>
+            <div class="net-rates">
+              <div><span>Recibido</span><b>${rate(panelNet?.rx_rate)}</b></div>
+              <div><span>Enviado</span><b>${rate(panelNet?.tx_rate)}</b></div>
+            </div>
+            <small>Contadores reales de la interfaz del CT 111; no representan todo el tráfico WAN.</small>
+          </article>
+          <section class="card net-nodes">
+            <div class="net-card-head"><div><span class="label">Infraestructura detectada</span><b>Nodos Proxmox</b></div><span class="net-count">${servers.filter(s => s.state === 'ok').length}/${servers.length} en línea</span></div>
+            <div class="net-node-list">${servers.map(s => {
+              const on = s.guests.filter(g => g.status === 'running').length;
+              return `<button class="net-node" data-go="proxmox" type="button">
+                <i class="dot ${s.state}"></i><span><b>${esc(s.name)}</b><small>${esc(s.ip || 'IP sin registrar')}</small></span>
+                <em>${on}<small>/${s.guests.length} guests</small></em>
+              </button>`;
+            }).join('') || '<div class="empty">Sin lectura de Proxmox</div>'}</div>
+          </section>
+          <article class="card net-gaps">
+            <div class="net-card-head"><div><span class="label">Lecturas pendientes</span><b>Sin datos inventados</b></div></div>
+            <div class="net-gap"><i>${I.globe}</i><span><b>IP pública WAN</b><small>Requiere API de solo lectura de OPNsense</small></span></div>
+            <div class="net-gap"><i>${I.server}</i><span><b>Switch / VLAN</b><small>Sin API o SNMP configurado</small></span></div>
+          </article>
+        </section>`;
     },
   });
 })();

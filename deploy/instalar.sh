@@ -76,6 +76,15 @@ systemctl daemon-reload
 systemctl enable homelab-panel >/dev/null 2>&1
 systemctl restart homelab-panel
 
+if id jordan >/dev/null 2>&1; then
+  echo "» Actualización remota por SSH (usuario jordan)"
+  install -o root -g root -m 755 "$REPO/deploy/lxc/ct-update.sh" /usr/local/sbin/homelab-panel-ct-update
+  install -o root -g root -m 644 "$REPO/deploy/lxc/homelab-panel-deploy.service" /etc/systemd/system/homelab-panel-deploy.service
+  install -o root -g root -m 644 "$REPO/deploy/lxc/homelab-panel-deploy.path" /etc/systemd/system/homelab-panel-deploy.path
+  systemctl daemon-reload
+  systemctl enable --now homelab-panel-deploy.path >/dev/null
+fi
+
 echo "» Comprobando"
 i=0
 until python3 -c "import urllib.request,sys;urllib.request.urlopen('http://127.0.0.1:$PUERTO/api/health',timeout=2)" 2>/dev/null; do

@@ -25,7 +25,6 @@
     ['infra-npm', 'page', 'Nginx Proxy Manager', 'Infraestructura', 'LXC 108 · panel de NPM', true, false, '192.168.1.221:81'],
     ['infra-lab01', 'page', 'Proxmox lab01', 'Infraestructura', 'Interfaz web de Proxmox', true, false, '192.168.1.250:8006'],
     ['infra-sunny', 'page', 'Proxmox sunny', 'Infraestructura', 'Interfaz web de Proxmox', true, false, '192.168.1.200:8006'],
-    ['internet', 'net', 'Salida a Internet', 'Red', 'Solo informativo: el panel funciona sin Internet', false, false, '1.1.1.1:53'],
     ['net-opnsense', 'net', 'OPNsense', 'Red', 'Cortafuegos y puerta de enlace', true, false, '192.168.1.1:443'],
     ['api-sistema-web', 'api', 'Sistema · API web', 'Sistema JMTS', 'Token de la web y la tienda', true, true, '192.168.1.242:3000'],
     ['api-sistema-agente', 'api', 'Sistema · agente de impresión', 'Sistema JMTS', 'Token del agente (mini PC / impresoras)', false, true, '192.168.1.242:3000'],
@@ -37,7 +36,7 @@
     ['srv-debian', 'server', 'debian-01', 'Servidores', 'Ejemplo de servidor sin Proxmox', false, false, '192.168.1.60:22', '', false, 'Debian 12'],
   ];
   const broken = alert ? { 'jordan-link': ['down', 'Sin respuesta (tiempo agotado)'], 'srv-debian': ['down', 'Sin respuesta (tiempo agotado)'], 'api-sistema-agente': ['auth', 'Token rechazado (401)'] }
-    : offline ? { internet: ['down', 'Sin respuesta (tiempo agotado)'] } : {};
+    : offline ? { 'net-opnsense': ['down', 'Sin respuesta (tiempo agotado)'] } : {};
   const hist = checks.map((c, i) => Array.from({ length: 40 }, (_, k) => (c[0] === 'palendev-web' && k > 22 && k < 26) ? 'down' : 'up'));
   const cpu = Array.from({ length: 90 }, (_, i) => Math.round(3 + 2 * Math.sin(i / 7) + Math.random() * 2));
 

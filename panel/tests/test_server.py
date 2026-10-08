@@ -81,10 +81,9 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(len({c["id"] for c in checks}), len(checks), "ids repetidos")
         for key in ("proxmox", "github", "youtube"):
             self.assertIn(key, config)
-        # Todo lo que no es "Externas (Internet)" se comprueba por la LAN o con un ${SECRETO}.
+        # Cada check real se consulta por la LAN; la pestaña Red no prueba endpoints externos.
         for c in checks:
-            if "internet" not in c["group"].lower() and c["id"] != "internet":
-                self.assertRegex(c["url"], r"^(https?://192\.168\.1\.|tcp://192\.168\.|\$\{)", c["id"])
+            self.assertRegex(c["url"], r"^(https?://192\.168\.1\.|tcp://192\.168\.|\$\{)", c["id"])
         # Las de infraestructura de las APIs van en la pestaña «Ocultas».
         self.assertTrue(all(c["hidden"] for c in checks if c["kind"] == "api" and c["group"] == "Infraestructura"))
         self.assertFalse(any("directo" in c["name"].lower() for c in checks), "sin duplicados «directo»")

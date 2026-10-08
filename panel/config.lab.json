@@ -22,7 +22,6 @@
     {"id": "infra-lab01", "kind": "page", "name": "Proxmox lab01", "url": "https://192.168.1.250:8006/", "group": "Infraestructura", "description": "Interfaz web de Proxmox", "verify_tls": false, "critical": true},
     {"id": "infra-sunny", "kind": "page", "name": "Proxmox sunny", "url": "https://192.168.1.200:8006/", "group": "Infraestructura", "description": "Interfaz web de Proxmox", "verify_tls": false, "critical": true},
 
-    {"id": "internet", "kind": "net", "name": "Salida a Internet", "url": "tcp://1.1.1.1:53", "group": "Red", "description": "Solo informativo: el panel funciona sin Internet"},
     {"id": "net-opnsense", "kind": "net", "name": "OPNsense", "url": "tcp://192.168.1.1:443", "ip": "192.168.1.1", "group": "Red", "description": "Cortafuegos y puerta de enlace", "critical": true},
 
     {"id": "api-sistema-web", "kind": "api", "name": "Sistema · API web", "url": "http://192.168.1.242:3000/api/web/sitio", "headers": {"Authorization": "Bearer ${API_WEB_TOKEN}", "x-cliente-ip": "panel-homelab"}, "expect": 200, "group": "Sistema JMTS", "description": "Token de la web y la tienda", "critical": true},
@@ -53,7 +52,7 @@
     "switch": {"name": "Switch", "detail": "LAN 192.168.1.0/24"}
   },
 
-  "palendev": {"url": "http://192.168.1.240", "host": "palen.dev", "token": "${PALENDEV_PANEL_TOKEN}", "stale_hours": 24, "verify_tls": false},
+  "palendev": {"url": "http://192.168.1.221", "host": "palen.dev", "token": "${PALENDEV_PANEL_TOKEN}", "stale_hours": 24, "verify_tls": false},
 
   "github": {"enabled": false, "token": "${GITHUB_TOKEN}", "repos": ["palendev/jmfideliza-v2", "palendev/jm-employee", "palendev/jmemployee-core", "palendev/sistema-jmts", "palendev/jmts-web", "palendev/dashboard-homelab-jmts"]},
 

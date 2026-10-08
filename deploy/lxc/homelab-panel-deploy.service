@@ -1,0 +1,8 @@
+[Unit]
+Description=Actualizar Panel HomeLab desde el bundle local autenticado
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/homelab-panel-ct-update
+TimeoutStartSec=180

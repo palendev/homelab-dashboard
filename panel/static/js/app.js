@@ -171,7 +171,10 @@
         $('#overall span').textContent = 'Sin conexión';
       }
     }
-    pollTimer = setTimeout(poll, Math.max(2, Dash.settings.pollSeconds) * 1000);
+    // La pestaña Red necesita reflejar los contadores muestreados cada 2 s por SystemSampler.
+    // Es solo GET al estado en memoria; los checks de servicios conservan su propio intervalo.
+    const pollSeconds = Dash.current === 'red' ? 2 : Dash.settings.pollSeconds;
+    pollTimer = setTimeout(poll, Math.max(2, pollSeconds) * 1000);
   }
 
   async function checkNow() {
