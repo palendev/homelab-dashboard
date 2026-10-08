@@ -1,18 +1,23 @@
 #!/usr/bin/env python3
-"""Small, dependency-free dashboard server for a mini PC / Linux host.
+"""Panel HomeLab JMTS: servidor sin dependencias (solo biblioteca estándar).
 
-Two background threads keep the data warm so the touch screen never waits:
-- the system sampler reads /proc and /sys every SAMPLE_INTERVAL seconds;
-- the service monitor checks every URL in services.json every CHECK_INTERVAL
-  seconds (in parallel) and records state changes as events.
+Corre en un LXC de Proxmox (LAB01) y lo muestra la mini PC en la pantalla táctil del rack
+(Wisecoco 7,84″ 1280×400). Todo se recoge en hilos de fondo para que /api/status
+responda al instante:
 
-The API contract is documented in WORKSHEET.md at the repository root.
+- SystemSampler    CPU, memoria y red del propio contenedor (cada 2 s).
+- CheckMonitor     páginas y APIs de config.json → "checks" (cada 30 s, en paralelo).
+- Integraciones    Proxmox (15 s), GitHub Actions (2 min), YouTube (30 min).
+
+Los secretos (tokens) nunca van en config.json: se referencian como ${VARIABLE} y se leen
+del entorno o de secrets.env. El contrato de la API está en WORKSHEET.md §4.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import socket
 import ssl
@@ -24,55 +29,153 @@ from datetime import datetime, timezone
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-VERSION = "2.0.0"
+VERSION = "3.0.0"
 ROOT = Path(__file__).resolve().parent
 STATIC = ROOT / "static"
-CONFIG = Path(os.environ.get("PANEL_CONFIG", ROOT / "services.json"))
-CHECK_INTERVAL = max(5, int(os.environ.get("PANEL_CHECK_INTERVAL", "30")))
+
+
+def env(name, default=None):
+    """PANEL_X, con PANEL_X como nombre antiguo aceptado."""
+    return os.environ.get(f"PANEL_{name}", os.environ.get(f"PANEL_{name}", default))
+
+
+CONFIG = Path(env("CONFIG", ROOT / "config.json"))
+SECRETS = Path(env("SECRETS", CONFIG.parent / "secrets.env"))
+CHECK_INTERVAL = max(5, int(env("CHECK_INTERVAL", "30")))
+CHECK_TIMEOUT = float(env("CHECK_TIMEOUT", "6"))
+DISKS = [p.strip() for p in env("DISKS", "/").split(",") if p.strip()]
 SAMPLE_INTERVAL = 2
-CHECK_TIMEOUT = float(os.environ.get("PANEL_CHECK_TIMEOUT", "4"))
-DISKS = [p for p in os.environ.get("PANEL_DISKS", "/").split(",") if p.strip()]
-HISTORY_POINTS = 150   # 5 min of system samples at 2 s
-SERVICE_POINTS = 120   # 1 h of checks at 30 s
-MAX_EVENTS = 60
+HISTORY_POINTS = 150   # 5 min de muestras de sistema
+CHECK_POINTS = 120     # 1 h de comprobaciones a 30 s
+MAX_EVENTS = 80
+USER_AGENT = f"HomelabPanelJMTS/{VERSION}"
+VAR = re.compile(r"\$\{([A-Z0-9_]+)\}")
 
 
 def now_iso():
     return datetime.now(timezone.utc).isoformat()
 
 
-# ---------------------------------------------------------------- config ----
+# ---------------------------------------------------------- configuración ----
 
-def read_services():
+def load_secrets():
+    """Lee secrets.env (KEY=valor) sin pisar variables ya definidas en el entorno."""
     try:
-        data = json.loads(CONFIG.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return []
-    if isinstance(data, dict):
-        data = data.get("services", [])
-    if not isinstance(data, list):
-        return []
-    services = []
-    for index, item in enumerate(data):
+        lines = SECRETS.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return
+    for line in lines:
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+
+
+def expand(value):
+    """Sustituye ${VAR}. Devuelve (texto, variables_que_faltan)."""
+    missing = []
+
+    def repl(match):
+        found = os.environ.get(match.group(1))
+        if not found:
+            missing.append(match.group(1))
+            return ""
+        return found
+
+    return VAR.sub(repl, str(value)), missing
+
+
+def read_config():
+    """config.json → dict. Acepta también el services.json antiguo (lista de páginas)."""
+    for path in (CONFIG, ROOT / "services.json"):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if isinstance(data, list):
+            data = {"checks": data}
+        if isinstance(data, dict):
+            if "services" in data and "checks" not in data:
+                data["checks"] = data.pop("services")
+            return data
+    return {}
+
+
+def read_checks(config=None):
+    config = read_config() if config is None else config
+    checks = []
+    for index, item in enumerate(config.get("checks") or []):
         if not isinstance(item, dict):
             continue
-        url = str(item.get("url", "")).strip()
-        services.append({
-            "id": str(item.get("id") or f"svc-{index}"),
-            "name": str(item.get("name") or url or "Servicio"),
-            "url": url,
+        kind = "api" if item.get("kind") == "api" else "page"
+        checks.append({
+            "id": str(item.get("id") or f"{kind}-{index}"),
+            "kind": kind,
+            "name": str(item.get("name") or item.get("url") or "Servicio"),
+            "url": str(item.get("url", "")).strip(),
+            "method": str(item.get("method") or "GET").upper(),
+            "headers": item.get("headers") if isinstance(item.get("headers"), dict) else {},
+            "expect": item.get("expect"),
             "group": str(item.get("group") or "General"),
             "description": str(item.get("description") or ""),
-            "icon": str(item.get("icon") or ""),
             "critical": bool(item.get("critical", False)),
             "verify_tls": item.get("verify_tls", True) is not False,
         })
-    return services
+    return checks
 
 
-# ---------------------------------------------------------------- system ----
+# ---------------------------------------------------------------- HTTP ----
+
+def http(url, headers=None, verify_tls=True, timeout=CHECK_TIMEOUT, method="GET"):
+    """Devuelve (código, cuerpo_bytes, ms). Lanza URLError/OSError si no hay respuesta."""
+    req = Request(url, headers={"User-Agent": USER_AGENT, **(headers or {})}, method=method)
+    # Proxmox, TrueNAS, NPM… suelen usar certificados autofirmados en la LAN.
+    context = None if verify_tls else ssl._create_unverified_context()
+    start = time.monotonic()
+    try:
+        with urlopen(req, timeout=timeout, context=context) as response:
+            body = response.read(512 * 1024)
+            code = response.status
+    except HTTPError as error:
+        code, body = error.code, error.read(64 * 1024) if error.fp else b""
+    return code, body, round((time.monotonic() - start) * 1000)
+
+
+def http_json(url, headers=None, verify_tls=True, timeout=10):
+    code, body, ms = http(url, headers, verify_tls, timeout)
+    try:
+        data = json.loads(body or b"null")
+    except ValueError:
+        data = None
+    return code, data, ms
+
+
+def auth_message(code):
+    return {401: "Token rechazado (401)", 403: "Sin permiso (403)", 404: "No existe o sin acceso (404)"}.get(code, f"HTTP {code}")
+
+
+# ---------------------------------------------------------------- eventos ----
+
+EVENTS = deque(maxlen=MAX_EVENTS)
+EVENTS_LOCK = threading.Lock()
+
+
+def record_event(source, ref, name, before, after, level, detail=""):
+    with EVENTS_LOCK:
+        EVENTS.appendleft({"ts": time.time(), "source": source, "id": ref, "service": name,
+                           "from": before, "to": after, "level": level, "detail": detail})
+
+
+def events():
+    with EVENTS_LOCK:
+        return list(EVENTS)
+
+
+# ---------------------------------------------------------------- sistema ----
 
 def read_file(path):
     try:
@@ -98,43 +201,23 @@ def memory_stats():
         except ValueError:
             continue
     total, available = values.get("MemTotal", 0), values.get("MemAvailable", 0)
-    swap_total, swap_free = values.get("SwapTotal", 0), values.get("SwapFree", 0)
     used = total - available
-    return {
-        "total": total, "used": used, "percent": round(used / total * 100) if total else 0,
-        "swap": {"total": swap_total, "used": swap_total - swap_free,
-                 "percent": round((swap_total - swap_free) / swap_total * 100) if swap_total else 0},
-    }
+    return {"total": total, "used": used, "percent": round(used / total * 100) if total else 0}
 
 
 def disk_stats():
     disks = []
     for mount in DISKS:
         try:
-            usage = shutil.disk_usage(mount.strip())
+            usage = shutil.disk_usage(mount)
         except OSError:
             continue
-        disks.append({"mount": mount.strip(), "total": usage.total, "used": usage.used,
+        disks.append({"mount": mount, "total": usage.total, "used": usage.used,
                       "percent": round(usage.used / usage.total * 100) if usage.total else 0})
     return disks
 
 
-def temperature():
-    """Highest reading from thermal zones / hwmon, in °C, or None."""
-    readings = []
-    for pattern in ("/sys/class/thermal/thermal_zone*/temp", "/sys/class/hwmon/hwmon*/temp*_input"):
-        for path in Path("/").glob(pattern.lstrip("/")):
-            try:
-                value = int(path.read_text().strip()) / 1000
-            except (OSError, ValueError):
-                continue
-            if 0 < value < 130:
-                readings.append(value)
-    return round(max(readings), 1) if readings else None
-
-
 def net_counters():
-    """(iface, rx_bytes, tx_bytes) for the busiest non-loopback interface."""
     best = None
     for line in read_file("/proc/net/dev").splitlines()[2:]:
         try:
@@ -169,38 +252,28 @@ def boot_time():
 
 class SystemSampler(threading.Thread):
     def __init__(self):
-        super().__init__(daemon=True, name="system-sampler")
+        super().__init__(daemon=True, name="system")
         self.lock = threading.Lock()
         self.cpu_history = deque(maxlen=HISTORY_POINTS)
-        self.mem_history = deque(maxlen=HISTORY_POINTS)
         self.state = {"cpu": 0, "net": None}
-        self._cpu = cpu_times()
-        self._net = net_counters()
-        self._net_at = time.monotonic()
+        self._cpu, self._net, self._net_at = cpu_times(), net_counters(), time.monotonic()
 
     def sample(self):
-        cpu = 0
-        current = cpu_times()
+        cpu, current = 0, cpu_times()
         if current and self._cpu:
             total, idle = current[0] - self._cpu[0], current[1] - self._cpu[1]
             cpu = round((total - idle) / total * 100) if total > 0 else 0
         self._cpu = current
-
-        net = None
-        counters, at = net_counters(), time.monotonic()
+        net, counters, at = None, net_counters(), time.monotonic()
         if counters and self._net and counters[0] == self._net[0]:
             elapsed = max(at - self._net_at, 0.001)
             net = {"iface": counters[0],
                    "rx_rate": max(0, round((counters[1] - self._net[1]) / elapsed)),
-                   "tx_rate": max(0, round((counters[2] - self._net[2]) / elapsed)),
-                   "rx_total": counters[1], "tx_total": counters[2]}
+                   "tx_rate": max(0, round((counters[2] - self._net[2]) / elapsed))}
         self._net, self._net_at = counters, at
-
-        mem = memory_stats()
         with self.lock:
             self.state = {"cpu": cpu, "net": net}
             self.cpu_history.append(cpu)
-            self.mem_history.append(mem["percent"])
 
     def run(self):
         while True:
@@ -209,83 +282,96 @@ class SystemSampler(threading.Thread):
 
     def snapshot(self):
         with self.lock:
-            return dict(self.state), list(self.cpu_history), list(self.mem_history)
+            return dict(self.state), list(self.cpu_history)
 
 
-# -------------------------------------------------------------- services ----
+# ---------------------------------------------------- páginas y APIs ----
 
-def check_service(service):
-    url = service["url"]
+def run_check(check):
+    """→ (status, latency_ms, http_code, detail).
+
+    status: up · down · auth (token/permiso rechazado) · degraded (respuesta inesperada)
+            · invalid (URL mal escrita) · config (falta un secreto en secrets.env)
+    """
+    url, missing = expand(check["url"])
+    headers = {}
+    for key, value in check["headers"].items():
+        headers[key], more = expand(value)
+        missing += more
+    if missing:
+        return "config", None, None, "Falta " + ", ".join(sorted(set(missing))) + " en secrets.env"
     if not url.startswith(("http://", "https://")):
-        return "invalid", None, None
-    start = time.monotonic()
+        return "invalid", None, None, "La URL debe empezar por http:// o https://"
     try:
-        req = Request(url, headers={"User-Agent": f"HomelabPanel/{VERSION}"}, method="GET")
-        # Proxmox, TrueNAS y similares suelen usar certificados autofirmados.
-        context = None if service.get("verify_tls", True) else ssl._create_unverified_context()
-        with urlopen(req, timeout=CHECK_TIMEOUT, context=context) as response:
-            code = response.status
-    except HTTPError as error:
-        code = error.code
-    except (URLError, TimeoutError, OSError):
-        return "down", None, None
-    latency = round((time.monotonic() - start) * 1000)
-    # Login-protected pages answer 401/403: the service is alive.
-    return ("up" if code < 500 else "down"), latency, code
+        code, _, ms = http(url, headers, check["verify_tls"], method=check["method"])
+    except (URLError, TimeoutError, OSError) as error:
+        reason = getattr(error, "reason", error)
+        if isinstance(reason, ssl.SSLError):
+            return "down", None, None, "Certificado TLS no válido. Si es autofirmado usa \"verify_tls\": false"
+        if isinstance(reason, TimeoutError) or "timed out" in str(reason):
+            return "down", None, None, "Sin respuesta (tiempo agotado)"
+        return "down", None, None, f"Sin conexión: {reason}"
+    expect = check["expect"]
+    if expect is not None:
+        allowed = expect if isinstance(expect, list) else [expect]
+        if code in allowed:
+            return "up", ms, code, ""
+        if code in (401, 403):
+            return "auth", ms, code, auth_message(code)
+        return ("down" if code >= 500 else "degraded"), ms, code, f"Esperaba {expect}, respondió {code}"
+    if check["kind"] == "api":
+        if code in (401, 403):
+            return "auth", ms, code, auth_message(code)
+        if code < 400:
+            return "up", ms, code, ""
+        return ("down" if code >= 500 else "degraded"), ms, code, f"HTTP {code}"
+    # Páginas: un login (401/403) también es una página viva.
+    return ("up" if code < 500 else "down"), ms, code, "" if code < 500 else f"HTTP {code}"
 
 
-class ServiceMonitor(threading.Thread):
+class CheckMonitor(threading.Thread):
     def __init__(self):
-        super().__init__(daemon=True, name="service-monitor")
+        super().__init__(daemon=True, name="checks")
         self.lock = threading.Lock()
         self.wake = threading.Event()
-        self.state = {}       # id -> dict
-        self.history = {}     # id -> deque[(ts, status, latency)]
-        self.events = deque(maxlen=MAX_EVENTS)
-        self.last_run = None
-        self.running = False
-
-    def trigger(self):
-        self.wake.set()
+        self.state, self.history = {}, {}
+        self.last_run, self.running = None, False
 
     def run_checks(self):
-        services = read_services()
+        checks = read_checks()
         with self.lock:
             self.running = True
-        with ThreadPoolExecutor(max_workers=max(1, min(16, len(services)))) as pool:
-            results = list(pool.map(check_service, services)) if services else []
+        with ThreadPoolExecutor(max_workers=max(1, min(16, len(checks)))) as pool:
+            results = list(pool.map(run_check, checks)) if checks else []
         ts = time.time()
         with self.lock:
             known = set()
-            for service, (status, latency, code) in zip(services, results):
-                sid = service["id"]
-                known.add(sid)
-                previous = self.state.get(sid, {})
+            for check, (status, latency, code, detail) in zip(checks, results):
+                cid = check["id"]
+                known.add(cid)
+                previous = self.state.get(cid, {})
                 changed_at = previous.get("changed_at", ts)
                 if previous.get("status") and previous["status"] != status:
                     changed_at = ts
-                    self.events.appendleft({
-                        "ts": ts, "service": service["name"], "id": sid,
-                        "from": previous["status"], "to": status,
-                        "level": "ok" if status == "up" else "error" if status == "down" else "warn",
-                    })
-                history = self.history.setdefault(sid, deque(maxlen=SERVICE_POINTS))
-                history.append((ts, status, latency))
-                self.state[sid] = {**service, "status": status, "latency": latency,
-                                   "code": code, "checked_at": ts, "changed_at": changed_at}
-            for sid in list(self.state):
-                if sid not in known:
-                    self.state.pop(sid)
-                    self.history.pop(sid, None)
-            self.last_run = ts
-            self.running = False
+                    level = "ok" if status == "up" else "error" if status == "down" else "warn"
+                    record_event(check["kind"], cid, check["name"], previous["status"], status, level, detail)
+                history = self.history.setdefault(cid, deque(maxlen=CHECK_POINTS))
+                history.append((status, latency))
+                public = {k: v for k, v in check.items() if k not in ("headers", "method")}
+                self.state[cid] = {**public, "status": status, "latency": latency, "code": code, "detail": detail,
+                                   "authenticated": bool(check["headers"]), "checked_at": ts, "changed_at": changed_at}
+            for cid in list(self.state):
+                if cid not in known:
+                    self.state.pop(cid)
+                    self.history.pop(cid, None)
+            self.last_run, self.running = ts, False
 
     def run(self):
         while True:
             try:
                 self.run_checks()
-            except Exception as error:  # never let the monitor die
-                print(f"service monitor error: {error}")
+            except Exception as error:  # el monitor no puede morir
+                print(f"checks: {error}")
                 with self.lock:
                     self.running = False
             self.wake.wait(CHECK_INTERVAL)
@@ -293,51 +379,246 @@ class ServiceMonitor(threading.Thread):
 
     def snapshot(self):
         with self.lock:
-            services = []
-            for sid, item in self.state.items():
-                history = list(self.history.get(sid, []))
-                checks = [h for h in history if h[1] != "invalid"]
-                up = sum(1 for h in checks if h[1] == "up")
-                services.append({
-                    **item,
-                    "uptime": round(up / len(checks) * 100, 1) if checks else None,
-                    "history": [{"status": h[1], "latency": h[2]} for h in history[-40:]],
-                })
-            return services, list(self.events), self.last_run, self.running
+            items = []
+            for cid, item in self.state.items():
+                history = list(self.history.get(cid, []))
+                counted = [h for h in history if h[0] not in ("invalid", "config")]
+                up = sum(1 for h in counted if h[0] == "up")
+                items.append({**item, "uptime": round(up / len(counted) * 100, 1) if counted else None,
+                              "history": [{"status": s, "latency": l} for s, l in history[-40:]]})
+            return items, self.last_run, self.running
+
+
+# ---------------------------------------------------------- integraciones ----
+
+class IntegrationError(Exception):
+    def __init__(self, message, hint=None):
+        super().__init__(message)
+        self.hint = hint
+
+
+def require(cfg, *names):
+    """Expande los campos pedidos; si falta un secreto lanza IntegrationError."""
+    values = []
+    for name in names:
+        value, missing = expand(cfg.get(name, ""))
+        if missing:
+            raise IntegrationError(f"Falta {', '.join(missing)} en secrets.env",
+                                   "Añádelo en /etc/homelab-panel/secrets.env y reinicia: systemctl restart homelab-panel")
+        if not value:
+            raise IntegrationError(f"Falta «{name}» en config.json")
+        values.append(value)
+    return values
+
+
+class Integration(threading.Thread):
+    """Base: consulta una API externa cada `interval` s y guarda el último resultado."""
+    key = "base"
+    interval = 60
+
+    def __init__(self):
+        super().__init__(daemon=True, name=self.key)
+        self.lock = threading.Lock()
+        self.wake = threading.Event()
+        self.result = {"configured": False, "ok": None, "error": None, "hint": None, "updated_at": None, "data": None}
+
+    def settings(self):
+        value = read_config().get(self.key)
+        return value if isinstance(value, dict) and value.get("enabled", True) else None
+
+    def fetch(self, cfg):  # lo implementa cada integración
+        raise NotImplementedError
+
+    def poll(self):
+        cfg = self.settings()
+        if not cfg:
+            with self.lock:
+                self.result = {"configured": False, "ok": None, "error": None, "hint": None, "updated_at": time.time(), "data": None}
+            return
+        try:
+            update = {"ok": True, "error": None, "hint": None, "data": self.fetch(cfg)}
+        except IntegrationError as error:
+            update = {"ok": False, "error": str(error), "hint": error.hint}
+        except (URLError, TimeoutError, OSError) as error:
+            update = {"ok": False, "error": f"Sin conexión: {getattr(error, 'reason', error)}", "hint": None}
+        with self.lock:
+            self.result = {**self.result, **update, "configured": True, "updated_at": time.time()}
+
+    def run(self):
+        while True:
+            try:
+                self.poll()
+            except Exception as error:
+                print(f"{self.key}: {error}")
+                with self.lock:
+                    self.result = {**self.result, "ok": False, "error": f"Error interno: {error}", "updated_at": time.time()}
+            self.wake.wait(self.interval)
+            self.wake.clear()
+
+    def snapshot(self):
+        with self.lock:
+            return dict(self.result)
+
+
+class Proxmox(Integration):
+    key, interval = "proxmox", 15
+
+    def __init__(self):
+        super().__init__()
+        self.guest_status = {}
+
+    def fetch(self, cfg):
+        base, token = require(cfg, "url", "token")
+        code, data, ms = http_json(f"{base.rstrip('/')}/api2/json/cluster/resources",
+                                   {"Authorization": f"PVEAPIToken={token}"}, cfg.get("verify_tls", True) is not False)
+        if code != 200 or not isinstance(data, dict):
+            raise IntegrationError(auth_message(code), "El token va como usuario@realm!nombre=secreto, con rol PVEAuditor en /.")
+        rows = data.get("data") or []
+        if not rows:
+            raise IntegrationError("El token no ve ningún recurso",
+                                   "Con privsep el token necesita su propio permiso: pveum acl modify / --tokens 'panel@pve!lectura' --roles PVEAuditor")
+        nodes, guests, storage = [], [], []
+        for r in rows:
+            t = r.get("type")
+            if t == "node":
+                nodes.append({k: r.get(k) for k in ("node", "status", "cpu", "maxcpu", "mem", "maxmem", "disk", "maxdisk", "uptime")})
+            elif t in ("qemu", "lxc") and not r.get("template"):
+                guests.append({k: r.get(k) for k in ("vmid", "name", "node", "status", "cpu", "maxcpu", "mem", "maxmem", "uptime", "tags")} | {"type": t})
+            elif t == "storage" and r.get("status") == "available":
+                storage.append({k: r.get(k) for k in ("storage", "node", "disk", "maxdisk", "shared", "plugintype")})
+        guests.sort(key=lambda g: (g["status"] != "running", g.get("vmid") or 0))
+        nodes.sort(key=lambda n: n.get("node") or "")
+        for g in guests:  # eventos de arranque / parada
+            ref = f"{g['node']}/{g['vmid']}"
+            before = self.guest_status.get(ref)
+            if before and before != g["status"]:
+                record_event("proxmox", ref, f"{g['vmid']} · {g.get('name') or ''}", before, g["status"],
+                             "ok" if g["status"] == "running" else "warn")
+            self.guest_status[ref] = g["status"]
+        return {"latency": ms, "nodes": nodes, "guests": guests, "storage": storage}
+
+
+class GitHub(Integration):
+    key, interval = "github", 120
+
+    def __init__(self):
+        super().__init__()
+        self.last_conclusion = {}
+
+    def fetch(self, cfg):
+        (token,) = require(cfg, "token")
+        repos = [r for r in cfg.get("repos") or [] if isinstance(r, str) and "/" in r]
+        if not repos:
+            raise IntegrationError("No hay repositorios en config.json → github.repos")
+        headers = {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
+                   "X-GitHub-Api-Version": "2022-11-28"}
+
+        def one(repo):
+            code, data, _ = http_json(f"https://api.github.com/repos/{repo}/actions/runs?per_page=30", headers)
+            if code != 200 or not isinstance(data, dict):
+                return {"repo": repo, "access": False, "error": auth_message(code), "workflows": []}
+            latest = {}
+            for run in data.get("workflow_runs") or []:
+                latest.setdefault(run.get("workflow_id"), run)  # vienen del más reciente al más antiguo
+            workflows = [{
+                "id": run.get("workflow_id"), "name": run.get("name") or run.get("display_title"),
+                "status": run.get("status"), "conclusion": run.get("conclusion"),
+                "branch": run.get("head_branch"), "event": run.get("event"), "number": run.get("run_number"),
+                "title": run.get("display_title"), "actor": (run.get("actor") or {}).get("login"),
+                "started_at": run.get("run_started_at") or run.get("created_at"), "updated_at": run.get("updated_at"),
+            } for run in latest.values()]
+            return {"repo": repo, "access": True, "error": None, "workflows": workflows}
+
+        with ThreadPoolExecutor(max_workers=min(8, len(repos))) as pool:
+            result = list(pool.map(one, repos))
+        for repo in result:  # eventos cuando un workflow cambia de resultado
+            for wf in repo["workflows"]:
+                if wf["status"] != "completed":
+                    continue
+                ref = f"{repo['repo']}#{wf['id']}"
+                before = self.last_conclusion.get(ref)
+                if before and before != wf["conclusion"]:
+                    record_event("workflow", ref, f"{repo['repo'].split('/')[-1]} · {wf['name']}", before, wf["conclusion"],
+                                 "ok" if wf["conclusion"] == "success" else "error" if wf["conclusion"] == "failure" else "warn")
+                self.last_conclusion[ref] = wf["conclusion"]
+        if not any(r["access"] for r in result):
+            raise IntegrationError("El token no puede leer ningún repositorio",
+                                   "Token de grano fino con acceso a esos repos: Actions (lectura) y Metadata (lectura).")
+        return {"repos": result}
+
+
+class YouTube(Integration):
+    key, interval = "youtube", 1800
+
+    def fetch(self, cfg):
+        (key,) = require(cfg, "api_key")
+        channel = str(cfg.get("channel") or "").strip()
+        if not channel:
+            raise IntegrationError("Falta «channel» en config.json (ID UC… o @usuario)")
+        api = "https://www.googleapis.com/youtube/v3"
+        selector = {"forHandle": channel} if channel.startswith("@") else {"id": channel}
+        code, data, _ = http_json(f"{api}/channels?{urlencode({'part': 'snippet,statistics,contentDetails', 'key': key, **selector})}")
+        if code != 200:
+            raise IntegrationError(auth_message(code), "API key de Google Cloud con YouTube Data API v3 habilitada.")
+        items = (data or {}).get("items") or []
+        if not items:
+            raise IntegrationError(f"No se encontró el canal {channel}")
+        ch = items[0]
+        stats = ch.get("statistics", {})
+        uploads = ch.get("contentDetails", {}).get("relatedPlaylists", {}).get("uploads")
+        videos = []
+        if uploads:
+            _, pl, _ = http_json(f"{api}/playlistItems?{urlencode({'part': 'contentDetails', 'maxResults': 6, 'playlistId': uploads, 'key': key})}")
+            ids = [i["contentDetails"]["videoId"] for i in (pl or {}).get("items", []) if i.get("contentDetails")]
+            if ids:
+                _, vd, _ = http_json(f"{api}/videos?{urlencode({'part': 'snippet,statistics', 'id': ','.join(ids), 'key': key})}")
+                for v in (vd or {}).get("items", []):
+                    s = v.get("statistics", {})
+                    videos.append({"id": v["id"], "title": v["snippet"].get("title"), "published_at": v["snippet"].get("publishedAt"),
+                                   "views": int(s.get("viewCount", 0)), "likes": int(s.get("likeCount", 0)),
+                                   "comments": int(s.get("commentCount", 0))})
+                videos.sort(key=lambda v: v["published_at"] or "", reverse=True)
+        return {"title": ch.get("snippet", {}).get("title"), "handle": ch.get("snippet", {}).get("customUrl"),
+                "subscribers": int(stats.get("subscriberCount", 0)), "views": int(stats.get("viewCount", 0)),
+                "videos": int(stats.get("videoCount", 0)), "latest": videos}
 
 
 SAMPLER = SystemSampler()
-MONITOR = ServiceMonitor()
+CHECKS = CheckMonitor()
+INTEGRATIONS = [Proxmox(), GitHub(), YouTube()]
 BOOT_TIME = boot_time()
 
 
+def trigger_all():
+    CHECKS.wake.set()
+    for integration in INTEGRATIONS:
+        integration.wake.set()
+
+
+def summarize(items, kind):
+    subset = [c for c in items if c["kind"] == kind]
+    return {"total": len(subset), "up": sum(1 for c in subset if c["status"] == "up"),
+            "down": sum(1 for c in subset if c["status"] == "down"),
+            "warn": sum(1 for c in subset if c["status"] not in ("up", "down")),
+            "critical_down": sum(1 for c in subset if c["status"] == "down" and c["critical"])}
+
+
 def snapshot():
-    system, cpu_history, mem_history = SAMPLER.snapshot()
-    services, events, last_run, running = MONITOR.snapshot()
-    load = [round(x, 2) for x in os.getloadavg()] if hasattr(os, "getloadavg") else []
-    up = sum(1 for s in services if s["status"] == "up")
-    down = [s for s in services if s["status"] == "down"]
+    system, cpu_history = SAMPLER.snapshot()
+    checks, last_run, running = CHECKS.snapshot()
     return {
         "version": VERSION,
         "host": os.uname().nodename,
         "ip": local_ip(),
         "timestamp": now_iso(),
-        "uptime": max(0, int(time.time() - BOOT_TIME)),
-        "cpu": system["cpu"],
-        "cores": os.cpu_count() or 1,
-        "load": load,
-        "memory": memory_stats(),
-        "disks": disk_stats(),
-        "temperature": temperature(),
-        "net": system["net"],
-        "history": {"cpu": cpu_history, "memory": mem_history, "interval": SAMPLE_INTERVAL},
-        "services": services,
-        "summary": {
-            "total": len(services), "up": up, "down": len(down),
-            "critical_down": sum(1 for s in down if s["critical"]),
-            "last_check": last_run, "checking": running, "interval": CHECK_INTERVAL,
-        },
-        "events": events,
+        "panel": {"uptime": max(0, int(time.time() - BOOT_TIME)), "cpu": system["cpu"], "cores": os.cpu_count() or 1,
+                  "load": [round(x, 2) for x in os.getloadavg()] if hasattr(os, "getloadavg") else [],
+                  "memory": memory_stats(), "disks": disk_stats(), "net": system["net"], "cpu_history": cpu_history},
+        "checks": checks,
+        "summary": {"page": summarize(checks, "page"), "api": summarize(checks, "api"),
+                    "last_check": last_run, "checking": running, "interval": CHECK_INTERVAL},
+        "integrations": {i.key: i.snapshot() for i in INTEGRATIONS},
+        "events": events(),
     }
 
 
@@ -366,7 +647,7 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_POST(self):
         if self.path.split("?", 1)[0] == "/api/check":
-            MONITOR.trigger()
+            trigger_all()
             return self.send_json({"ok": True}, 202)
         self.send_error(404)
 
@@ -381,17 +662,19 @@ class Handler(SimpleHTTPRequestHandler):
 
 
 def main():
-    host = os.environ.get("PANEL_HOST", "0.0.0.0")
-    port = int(os.environ.get("PANEL_PORT", "8080"))
+    load_secrets()
+    host, port = env("HOST", "0.0.0.0"), int(env("PORT", "8080"))
     SAMPLER.start()
-    MONITOR.start()
+    CHECKS.start()
+    for integration in INTEGRATIONS:
+        integration.start()
     server = ThreadingHTTPServer((host, port), Handler)
     server.daemon_threads = True
-    print(f"mini PC Dashboard {VERSION} listening on http://{host}:{port}")
+    print(f"Panel HomeLab JMTS {VERSION} en http://{host}:{port} · config {CONFIG}")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        print("\nStopping dashboard")
+        print("\nDeteniendo el panel")
         server.server_close()
 
 

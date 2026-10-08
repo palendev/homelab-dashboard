@@ -1,0 +1,38 @@
+{
+  "_ayuda": "Copia este archivo a /etc/homelab-panel/config.json. Los ${SECRETOS} se leen de secrets.env. Los cambios en checks se aplican solos en la siguiente ronda; en integraciones, en su siguiente consulta.",
+
+  "checks": [
+    {"id": "web-jmts", "kind": "page", "name": "jmtranscendsolutions.com", "url": "https://jmtranscendsolutions.com", "group": "JMTS", "description": "Web pública", "critical": true},
+    {"id": "tienda", "kind": "page", "name": "Tienda", "url": "https://jmtranscendsolutions.com/tienda", "group": "JMTS", "description": "Catálogo y pedidos", "critical": true},
+    {"id": "sistema", "kind": "page", "name": "Sistema JMTS", "url": "https://sistema.jmtranscendsolutions.com", "group": "JMTS", "description": "Panel interno", "critical": true},
+    {"id": "sistema-lan", "kind": "page", "name": "Sistema (LAN)", "url": "http://192.168.1.242:3000", "group": "Red local", "description": "VM 105 · puerto 3000"},
+    {"id": "web-lan", "kind": "page", "name": "Web (LAN)", "url": "http://192.168.1.242:3100", "group": "Red local", "description": "VM 105 · puerto 3100"},
+    {"id": "npm", "kind": "page", "name": "Nginx Proxy Manager", "url": "http://192.168.1.220:81", "group": "Infraestructura", "description": "Entrada de todos los dominios", "critical": true},
+    {"id": "proxmox", "kind": "page", "name": "Proxmox LAB01", "url": "${PROXMOX_URL}", "group": "Infraestructura", "description": "Interfaz web", "verify_tls": false, "critical": true},
+    {"id": "palen-dev", "kind": "page", "name": "palen.dev", "url": "https://palen.dev", "group": "Jordan", "description": "Noticias"},
+    {"id": "filem-de", "kind": "page", "name": "Filem.de", "url": "https://filem.de", "group": "Jordan", "description": "Web / API"},
+
+    {"id": "api-web", "kind": "api", "name": "Sistema · API web", "url": "http://192.168.1.242:3000/api/web/sitio", "headers": {"Authorization": "Bearer ${API_WEB_TOKEN}", "x-cliente-ip": "panel-homelab"}, "expect": 200, "group": "Sistema JMTS", "description": "Token de la web y la tienda", "critical": true},
+    {"id": "api-agente", "kind": "api", "name": "Sistema · agente de impresión", "url": "http://192.168.1.242:3000/api/agente/estado", "headers": {"x-agente-token": "${AGENTE_TOKEN}"}, "expect": 200, "group": "Sistema JMTS", "description": "Token del agente (mini PC / impresoras)"},
+    {"id": "api-proxmox", "kind": "api", "name": "Proxmox API", "url": "${PROXMOX_URL}/api2/json/version", "headers": {"Authorization": "PVEAPIToken=${PROXMOX_TOKEN}"}, "expect": 200, "verify_tls": false, "group": "Infraestructura", "description": "Token de solo lectura del panel"},
+    {"id": "api-github", "kind": "api", "name": "GitHub API", "url": "https://api.github.com/rate_limit", "headers": {"Authorization": "Bearer ${GITHUB_TOKEN}"}, "expect": 200, "group": "Externas", "description": "Token de Actions (lectura)"},
+    {"id": "api-youtube", "kind": "api", "name": "YouTube Data API", "url": "https://www.googleapis.com/youtube/v3/i18nLanguages?part=snippet&hl=es&key=${YOUTUBE_API_KEY}", "expect": 200, "group": "Externas", "description": "API key del canal"}
+  ],
+
+  "proxmox": {"url": "${PROXMOX_URL}", "token": "${PROXMOX_TOKEN}", "verify_tls": false},
+
+  "github": {
+    "token": "${GITHUB_TOKEN}",
+    "repos": [
+      "palendev/sistema-jmts",
+      "palendev/jmts-web",
+      "palendev/jmfideliza-v2",
+      "palendev/jm-employee",
+      "palendev/jmemployee-core",
+      "palendev/jm-fideliza-infra",
+      "palendev/dashboard-homelab-jmts"
+    ]
+  },
+
+  "youtube": {"api_key": "${YOUTUBE_API_KEY}", "channel": "@JordanTHRD"}
+}

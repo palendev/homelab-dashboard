@@ -1,186 +1,226 @@
-# Worksheet · Panel táctil del homelab
+# Worksheet · Panel táctil HomeLab JMTS
 
-Hoja de trabajo compartida entre **Jordan** y **Codex** (y Jordan). Es la fuente de verdad del proyecto: qué existe, qué falta, quién está en qué y cómo se hace. Léela completa antes de empezar y actualízala al terminar.
+Hoja de trabajo compartida entre **Jordan**, **Codex** y Jordan. Es la fuente de verdad del proyecto: qué existe, qué falta, quién está en qué y cómo se hace. Léela completa antes de empezar y actualízala al terminar.
 
 ---
 
-## 1. Objetivo
+## 1. Objetivo y hardware
 
-Un panel de operaciones del homelab que vive en la **pantalla táctil WISECO de rack 2U** (7,84″, **1280×400**, 32:9) conectada a una **mini PC** con Linux. Debe responder de un vistazo a *"¿está todo bien?"* y, con uno o dos toques, a *"¿qué falla y desde cuándo?"*.
+Panel de operaciones de **JMTS** (la empresa) y **Jordan THRD** (el canal de YouTube) en el rack de 10″:
+
+| Pieza | Detalle |
+|---|---|
+| Pantalla | **Wisecoco 7,84″ IPS, 1280×400 (32:9)**, rack 10″ 2U, horizontal. Imagen por **HDMI**; **táctil + alimentación por USB-C** (HID, sin drivers). Botón trasero: pulsación corta = brillo, larga = girar 180°. |
+| Servidor del panel | **LXC `homelab-panel` en Proxmox LAB01** (Debian, 1 vCPU, 512 MB). Python 3 sin dependencias. |
+| Visor | **mini PC** (Debian 13, 2 GB) con `cage` + Chromium `--kiosk` apuntando al LXC. Puede convivir con el puente de impresoras de `sistema-jmts`. |
+| Red | `192.168.1.0/24`. VM 105 `jmts` en `192.168.1.242` (Sistema :3000, web :3100). NPM en `192.168.1.220`. Túnel Cloudflare «HomeLab JMTS» → NPM. |
 
 Principios:
 
 1. **Lo importante primero.** Inicio dice si hay problemas sin tocar nada.
-2. **Táctil de verdad.** Nada depende de hover. Objetivos ≥ 56 px. Deslizar cambia de pestaña.
-3. **Sin dependencias.** Servidor en Python 3 con la biblioteca estándar; frontend en HTML/CSS/JS sin build ni frameworks.
-4. **Datos reales o nada.** No mostrar valores inventados en producción (el modo demo existe solo para diseñar).
-5. **Crece por pestañas.** Cada necesidad nueva es una pestaña (o una tarjeta) en su propio archivo.
+2. **Cada cosa, su pestaña.** Páginas, APIs/permisos, workflows, Proxmox, canal…
+3. **Táctil de verdad.** Nada depende de hover. Deslizar cambia de pestaña. Tocar profundiza.
+4. **Sin dependencias.** Servidor con la biblioteca estándar de Python; frontend sin build ni frameworks.
+5. **Datos reales o nada.** El modo demo existe solo para diseñar.
+6. **Secretos fuera de git.** Siempre como `${VARIABLE}` en `config.json` y su valor en `secrets.env`.
 
-## 2. Estado actual (v2.0.0)
+## 2. Estado actual (v3.0.0)
 
-| Pestaña | Archivo | Qué muestra |
-|---|---|---|
-| Inicio | `static/js/tabs/inicio.js` | Estado global, servicios arriba/caídos, encendido, CPU/RAM/disco/temperatura, lista "Requieren atención" (o los más lentos). Todo es tocable y lleva al detalle. |
-| Servicios | `static/js/tabs/servicios.js` | Rejilla con filtros (Todos / Con fallos / por grupo), latencia, % disponible y las últimas 30 comprobaciones. Toque → hoja de detalle con gráfica y "Revisar ahora". |
-| Sistema | `static/js/tabs/sistema.js` | CPU y memoria con historial de 5 min, discos, red (bajada/subida/IP), temperatura, encendido y carga. |
-| Actividad | `static/js/tabs/actividad.js` | Cambios de estado (caídas y recuperaciones) desde el arranque del servidor. |
-| Ajustes | `static/js/tabs/ajustes.js` | Volver a Inicio por inactividad, atenuación nocturna, brillo por software, pantalla completa, recargar, info del equipo. |
+| Pestaña | Archivo | Fuente | Qué muestra |
+|---|---|---|---|
+| Inicio | `tabs/inicio.js` | todo | Estado global y 6 tarjetas: Páginas, APIs, Workflows, Proxmox, Jordan THRD y Actividad. Lista "Requiere atención" agregada de todas las fuentes (`Dash.issues`). |
+| Páginas | `tabs/paginas.js` → `lib/checks.js` | `checks` `kind:"page"` | Rejilla con filtros por grupo, latencia, % disponible, últimas 30 comprobaciones; hoja de detalle. |
+| APIs | `tabs/apis.js` → `lib/checks.js` | `checks` `kind:"api"` | Igual, más **permisos**: 401/403 = "Sin permiso", secreto ausente = "Falta secreto". |
+| Workflows | `tabs/workflows.js` | GitHub Actions API | Último run de cada workflow por repo, filtros (fallidos, en curso, por repo) y detalle. Repos sin acceso marcados. |
+| Proxmox | `tabs/proxmox.js` | `/api2/json/cluster/resources` | Nodos (CPU, RAM, uptime), almacenamiento, VMs/LXC con filtros y detalle. |
+| Canal | `tabs/canal.js` | YouTube Data API v3 | Suscriptores, vistas, vídeos y últimos 6 vídeos con métricas. |
+| Actividad | `tabs/actividad.js` | eventos del servidor | Cambios de estado (páginas, APIs, workflows, VMs) desde el arranque. |
+| Ajustes (⚙) | `tabs/ajustes.js` | — | Vuelta a Inicio, atenuación nocturna, estado de cada integración y del LXC. Fuera del rail (`rail: false`). |
 
-Capturas de referencia a 1280×400 en [`docs/capturas/`](docs/capturas/).
+Las integraciones sin configurar muestran en su pestaña los pasos exactos para conectarlas (`Dash.util.setup`).
+
+Despliegue listo: `deploy/lxc/crear-lxc.sh` (crea el CT y el token de Proxmox), `deploy/instalar.sh` (servicio systemd), `deploy/lxc/actualizar.sh`, `deploy/visor/kiosco.sh`. Guía: [`docs/DESPLIEGUE.md`](docs/DESPLIEGUE.md). Capturas a 1280×400: [`docs/capturas/`](docs/capturas/).
 
 ## 3. Mapa del código
 
 ```
+deploy/
+├── instalar.sh               # dentro del CT (o cualquier Debian): /opt/homelab-panel/app + systemd
+├── lxc/crear-lxc.sh          # en LAB01: crea el CT, instala, crea panel@pve!lectura
+├── lxc/actualizar.sh         # en LAB01: git pull + copiar + reinstalar
+└── visor/kiosco.sh            # en la mini PC: autologin + cage + Chromium kiosk
+docs/DESPLIEGUE.md · docs/capturas/
 panel/
-├── server.py                 # API + archivos estáticos (solo sirve static/)
-├── services.json             # servicios vigilados (local, empieza vacío)
-├── services.example.json     # ejemplo con los servicios del homelab
+├── server.py                 # API + estáticos (solo static/) + hilos de fondo
+├── config.example.json       # checks reales de JMTS + integraciones
+├── secrets.env.example       # qué secretos hay y de dónde salen
 ├── tests/test_server.py      # python3 -m unittest discover tests
 └── static/
-    ├── index.html            # esqueleto: rail, barra superior, vistas, hoja modal
-    ├── css/app.css           # tokens de diseño + estilos de todas las pestañas
+    ├── index.html            # esqueleto: rail, barra superior (logo, píldora, ⟳, ⚙, reloj), vistas, hoja
+    ├── css/app.css           # tokens de marca + estilos por pestaña
+    ├── fonts/                # Geist y Geist Mono (OFL), sin Internet
     └── js/
-        ├── core.js           # Dash: registro de pestañas, utilidades, iconos, ajustes, API, hoja
-        ├── demo.js           # datos simulados (?demo, ?demo=alert)
-        ├── app.js            # arranque: rail, sondeo, gestos, inactividad, atenuación
+        ├── core.js           # Dash: registro, utilidades, iconos, Dash.issues/overall, ajustes, API, hoja
+        ├── demo.js           # datos simulados (?demo, ?demo=alert, ?demo=vacio)
+        ├── lib/checks.js     # fábrica de pestañas de checks (Páginas y APIs)
+        ├── app.js            # arranque: rail, sondeo, badges, gestos, inactividad
         └── tabs/*.js         # una pestaña por archivo
 ```
 
-Servidor: dos hilos en segundo plano. `SystemSampler` lee `/proc` y `/sys` cada 2 s (CPU, memoria, red, historial). `ServiceMonitor` comprueba todos los servicios en paralelo cada 30 s, guarda las últimas 120 comprobaciones y registra eventos al cambiar de estado. `/api/status` solo lee de memoria, así que responde al instante.
+Servidor: `SystemSampler` (2 s), `CheckMonitor` (30 s, paralelo, 120 puntos de historial, eventos al cambiar de estado) y una clase `Integration` por fuente externa (`Proxmox` 15 s, `GitHub` 2 min, `YouTube` 30 min). `/api/status` solo lee de memoria.
 
 ## 4. Contrato de la API
 
-> Si cambias la forma de estos datos, actualiza **esta sección, `demo.js` y `tests/test_server.py`** en el mismo commit.
+> Si cambias la forma de estos datos, actualiza en el mismo commit **esta sección, `demo.js` y `tests/test_server.py`**.
 
 | Método | Ruta | Respuesta |
 |---|---|---|
 | GET | `/api/status` | Instantánea completa (abajo). |
-| GET | `/api/health` | `{"ok": true, "version": "2.0.0"}` |
-| POST | `/api/check` | `202` · fuerza una ronda de comprobaciones ya. |
-
-`/api/status`:
+| GET | `/api/health` | `{"ok": true, "version": "3.0.0"}` |
+| POST | `/api/check` | `202` · revisa ya checks e integraciones. |
 
 ```jsonc
 {
-  "version": "2.0.0", "host": "visor-rack", "ip": "192.168.1.40", "timestamp": "ISO-8601 UTC",
-  "uptime": 1036800,                     // segundos
-  "cpu": 21, "cores": 4, "load": [0.42, 0.37, 0.31],
-  "memory": {"total": 0, "used": 0, "percent": 50, "swap": {"total": 0, "used": 0, "percent": 5}},
-  "disks": [{"mount": "/", "total": 0, "used": 0, "percent": 33}],   // PANEL_DISKS
-  "temperature": 49.7,                   // °C o null
-  "net": {"iface": "enp1s0", "rx_rate": 0, "tx_rate": 0, "rx_total": 0, "tx_total": 0},  // bytes/s; o null
-  "history": {"cpu": [..], "memory": [..], "interval": 2},             // hasta 150 puntos
-  "services": [{
-    "id": "svc-0", "name": "Proxmox", "url": "https://...", "group": "Infraestructura",
-    "description": "Host principal", "icon": "", "critical": true, "verify_tls": false,
-    "status": "up|down|invalid", "latency": 142, "code": 200,
-    "checked_at": 1791489385.6, "changed_at": 1791489000.0,           // epoch segundos
-    "uptime": 99.2,                                                    // % sobre las comprobaciones guardadas
-    "history": [{"status": "up", "latency": 140}]                      // últimas 40
+  "version": "3.0.0", "host": "homelab-panel", "ip": "192.168.1.30", "timestamp": "ISO-8601 UTC",
+  "panel": {                                   // el propio LXC
+    "uptime": 0, "cpu": 3, "cores": 1, "load": [0.04, 0.03, 0.01],
+    "memory": {"total": 0, "used": 0, "percent": 12},
+    "disks": [{"mount": "/", "total": 0, "used": 0, "percent": 28}],
+    "net": {"iface": "eth0", "rx_rate": 0, "tx_rate": 0},      // bytes/s, o null
+    "cpu_history": [3, 4]
+  },
+  "checks": [{
+    "id": "api-web", "kind": "page|api", "name": "Sistema · API web", "url": "http://…/${VAR}",  // sin expandir
+    "group": "Sistema JMTS", "description": "", "critical": true, "verify_tls": true, "expect": 200,
+    "authenticated": true,                     // tiene cabeceras (token); las cabeceras nunca se exponen
+    "status": "up|down|auth|degraded|invalid|config", "detail": "Token rechazado (401)",
+    "latency": 142, "code": 200, "checked_at": 0, "changed_at": 0,   // epoch s
+    "uptime": 99.2, "history": [{"status": "up", "latency": 140}]   // últimas 40
   }],
-  "summary": {"total": 8, "up": 7, "down": 1, "critical_down": 1, "last_check": 0, "checking": false, "interval": 30},
-  "events": [{"ts": 0, "service": "Proxmox", "id": "svc-1", "from": "up", "to": "down", "level": "error"}]  // más reciente primero
+  "summary": {
+    "page": {"total": 9, "up": 8, "down": 1, "warn": 0, "critical_down": 0},
+    "api":  {"total": 5, "up": 4, "down": 0, "warn": 1, "critical_down": 0},
+    "last_check": 0, "checking": false, "interval": 30
+  },
+  "integrations": {                           // misma envoltura para todas
+    "proxmox": {"configured": true, "ok": true, "error": null, "hint": null, "updated_at": 0, "data": {
+      "latency": 38,
+      "nodes":   [{"node": "LAB01", "status": "online", "cpu": 0.12, "maxcpu": 12, "mem": 0, "maxmem": 0, "disk": 0, "maxdisk": 0, "uptime": 0}],
+      "guests":  [{"vmid": 105, "name": "jmts", "type": "qemu|lxc", "node": "LAB01", "status": "running|stopped", "cpu": 0.1, "maxcpu": 2, "mem": 0, "maxmem": 0, "uptime": 0, "tags": "produccion;docker"}],
+      "storage": [{"storage": "ssd-empresa", "node": "LAB01", "disk": 0, "maxdisk": 0, "shared": 0, "plugintype": "lvmthin"}]}},
+    "github": {…, "data": {"repos": [{"repo": "palendev/sistema-jmts", "access": true, "error": null, "workflows": [{
+      "id": 123, "name": "CI", "status": "completed|in_progress|queued", "conclusion": "success|failure|cancelled|…",
+      "branch": "main", "event": "push", "number": 212, "title": "", "actor": "palendev", "started_at": "ISO", "updated_at": "ISO"}]}]}},
+    "youtube": {…, "data": {"title": "Jordan THRD", "handle": "@…", "subscribers": 0, "views": 0, "videos": 0,
+      "latest": [{"id": "", "title": "", "published_at": "ISO", "views": 0, "likes": 0, "comments": 0}]}}
+  },
+  "events": [{"ts": 0, "source": "page|api|workflow|proxmox", "id": "api-web | repo#workflowId | LAB01/105",
+              "service": "", "from": "up", "to": "down", "level": "ok|warn|error", "detail": ""}]   // más reciente primero
 }
 ```
 
-`services.json` acepta una lista o `{"services": [...]}`. Campos: `name`, `url` (obligatorios), `id`, `group`, `description`, `icon`, `critical`, `verify_tls`.
+Una integración sin bloque en `config.json` (o con `"enabled": false`) devuelve `configured: false` y `data: null`.
 
-Variables de entorno: `PANEL_HOST`, `PANEL_PORT`, `PANEL_CONFIG`, `PANEL_CHECK_INTERVAL` (s, mín. 5), `PANEL_CHECK_TIMEOUT` (s), `PANEL_DISKS` (`/,/mnt/nas`).
+## 5. Reglas de diseño (1280×400 táctil)
 
-## 5. Reglas de diseño (pantalla 1280×400 táctil)
+- **Área útil**: rail de 92 px + barra superior de 56 px → ~1170×330 px por pestaña. **Nada necesita scroll vertical en 1280×400**, salvo listas largas con scroll interno (`.scroll`).
+- **Rail**: hasta **7 pestañas** (≈52 px cada una). Ajustes va en la barra superior. Si hace falta una 8.ª, ver T-12.
+- **Objetivos táctiles**: ≥ 48 px en el rail y en los chips, ≥ 56 px en acciones (`--touch`).
+- **Texto**: valores clave de 28 a 46 px en `--mono`; etiquetas de 11 px en mayúsculas; nunca menos de 11 px.
+- **Marca JMTS** (tema oscuro de `jmts-web`): fondo `#000`, tarjetas `#161618`, morado `--brand #8A2BE2` (selección y botones primarios), `--accent #B07AFF` (datos y gráficas). Logo de Jordan Palen en la barra superior. Tipografía Geist / Geist Mono.
+- **Color = estado**: `--green` bien, `--amber` aviso o permiso, `--red` caído o fallo, `--blue` en curso. El morado nunca indica estado.
+- **Sin hover**: el feedback es `:active`. Todo lo que parece tocable hace algo.
+- **Tocar = profundizar**: resumen → pestaña (`Dash.go(id, params)`), elemento → hoja (`Dash.sheet.open(html, owner)`).
+- **Español**, formato `es-DO`, reloj de 24 h.
 
-- **Área útil**: rail de 96 px a la izquierda + barra superior de 56 px → quedan ~1160×330 px para cada pestaña. **Nada debe necesitar scroll vertical en 1280×400**, salvo listas largas (servicios, eventos) que hacen scroll interno.
-- **Objetivos táctiles ≥ 56 px** de alto (`--touch`). Chips y botones de icono: mínimo 44–48 px.
-- **Texto**: valores clave 28–40 px en `--mono`; etiquetas 11–12 px en mayúsculas; nunca por debajo de 11 px.
-- **Color = estado**: `--green` disponible, `--amber` degradado/revisar, `--red` caído, `--lime` acento/selección. Usa los tokens de `:root` en `app.css`; no añadas colores sueltos.
-- **Sin hover**: el feedback es `:active`. Todo lo que parezca tocable debe hacer algo.
-- **Tocar = profundizar**: los resúmenes llevan al detalle (`Dash.go('pestaña', params)`), el detalle abre en la hoja modal (`Dash.sheet.open(html)`).
-- **Tema oscuro fijo**: es una pantalla de rack; el modo nocturno atenúa, no cambia de tema.
-- **Español** en toda la interfaz, formato `es-DO`, reloj de 24 h.
-- Debe seguir funcionando en 1024×600 y en móvil (<760 px el rail pasa abajo), pero **1280×400 manda**.
+## 6. Cómo añadir una pestaña o integración
 
-## 6. Cómo añadir una pestaña
+**Pestaña nueva** (`static/js/tabs/<id>.js`):
 
-1. Crea `static/js/tabs/<id>.js`:
+```js
+(function () {
+  'use strict';
+  const { esc, setup } = Dash.util;
+  Dash.registerTab({
+    id: 'truenas', label: 'NAS', icon: Dash.icons.server, order: 55, title: 'TrueNAS',
+    badge: d => null,                    // opcional: {n, level:'error'|'warn'}
+    mount(el) { el.innerHTML = '<div data-k="body" style="height:100%"></div>'; },  // una vez
+    render(d, el) {                      // en cada sondeo, solo si está visible
+      const it = d.integrations.truenas;
+      if (!it?.data) return void (el.querySelector('[data-k="body"]').innerHTML = setup(it, {title: 'TrueNAS', what: '…', steps: ['…']}));
+      // …
+    },
+    onShow(el, params) {},               // opcional: al entrar con Dash.go(id, params)
+  });
+})();
+```
 
-   ```js
-   (function () {
-     'use strict';
-     const { esc } = Dash.util;
-     Dash.registerTab({
-       id: 'red', label: 'Red', icon: Dash.icons.activity, order: 35, title: 'Red y conectividad',
-       badge: d => null,                   // opcional: número rojo en el rail
-       mount(el) { el.innerHTML = `...`; }, // una vez: estructura + listeners (delegados en el)
-       render(d, el) { /* cada sondeo, solo si la pestaña está visible */ },
-       onShow(el, params) { /* opcional: al entrar con Dash.go(id, params) */ },
-     });
-   })();
-   ```
+Luego: `<script>` en `index.html`, estilos en un bloque propio de `app.css`, y si debe sumar problemas a Inicio, añádelo en `Dash.issues` (`core.js`).
 
-2. Añade su `<script>` en `index.html` (antes de `app.js`). El orden visual lo da `order`.
-3. Estilos en `app.css` bajo un bloque `/* ---------- <Nombre> ---------- */`.
-4. Si necesita datos nuevos: amplía `snapshot()` en `server.py` **con una clave propia** (p. ej. `"proxmox": {...}`), refléjalo en `demo.js`, en la sección 4 y en los tests.
-5. El rail admite **6 pestañas** cómodas en 400 px de alto. A partir de la 7.ª hay que agrupar (decisión pendiente, ver §9).
+**Integración nueva** (`server.py`): subclase de `Integration` con `key`, `interval` y `fetch(cfg)`. Lee secretos con `require(cfg, "campo")`. Lanza `IntegrationError(mensaje, pista)` para errores que entiende una persona. Llama a `record_event(...)` si hay cambios de estado. Regístrala en `INTEGRATIONS`, añade su bloque a `config.example.json` y `secrets.env.example`, y actualiza §4, `demo.js` y los tests.
+
+**Página o API nueva**: solo `config.json`, sin código.
 
 ## 7. Cómo verificar antes de hacer commit
 
 ```sh
 cd panel
-python3 -m unittest discover tests        # servidor y contrato de la API
-for f in static/js/*.js static/js/tabs/*.js; do node --check "$f"; done
-python3 server.py                          # y abre:
-#   http://localhost:8080/?demo             datos simulados, todo bien
-#   http://localhost:8080/?demo=alert       datos simulados con 2 caídas
-#   http://localhost:8080/?demo&tab=sistema abrir directamente una pestaña
+python3 -m unittest discover tests
+for f in static/js/*.js static/js/lib/*.js static/js/tabs/*.js; do node --check "$f"; done
+sh -n ../deploy/instalar.sh ../deploy/visor/kiosco.sh && bash -n ../deploy/lxc/*.sh
+python3 server.py   # y abre ?demo · ?demo=alert · ?demo=vacio · &tab=<id>
 ```
 
-Revisa visualmente a **1280×400** (DevTools → dimensiones personalizadas, con touch activado) y, si cambiaste el layout, actualiza la captura correspondiente en `docs/capturas/`.
+Revisa visualmente a **1280×400** (DevTools con touch activado). Si cambiaste el layout, actualiza la captura de `docs/capturas/`.
 
 ## 8. Protocolo de colaboración Jordan ↔ Codex
 
-- **Reclamar antes de empezar**: en el tablero (§9) pon tu nombre en *Responsable* y el estado en `en curso`, con commit propio (`worksheet: reclama T-xx`). Si una tarea ya tiene responsable, no la toques: deja una nota en *Notas*.
-- **Una tarea = una rama** (`rama/...` o `codex/...`) y un PR pequeño. No mezcles tareas.
-- **Territorios para no pisarse**:
-  - Cada pestaña es un archivo; quien la reclama es dueño de ese archivo.
-  - `core.js`, `app.js`, `index.html`, `server.py → snapshot()` y la sección 4 son **compartidos**: cambios mínimos, aditivos, y anotados en la bitácora (§11).
-  - En `app.css`, cada uno trabaja en el bloque de su pestaña; los tokens de `:root` solo se amplían, no se cambian.
-- **Al terminar**: estado `hecho`, enlace al PR, y una línea en la bitácora con lo que cambió y lo que el otro debe saber.
-- **Dudas para Jordan** van a §10, no se resuelven adivinando.
-- **Nunca** subas credenciales (tokens de Proxmox, TrueNAS, etc.). Van en un archivo local ignorado por git (`secrets.json` / variables de entorno) y se documentan con un `*.example`.
+- **Reclama antes de empezar**: en el tablero (§9) pon tu nombre en *Responsable* y el estado en `en curso`, en un commit propio (`worksheet: reclama T-xx`). Si una tarea ya tiene responsable, no la toques: deja una nota.
+- **Una tarea = una rama** (`rama/...` o `codex/...`) y un PR pequeño.
+- **Territorios**:
+  - Cada pestaña es un archivo; quien la reclama es su dueño.
+  - Compartidos (cambios mínimos y aditivos, anotados en la bitácora): `core.js` (sobre todo `Dash.issues`), `app.js`, `index.html`, `lib/checks.js`, `server.py → snapshot()/INTEGRATIONS`, §4.
+  - En `app.css`, cada uno trabaja en el bloque de su pestaña. Los tokens de `:root` solo se amplían.
+- **Al terminar**: estado `hecho`, enlace al PR y una línea en la bitácora (§11).
+- **Dudas para Jordan** → §10. No se resuelven adivinando.
+- **Nunca** subas credenciales. Commits con el autor `Jordan Palen <hola@jordanpalen.com>`, como en `sistema-jmts`.
 
 ## 9. Tablero
 
-Estados: `pendiente` · `en curso` · `bloqueada` · `hecho`. *Sugerido* es solo una propuesta de reparto (backend/integraciones → Codex, UI/pestañas → Jordan); cualquiera puede reclamar.
+Estados: `pendiente` · `en curso` · `bloqueada` · `hecho`. *Sugerido* es solo una propuesta de reparto.
 
 | ID | Tarea | Sugerido | Responsable | Estado | Notas |
 |---|---|---|---|---|---|
-| T-00 | Base v2: pestañas táctiles, monitor en segundo plano, API, demo, tests, worksheet | Jordan | Jordan | hecho | Esta entrega. |
-| T-01 | **Instalación kiosco**: script `install.sh` (copia a `/opt`, servicio systemd, Chromium `--kiosk` al arrancar, sin salvapantallas/DPMS, salida 1280×400, rotación/calibración táctil) | Codex | | pendiente | Necesita respuesta de Jordan a P-01. |
-| T-02 | **Fuentes offline**: incluir DM Mono y Manrope en `static/fonts/` y quitar el `@import` de Google Fonts | Codex | | pendiente | El kiosco puede arrancar sin Internet. Comprobar licencias (OFL). |
-| T-03 | **Pestaña Proxmox**: nodos, VMs/LXC (estado, CPU, RAM), almacenamiento, vía API con token de solo lectura | Codex (backend) + Jordan (pestaña) | | pendiente | Clave `proxmox` en `/api/status`. Token en archivo local. Ver P-02. |
-| T-04 | **Persistencia**: guardar historial y eventos en SQLite (stdlib) para que sobrevivan reinicios; disponibilidad 24 h / 7 d | Codex | | pendiente | Mantener `/api/status` rápido (leer de memoria, escribir en lote). |
-| T-05 | **Comprobaciones avanzadas**: código esperado, palabra clave en la respuesta, comprobación TCP (`tcp://host:puerto`) y ping | Codex | | pendiente | Retrocompatible con `services.json` actual. |
-| T-06 | **Pestaña Red**: gateway, Internet (latencia a 1.1.1.1), DNS, IP pública, gráfico de tráfico | Jordan | | pendiente | Depende parcialmente de T-05 (TCP/ping). |
+| T-00 | Base v2: pestañas táctiles, monitor en segundo plano, demo, tests y worksheet | Jordan | Jordan | hecho | |
+| T-00b | v3: marca JMTS, pestañas Páginas/APIs (permisos)/Workflows/Proxmox/Canal, integraciones, LXC y kiosco | Jordan | Jordan | hecho | Esta entrega. |
+| T-01 | **Probar en LAB01**: correr `crear-lxc.sh`, poner secretos, revisar cada pestaña con datos reales y ajustar `config.json` | Jordan + Jordan | | pendiente | Primer despliegue real; anotar aquí lo que falle. |
+| T-02 | **Probar `kiosco.sh` en la mini PC** con la pantalla: táctil por USB-C, modo 1280×400, arranque sin teclado | Codex | | bloqueada | Cuando llegue la mini PC. Si `cage` no elige 1280×400, forzar el modo con `wlr-randr`. |
+| T-03 | **Persistencia**: historial y eventos en SQLite (stdlib) para que sobrevivan reinicios; disponibilidad 24 h / 7 d | Codex | | pendiente | `/api/status` debe seguir leyendo de memoria. |
+| T-04 | **Checks avanzados**: palabra clave en el cuerpo, JSON (`"json": {"ok": true}`), TCP (`tcp://host:puerto`), ping | Codex | | pendiente | Retrocompatible con `checks`. |
+| T-05 | **Pestaña TrueNAS**: pools, capacidad, alertas, último snapshot/replicación (API v2.0 con API key) | Codex + Jordan | | pendiente | Ver P-02. |
+| T-06 | **Copias de seguridad**: último respaldo del Sistema (contenedor `backup`, 03:00) y de Proxmox (vzdump / PBS) | Jordan | | pendiente | En Proxmox: `/cluster/backup` + tareas `vzdump` en `/nodes/{n}/tasks`. Ver P-04. |
 | T-07 | **Notificaciones** de caídas críticas (ntfy / Telegram) con antirrebote | Codex | | pendiente | Ver P-03. |
-| T-08 | **Almacenamiento / TrueNAS**: pools, capacidad, estado SMART, último snapshot | Codex + Jordan | | pendiente | Ver P-02. |
-| T-09 | **Copias de seguridad y tareas programadas** (último backup, próxima tarea) — estaba en el concepto | Jordan | | pendiente | Fuente de datos por decidir (P-04). |
-| T-10 | **Sensores / Home Assistant** (p. ej. humedad del Adenium del concepto) | Jordan | | pendiente | Ver P-05. |
-| T-11 | **Brillo por hardware** (backlight/DDC) si la WISECO lo permite; hoy es un velo CSS | Codex | | pendiente | Investigar con la pantalla conectada. |
-| T-12 | **Agrupar pestañas** cuando pasen de 6 (pestaña "Más" o rail con scroll) | Jordan | | pendiente | Hacer cuando haga falta, no antes. |
+| T-08 | **Cloudflare**: estado del túnel «HomeLab JMTS» y de sus hostnames (API con token de lectura) | Codex | | pendiente | Cabría como API + tarjeta en Páginas, o como pestaña propia. |
+| T-09 | **Más del Sistema JMTS**: impresoras (Brother, L3250, TM-m10, Polono) y su estado, cola de impresión | Jordan | | pendiente | Hace falta un endpoint de solo lectura en `sistema-jmts` (p. ej. `/api/panel/estado` con su token). |
+| T-10 | **JM Fideliza / JM Employee**: añadir sus dominios y endpoints de salud a `config.json` | Jordan | | pendiente | Ver P-02. |
+| T-11 | **Acciones remotas** (reiniciar un CT o re-lanzar un workflow) con confirmación y token aparte | Jordan | | pendiente | Solo si Jordan lo quiere (P-07). Requiere permisos de escritura: diseñarlo con cuidado. |
+| T-12 | **8.ª pestaña o más**: rail con scroll o pestaña "Más" | Jordan | | pendiente | Hacer cuando haga falta, no antes. |
 
 ## 10. Preguntas abiertas para Jordan
 
 | ID | Pregunta | Respuesta |
 |---|---|---|
-| P-01 | ¿Qué distro y entorno gráfico tiene la mini PC (Debian + X11, Wayland/cage, DietPi…)? ¿La pantalla se ve en horizontal sin rotar? | |
-| P-02 | ¿URLs reales de Proxmox y TrueNAS, y te parece bien crear tokens de **solo lectura** para el panel? | |
-| P-03 | ¿Quieres avisos al móvil? ¿Por qué canal (ntfy, Telegram, correo)? | |
-| P-04 | ¿Qué hace las copias de seguridad (Proxmox Backup Server, vzdump, TrueNAS replication…)? | |
-| P-05 | ¿Tienes Home Assistant o los sensores publican por MQTT? | |
-| P-06 | ¿Qué pestañas nuevas te hacen falta primero? (propuesta: Proxmox → Red → Almacenamiento) | |
+| P-01 | Pantalla y montaje | **Respondida**: Wisecoco 7,84″ 1280×400, rack 10″ 2U, horizontal (enlace de AliExpress del 08/10). |
+| P-02 | ¿URLs de JM Fideliza, JM Employee, TrueNAS y la IP de LAB01? ¿Hay más nodos además de LAB01? | |
+| P-03 | ¿Avisos al móvil? ¿Por qué canal (ntfy, Telegram, correo)? | |
+| P-04 | ¿Proxmox respalda con vzdump a TrueNAS, con PBS u otra cosa? | |
+| P-05 | ¿El handle del canal es `@JordanTHRD`? Si no, cuál (o el ID `UC…`). | |
+| P-06 | ¿Colores propios de Jordan THRD? Hoy la pestaña Canal usa el morado de JMTS. | |
+| P-07 | ¿Quieres botones de acción (reiniciar, re-lanzar) o el panel debe ser solo de lectura? | |
 
 ## 11. Bitácora
 
 Formato: `AAAA-MM-DD · agente · tarea · resumen`. Lo más reciente arriba.
 
-- 2026-10-08 · Jordan · T-00 · Rehecho el panel como app de pestañas táctil para 1280×400: Inicio, Servicios (filtros + hoja de detalle), Sistema (historial 5 min), Actividad (eventos), Ajustes (vuelta a Inicio, atenuación nocturna, brillo). Servidor con muestreo y comprobaciones en segundo plano (paralelas), historial, eventos, `POST /api/check`, temperatura, red, varios discos y `verify_tls`. Ahora solo se sirve `static/` (antes se podía descargar `server.py` y `services.json`). Modo `?demo`, tests y este worksheet.
+- 2026-10-08 · Jordan · T-00b · v3.0.0. Marca JMTS (tokens de `jmts-web`, Geist local, logo) y "JMTS × Jordan THRD". Pestañas nuevas: Páginas y APIs (fábrica común en `lib/checks.js`; estados `auth`/`degraded`/`config` para probar tokens y permisos), Workflows (GitHub Actions), Proxmox (cluster/resources) y Canal (YouTube). Ajustes pasa a la barra superior y la pestaña Sistema desaparece: sus datos del LXC están en Ajustes. `services.json` → `config.json` + `secrets.env` con `${VAR}`; el formato viejo se sigue leyendo. Despliegue: `crear-lxc.sh` crea el CT y el token `panel@pve!lectura` (PVEAuditor); `instalar.sh` probado en limpio; `kiosco.sh` sin probar en hardware (T-02). 12 tests. Variables `PANEL_*` (se aceptan las antiguas `PANEL_*`).
+- 2026-10-08 · Jordan · T-00 · v2: panel por pestañas para 1280×400, monitor en segundo plano, eventos, `POST /api/check`, modo demo, tests y este worksheet. Solo se sirve `static/`.

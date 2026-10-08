@@ -1,4 +1,5 @@
-/* Núcleo compartido del panel: registro de pestañas, utilidades, ajustes y hoja de detalle.
+/* Núcleo compartido: registro de pestañas, utilidades, iconos, ajustes, API, hoja de detalle
+   y el agregador de problemas (Dash.issues) que usan Inicio, la píldora de estado y los badges.
    Cada pestaña vive en js/tabs/<id>.js y se registra con Dash.registerTab({...}).
    Ver WORKSHEET.md → "Cómo añadir una pestaña". */
 (function () {
@@ -9,28 +10,25 @@
 
   const Dash = {
     tabs,
-    data: null,          // último /api/status recibido
+    data: null,          // último /api/status
     current: null,       // id de la pestaña visible
     demo: /[?&]demo\b/.test(location.search),
 
-    /* def: {id, label, icon, order, title?, mount(el), render(data, el), onShow?(el, params)} */
+    /* def: {id, label, icon, order, title?, rail?: false, badge?(d), mount(el), render(d, el), onShow?(el, params)} */
     registerTab(def) {
-      if (!def.id || !def.mount || !def.render) throw new Error('Tab incompleta: ' + def.id);
-      tabs.push(Object.assign({ order: 50, title: def.label }, def));
+      if (!def.id || !def.mount || !def.render) throw new Error('Pestaña incompleta: ' + def.id);
+      tabs.push(Object.assign({ order: 50, title: def.label, rail: true }, def));
       tabs.sort((a, b) => a.order - b.order);
     },
-
     on(event, fn) { (listeners[event] = listeners[event] || []).push(fn); },
     emit(event, payload) { (listeners[event] || []).forEach(fn => fn(payload)); },
-
     go(id, params) { Dash.emit('navigate', { id, params }); },
   };
 
-  /* ---------- utilidades de formato ---------- */
+  /* ---------- formato ---------- */
   const $ = (sel, root = document) => root.querySelector(sel);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const clamp = (v, a = 0, b = 100) => Math.max(a, Math.min(b, v));
-
   function bytes(n, digits = 1) {
     if (n == null) return '—';
     const u = ['B', 'KB', 'MB', 'GB', 'TB', 'PB']; let i = 0;
@@ -39,16 +37,20 @@
   }
   function rate(n) {
     if (n == null) return '—';
-    const bits = n * 8, u = ['b/s', 'Kb/s', 'Mb/s', 'Gb/s']; let v = bits, i = 0;
+    let v = n * 8, i = 0; const u = ['b/s', 'Kb/s', 'Mb/s', 'Gb/s'];
     while (v >= 1000 && i < u.length - 1) { v /= 1000; i++; }
     return `${v.toFixed(v < 10 && i ? 1 : 0)} ${u[i]}`;
   }
+  const compact = n => n == null ? '—' : n < 1000 ? String(n) : n < 1e6 ? `${(n / 1e3).toFixed(n < 1e4 ? 1 : 0)} K` : `${(n / 1e6).toFixed(1)} M`;
+  const number = n => n == null ? '—' : new Intl.NumberFormat('es-DO').format(n);
   function duration(s) {
     if (s == null) return '—';
     const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
-    return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`;
+    return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : m ? `${m}m` : `${Math.round(s)}s`;
   }
+  const toEpoch = ts => typeof ts === 'string' ? Date.parse(ts) / 1000 : ts;
   function ago(ts) {
+    ts = toEpoch(ts);
     if (!ts) return 'nunca';
     const s = Math.max(0, Math.round(Date.now() / 1000 - ts));
     if (s < 10) return 'ahora';
@@ -57,50 +59,113 @@
     if (s < 86400) return `hace ${Math.floor(s / 3600)} h`;
     return `hace ${Math.floor(s / 86400)} d`;
   }
-  const time = ts => new Date(ts * 1000).toLocaleTimeString('es-DO', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+  const time = ts => new Date(toEpoch(ts) * 1000).toLocaleTimeString('es-DO', { hour: '2-digit', minute: '2-digit', hour12: false });
   const level = (v, warn = 70, crit = 85) => v == null ? 'dim' : v >= crit ? 'error' : v >= warn ? 'warn' : 'ok';
-  const levelColor = l => ({ ok: 'var(--lime)', warn: 'var(--amber)', error: 'var(--red)', dim: 'var(--dim)' }[l]);
-  const STATUS = { up: 'En línea', down: 'Caído', invalid: 'Revisar URL', pending: 'Comprobando' };
+  const levelColor = l => ({ ok: 'var(--accent)', warn: 'var(--amber)', error: 'var(--red)', dim: 'var(--dim)' }[l]);
 
-  /* Sparkline SVG; values = números, max fijo opcional. */
-  function sparkline(values, { max, color = 'var(--lime)', fill = true } = {}) {
+  /* Estados → texto y nivel (ok · warn · error · run) */
+  const CHECK = {
+    up: ['En línea', 'ok'], down: ['Caído', 'error'], auth: ['Sin permiso', 'warn'],
+    degraded: ['Respuesta rara', 'warn'], invalid: ['Revisar URL', 'warn'], config: ['Falta secreto', 'warn'],
+  };
+  const checkText = s => (CHECK[s] || [s])[0];
+  const checkLevel = s => (CHECK[s] || [0, 'warn'])[1];
+  function runLevel(wf) {
+    if (wf.status !== 'completed') return 'run';
+    return wf.conclusion === 'success' ? 'ok' : ['failure', 'timed_out', 'startup_failure'].includes(wf.conclusion) ? 'error' : 'warn';
+  }
+  const RUN_TEXT = { success: 'Correcto', failure: 'Falló', cancelled: 'Cancelado', skipped: 'Omitido', timed_out: 'Tiempo agotado',
+    action_required: 'Requiere acción', neutral: 'Neutro', startup_failure: 'No arrancó', in_progress: 'En curso', queued: 'En cola', waiting: 'Esperando' };
+  const runText = wf => RUN_TEXT[wf.status === 'completed' ? wf.conclusion : wf.status] || wf.conclusion || wf.status;
+
+  /* Sparkline SVG */
+  function sparkline(values, { max, color = 'var(--accent)' } = {}) {
     const pts = (values || []).filter(v => v != null);
     if (pts.length < 2) return '<div class="empty">Reuniendo datos…</div>';
-    const W = 300, H = 100, top = max ?? (Math.max(...pts) * 1.15 || 1);
-    const step = W / (pts.length - 1);
-    const xy = pts.map((v, i) => `${(i * step).toFixed(1)},${(H - clamp(v / top, 0, 1) * (H - 4) - 2).toFixed(1)}`);
-    const line = `<polyline points="${xy.join(' ')}" fill="none" stroke="${color}" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>`;
-    const area = fill ? `<polygon points="0,${H} ${xy.join(' ')} ${W},${H}" fill="${color}" opacity=".12"/>` : '';
-    const grid = [25, 50, 75].map(y => `<line x1="0" x2="${W}" y1="${y}" y2="${y}" stroke="#ffffff10" vector-effect="non-scaling-stroke"/>`).join('');
-    return `<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${grid}${area}${line}</svg>`;
+    const W = 300, H = 100, top = max ?? (Math.max(...pts) * 1.15 || 1), step = W / (pts.length - 1);
+    const xy = pts.map((v, i) => `${(i * step).toFixed(1)},${(H - clamp(v / top, 0, 1) * (H - 4) - 2).toFixed(1)}`).join(' ');
+    return `<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+      ${[25, 50, 75].map(y => `<line x1="0" x2="${W}" y1="${y}" y2="${y}" stroke="#ffffff10" vector-effect="non-scaling-stroke"/>`).join('')}
+      <polygon points="0,${H} ${xy} ${W},${H}" fill="${color}" opacity=".14"/>
+      <polyline points="${xy}" fill="none" stroke="${color}" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></svg>`;
   }
 
-  /* ---------- iconos (24×24, stroke) ---------- */
-  const path = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
-  const icons = {
-    home: path('<path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/>'),
-    services: path('<rect x="3" y="4" width="18" height="6" rx="2"/><rect x="3" y="14" width="18" height="6" rx="2"/><path d="M7 7h.01M7 17h.01"/>'),
-    system: path('<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>'),
-    activity: path('<path d="M3 12h4l3-8 4 16 3-8h4"/>'),
-    settings: path('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'),
-    refresh: path('<path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 4v5h-5"/>'),
-    close: path('<path d="M6 6l12 12M18 6 6 18"/>'),
-    check: path('<path d="M20 6 9 17l-5-5"/>'),
-    alert: path('<path d="M12 3 2 20h20L12 3z"/><path d="M12 10v4M12 17h.01"/>'),
-    offline: path('<path d="M2 2l20 20"/><path d="M8.5 16.5a5 5 0 0 1 7 0M5 13a10 10 0 0 1 5.2-2.8M19 13a10 10 0 0 0-2-1.5M2 8.8a15 15 0 0 1 4.2-2.6M22 8.8A15 15 0 0 0 10.7 5"/><path d="M12 20h.01"/>'),
-    expand: path('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'),
-    reload: path('<path d="M3 12a9 9 0 0 1 15.4-6.4L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15.4 6.4L3 16"/><path d="M3 21v-5h5"/>'),
+  /* Pantalla para integraciones sin configurar o con error (Proxmox, GitHub, YouTube). */
+  function setup(integration, { title, what, steps }) {
+    const i = integration || {};
+    const state = !i.configured ? 'Sin configurar' : i.ok === false ? 'Error de conexión' : 'Conectando…';
+    return `<div class="setup">
+      <div class="card" style="display:flex;flex-direction:column;justify-content:space-between">
+        <div><span class="label">${esc(title)}</span><span class="big ${i.configured ? 't-warn' : 't-dim'}" style="font-size:26px;white-space:normal">${state}</span>
+          <p class="sub" style="white-space:normal;line-height:1.5">${esc(what)}</p></div>
+        ${i.error ? `<div class="err">⚠ ${esc(i.error)}${i.hint ? `<br><span class="t-dim">${esc(i.hint)}</span>` : ''}</div>` : ''}
+      </div>
+      <div class="card scroll"><span class="label">Cómo conectarlo</span><ol>${steps.map(s => `<li>${s}</li>`).join('')}</ol></div>
+    </div>`;
+  }
+
+  /* ---------- problemas agregados de todas las fuentes ---------- */
+  Dash.issues = function (d) {
+    const out = [];
+    for (const c of d.checks || []) {
+      if (c.status === 'up') continue;
+      out.push({ level: checkLevel(c.status), name: c.name, source: c.kind === 'api' ? 'API' : 'Página',
+        text: c.detail || checkText(c.status), end: checkText(c.status), ts: c.changed_at, critical: c.critical,
+        go: [c.kind === 'api' ? 'apis' : 'paginas', { open: c.id }] });
+    }
+    const it = d.integrations || {};
+    const labels = { proxmox: ['Proxmox', 'proxmox'], github: ['GitHub', 'workflows'], youtube: ['YouTube', 'canal'] };
+    for (const [key, [name, tab]] of Object.entries(labels)) {
+      const i = it[key];
+      if (i?.configured && i.ok === false) out.push({ level: 'warn', name, source: 'Integración', text: i.error, end: 'Error', go: [tab] });
+    }
+    for (const n of it.proxmox?.data?.nodes || []) {
+      if (n.status !== 'online') out.push({ level: 'error', name: `Nodo ${n.node}`, source: 'Proxmox', text: 'Nodo fuera de línea', end: 'Offline', critical: true, go: ['proxmox'] });
+    }
+    for (const r of it.github?.data?.repos || []) {
+      if (!r.access) out.push({ level: 'warn', name: r.repo, source: 'GitHub', text: r.error, end: 'Sin acceso', go: ['workflows'] });
+      for (const wf of r.workflows) {
+        if (runLevel(wf) === 'error') out.push({ level: 'error', name: `${r.repo.split('/')[1]} · ${wf.name}`, source: 'Workflow',
+          text: `${wf.branch || ''} #${wf.number} · ${ago(wf.updated_at)}`, end: runText(wf), ts: toEpoch(wf.updated_at), go: ['workflows', { open: `${r.repo}#${wf.id}` }] });
+      }
+    }
+    const rank = { error: 0, warn: 1 };
+    return out.sort((a, b) => rank[a.level] - rank[b.level] || (b.critical || 0) - (a.critical || 0));
+  };
+  Dash.overall = d => {
+    const list = Dash.issues(d);
+    const errors = list.filter(x => x.level === 'error').length;
+    return { list, errors, warns: list.length - errors, level: errors ? 'error' : list.length ? 'warn' : 'ok' };
   };
 
-  /* ---------- ajustes persistentes (solo esta pantalla) ---------- */
-  const SETTINGS_KEY = 'homelab-panel-settings';
-  const defaults = { autoHome: true, autoHomeMinutes: 2, nightDim: true, nightFrom: 22, nightTo: 7, brightness: 100, pollSeconds: 5 };
-  let settings = Object.assign({}, defaults);
-  try { Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}')); } catch (_) { /* sin storage */ }
+  /* ---------- iconos (24×24, trazo) ---------- */
+  const p = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+  Dash.icons = {
+    home: p('<path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/>'),
+    globe: p('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>'),
+    api: p('<path d="M8 3H6a2 2 0 0 0-2 2v4a2 2 0 0 1-2 2 2 2 0 0 1 2 2v4a2 2 0 0 0 2 2h2"/><path d="M16 3h2a2 2 0 0 1 2 2v4a2 2 0 0 0 2 2 2 2 0 0 0-2 2v4a2 2 0 0 1-2 2h-2"/><path d="M10 12h.01M14 12h.01"/>'),
+    workflow: p('<circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="12" r="2.5"/><path d="M6 8.5v7M8.3 6.9l7.4 4M8.3 17.1l7.4-4"/>'),
+    server: p('<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01M11 7.5h6M11 16.5h6"/>'),
+    play: p('<rect x="2.5" y="5" width="19" height="14" rx="4"/><path d="m10 9 5 3-5 3z" fill="currentColor"/>'),
+    activity: p('<path d="M3 12h4l3-8 4 16 3-8h4"/>'),
+    settings: p('<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>'),
+    refresh: p('<path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 4v5h-5"/>'),
+    close: p('<path d="M6 6l12 12M18 6 6 18"/>'),
+    check: p('<path d="M20 6 9 17l-5-5"/>'),
+    alert: p('<path d="M12 3 2 20h20L12 3z"/><path d="M12 10v4M12 17h.01"/>'),
+    lock: p('<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>'),
+    expand: p('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'),
+    reload: p('<path d="M3 12a9 9 0 0 1 15.4-6.4L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15.4 6.4L3 16"/><path d="M3 21v-5h5"/>'),
+  };
+
+  /* ---------- ajustes de esta pantalla ---------- */
+  const KEY = 'homelab-jmts-panel';
+  const settings = { autoHome: true, autoHomeMinutes: 2, nightDim: true, nightFrom: 22, nightTo: 7, pollSeconds: 5 };
+  try { Object.assign(settings, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (_) { /* sin storage */ }
   Dash.settings = settings;
   Dash.saveSettings = patch => {
     Object.assign(settings, patch);
-    try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (_) { /* ignorar */ }
+    try { localStorage.setItem(KEY, JSON.stringify(settings)); } catch (_) { /* ignorar */ }
     Dash.emit('settings', settings);
   };
 
@@ -118,14 +183,17 @@
     },
   };
 
-  /* ---------- hoja modal de detalle ---------- */
+  /* ---------- hoja modal ---------- */
+  let sheetOwner = null;
   Dash.sheet = {
-    open(html) { $('#sheet-body').innerHTML = html; $('#sheet').hidden = false; },
-    close() { $('#sheet').hidden = true; $('#sheet-body').innerHTML = ''; Dash.emit('sheet-closed'); },
+    open(html, owner) { sheetOwner = owner || null; $('#sheet-body').innerHTML = html; $('#sheet').hidden = false; },
+    update(html, owner) { if (Dash.sheet.isOpen && sheetOwner === owner) $('#sheet-body').innerHTML = html; },
+    close() { $('#sheet').hidden = true; $('#sheet-body').innerHTML = ''; sheetOwner = null; Dash.emit('sheet-closed'); },
     get isOpen() { return !$('#sheet').hidden; },
+    get owner() { return sheetOwner; },
   };
 
-  Dash.util = { $, esc, clamp, bytes, rate, duration, ago, time, level, levelColor, sparkline, STATUS };
-  Dash.icons = icons;
+  Dash.util = { $, esc, clamp, bytes, rate, compact, number, duration, ago, time, toEpoch, level, levelColor, sparkline,
+    checkText, checkLevel, runLevel, runText, setup };
   window.Dash = Dash;
 })();

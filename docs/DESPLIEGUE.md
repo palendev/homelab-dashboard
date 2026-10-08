@@ -1,0 +1,95 @@
+# Despliegue: LXC en LAB01 + mini PC como visor
+
+```
+                        ┌──────────── Proxmox LAB01 ─────────────┐
+ Internet / LAN  ◄──────┤  CT homelab-panel (Debian, 1 vCPU,      │
+ (páginas, APIs,        │  512 MB) · python3 server.py :8080      │
+  GitHub, YouTube)      │  /etc/homelab-panel/{config.json,       │
+                        │                      secrets.env}       │
+                        └───────────────▲─────────────────────────┘
+                                        │ http://IP-DEL-CT:8080
+                        ┌───────────────┴──────────┐   HDMI    ┌──────────────────────────┐
+                        │ mini PC (Debian 13)    ├──────────►│ Wisecoco 7,84″ 1280×400  │
+                        │ cage + Chromium --kiosk  │◄──────────┤ táctil · rack 10″ 2U     │
+                        └──────────────────────────┘  USB-C    └──────────────────────────┘
+                                                     (táctil + alimentación)
+```
+
+El panel (servidor y datos) vive en el **LXC**: se puede probar desde cualquier navegador de la red antes de que llegue la mini PC. La mini PC solo abre el navegador a pantalla completa.
+
+## 1. Crear el LXC en LAB01 (una vez)
+
+En el shell del nodo (web de Proxmox → LAB01 → Shell), como root:
+
+```bash
+# El repo es privado: cuando pida contraseña, usa un token de GitHub con "Contents: Read-only".
+git clone https://github.com/palendev/dashboard-homelab-jmts.git /root/dashboard-homelab-jmts
+cd /root/dashboard-homelab-jmts
+bash deploy/lxc/crear-lxc.sh
+```
+
+El script:
+
+1. Descarga la plantilla de Debian 13 (o 12) si no está.
+2. Crea el CT `homelab-panel` sin privilegios (1 vCPU, 512 MB, 4 GB, arranque automático, etiquetas `homelab;panel`).
+3. Instala `python3`, copia el panel, crea el servicio `homelab-panel` y comprueba que responde.
+4. Crea el usuario `panel@pve` con rol **PVEAuditor** (solo lectura) y su token, y los deja en `secrets.env` del CT. La pestaña Proxmox funciona desde el primer momento.
+
+Opciones (variables antes del comando): `CTID=130`, `IP=192.168.1.30/24 GW=192.168.1.1` (IP fija en vez de DHCP), `ALMACEN=ssd-empresa`, `PUENTE=vmbr0`, `CREAR_TOKEN=0` (no tocar usuarios de Proxmox).
+
+Al terminar imprime la URL, por ejemplo `http://192.168.1.30:8080`. **Reserva esa IP en el router** (o usa `IP=` fija).
+
+## 2. Poner los secretos
+
+```bash
+pct enter <CTID>
+nano /etc/homelab-panel/secrets.env      # tokens (ver comentarios dentro del archivo)
+nano /etc/homelab-panel/config.json      # páginas, APIs, repos, canal
+systemctl restart homelab-panel
+journalctl -u homelab-panel -f           # registro en vivo
+```
+
+| Secreto | De dónde sale | Lo usa |
+|---|---|---|
+| `PROXMOX_URL`, `PROXMOX_TOKEN` | Los pone `crear-lxc.sh` | Pestaña Proxmox, check "Proxmox API" |
+| `API_WEB_TOKEN` | `.env` del Sistema en la VM 105 (`~/jmts/sistema-jmts/.env`) | API "Sistema · API web" |
+| `AGENTE_TOKEN` | Mismo `.env` | API "Sistema · agente de impresión" |
+| `GITHUB_TOKEN` | GitHub → token de grano fino, repos del panel, **Actions: Read-only** + Metadata | Pestaña Workflows, check "GitHub API" |
+| `YOUTUBE_API_KEY` | Google Cloud → API key restringida a **YouTube Data API v3** | Pestaña Canal, check "YouTube Data API" |
+
+La VM 105 solo acepta el puerto 3000 desde `192.168.1.0/24` (ufw). El CT está en esa red, así que las APIs del Sistema se pueden comprobar por IP local.
+
+La **pantalla Ajustes → Conexiones** del panel dice qué integración funciona, cuál falta y por qué (token rechazado, sin permiso, falta el secreto…).
+
+## 3. Preparar la mini PC (cuando llegue)
+
+1. Debian 13 sin escritorio (igual que en `sistema-jmts/docs/VISOR.md`). Si ya tiene el puente de impresoras, se queda: el kiosco convive con él.
+2. Conecta la pantalla: **HDMI** para la imagen y **USB-C** a la mini PC para el táctil y la alimentación.
+3. En la mini PC:
+
+   ```bash
+   git clone https://github.com/palendev/dashboard-homelab-jmts.git
+   cd dashboard-homelab-jmts
+   sudo sh deploy/visor/kiosco.sh http://IP-DEL-CT:8080
+   sudo reboot
+   ```
+
+Arranca sola en el panel a pantalla completa. Si Chromium se cierra, vuelve a abrirse a los 3 s.
+
+- **Brillo**: pulsación corta del botón trasero de la pantalla. **Girar 180°**: pulsación larga.
+- De 22:00 a 07:00 el panel se atenúa tras 1 min sin uso; el primer toque solo despierta.
+- Cambiar la URL: vuelve a correr `kiosco.sh` con la nueva.
+
+## 4. Actualizar
+
+En LAB01:
+
+```bash
+cd /root/dashboard-homelab-jmts && bash deploy/lxc/actualizar.sh
+```
+
+Hace `git pull`, copia al CT y reinstala sin tocar `config.json` ni `secrets.env`. En la mini PC: **Ajustes → Recargar** (o esperar al siguiente reinicio).
+
+## Probar sin nada configurado
+
+Desde cualquier navegador: `http://IP-DEL-CT:8080/?demo` (todo bien), `?demo=alert` (con fallos) o `?demo=vacio` (integraciones sin configurar).

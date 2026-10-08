@@ -1,80 +1,84 @@
-# Dashboard para mini PC
+# Panel HomeLab JMTS · aplicación
 
-Panel web ligero, pensado para alojarse en Linux en la mini PC y mostrarse en la pantalla táctil WISECO de rack 2U (7,84″, 1280×400, formato 32:9). Usa únicamente Python 3 y la biblioteca estándar: no necesita base de datos, Node.js ni dependencias externas.
+Servidor (`server.py`) + interfaz táctil (`static/`). Pensado para la pantalla Wisecoco 7,84″ **1280×400**; también se ve bien en 1024×600 y en el móvil.
+
+## Ejecutar en local
+
+```sh
+python3 server.py                     # http://localhost:8080
+python3 -m unittest discover tests    # pruebas
+```
+
+Sin `config.json`, el panel arranca vacío. Para verlo con datos: `?demo`, `?demo=alert` o `?demo=vacio`. `?tab=proxmox` abre una pestaña concreta.
+
+En producción la configuración vive en `/etc/homelab-panel/` (ver [`../docs/DESPLIEGUE.md`](../docs/DESPLIEGUE.md)). En local, pon `config.json` y `secrets.env` en esta carpeta; git los ignora.
 
 ## Uso táctil
 
-- **Rail izquierdo**: Inicio, Servicios, Sistema, Actividad y Ajustes. Un número rojo indica servicios con fallos.
-- **Deslizar** a izquierda/derecha sobre el contenido cambia de pestaña.
-- **Tocar un resumen lleva a su detalle**: el estado general abre los servicios con fallos, cada servicio abre una hoja con su gráfica de latencia y el botón *Revisar ahora*.
-- El botón ⟳ de la barra superior fuerza una comprobación inmediata.
-- Tras 2 minutos sin uso vuelve a Inicio; de 22:00 a 07:00 la pantalla se atenúa y el primer toque solo la despierta (configurable en Ajustes).
+- **Rail izquierdo**: Inicio, Páginas, APIs, Workflows, Proxmox, Canal y Actividad. El número rojo/ámbar es la cantidad de fallos o avisos.
+- **⚙** abre Ajustes. **⟳** fuerza una revisión de todo.
+- **Tocar un resumen lleva a su detalle**: el estado general y la píldora de arriba abren el primer problema. Cada página, API, workflow o VM abre una hoja con los datos.
+- **Deslizar** a izquierda o derecha cambia de pestaña.
+- Tras 2 minutos sin uso vuelve a Inicio. De 22:00 a 07:00 se atenúa (configurable en Ajustes).
 
-Para diseñar sin servidor ni red: `?demo` (todo bien) o `?demo=alert` (con caídas). `?tab=sistema` abre una pestaña concreta.
+## config.json
 
-## Arranque rápido
+Parte de [`config.example.json`](config.example.json), que ya trae los servicios de JMTS.
 
-```sh
-cd panel
-python3 server.py
-```
-
-Abre `http://IP-DEL-VISOR:8080` desde un equipo de la misma red. Para mantenerlo ejecutándose, instala el servicio systemd de abajo.
-
-Con la pantalla conectada a la mini PC, abre el panel en el navegador local a pantalla completa, por ejemplo: `chromium --kiosk http://127.0.0.1:8080`. Selecciona 1280×400 en la configuración de pantalla del sistema.
-
-## Configurar los servicios
-
-Edita `services.json` con los servicios que quieras vigilar (parte de `services.example.json`):
+### checks: páginas y APIs
 
 ```json
-[
-  {"name": "Proxmox", "url": "https://proxmox.lan:8006", "group": "Infraestructura", "description": "Host principal", "critical": true, "verify_tls": false},
-  {"name": "TrueNAS", "url": "http://truenas.lan", "group": "Infraestructura"}
-]
+{"id": "api-web", "kind": "api", "name": "Sistema · API web",
+ "url": "http://192.168.1.242:3000/api/web/sitio",
+ "headers": {"Authorization": "Bearer ${API_WEB_TOKEN}"}, "expect": 200,
+ "group": "Sistema JMTS", "description": "Token de la web", "critical": true}
 ```
 
 | Campo | Uso |
 |---|---|
-| `name`, `url` | Obligatorios. Solo `http://` y `https://`. |
-| `group` | Agrupa los filtros de la pestaña Servicios (por defecto `General`). |
-| `description` | Texto corto bajo el nombre. |
-| `critical` | Marca el servicio como crítico en Inicio y lo ordena primero. |
-| `verify_tls` | `false` para certificados autofirmados (Proxmox, TrueNAS…). |
+| `kind` | `page` (pestaña Páginas) o `api` (pestaña APIs). |
+| `name`, `url` | Obligatorios. `http://` o `https://`. Admite `${SECRETO}`. |
+| `headers` | Cabeceras; los valores admiten `${SECRETO}`. Se marcan con 🔑 y nunca se envían al navegador. |
+| `expect` | Código HTTP esperado (número o lista). |
+| `method` | `GET` por defecto. |
+| `group`, `description` | Filtros y texto bajo el nombre. |
+| `critical` | Se ordena primero y se marca en el detalle. |
+| `verify_tls` | `false` para certificados autofirmados (Proxmox, NPM…). |
+| `id` | Fijo y único: mantiene el historial si cambias el nombre. |
 
-El servidor comprueba todas las URLs en paralelo y en segundo plano cada 30 segundos (`PANEL_CHECK_INTERVAL`), guarda el historial reciente y registra cada caída y recuperación en la pestaña Actividad. Cualquier respuesta HTTP menor que 500 cuenta como disponible, porque páginas protegidas con inicio de sesión también responden correctamente. Los cambios en `services.json` se aplican en la siguiente ronda, sin reiniciar.
+Estados:
 
-Las métricas de CPU, memoria, red, temperatura y tiempo encendido se leen de Linux en la mini PC. Por defecto se muestra el disco `/`; para ver más, `PANEL_DISKS=/,/mnt/nas`. Las comprobaciones de red salen desde la mini PC.
+| Estado | Cuándo |
+|---|---|
+| **En línea** | Responde. En páginas, un login (401/403) también cuenta como en línea. |
+| **Caído** | Sin respuesta, tiempo agotado o error 5xx. |
+| **Sin permiso** | APIs: 401/403. El token falla o le faltan permisos. |
+| **Respuesta rara** | Respondió algo distinto de `expect`. |
+| **Falta secreto** | Un `${SECRETO}` no está en `secrets.env`. |
+| **Revisar URL** | La URL está mal escrita. |
 
-Pruebas: `python3 -m unittest discover tests`.
+Se comprueba todo en paralelo cada 30 s (`PANEL_CHECK_INTERVAL`). Los cambios en `checks` se aplican en la siguiente ronda, sin reiniciar.
 
-## Instalar como servicio
+### Integraciones
 
-Copia esta carpeta a `/opt/homelab-panel` y crea `/etc/systemd/system/homelab-panel.service`:
-
-```ini
-[Unit]
-Description=Dashboard de homelab para mini PC
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-Type=simple
-WorkingDirectory=/opt/homelab-panel
-ExecStart=/usr/bin/python3 /opt/homelab-panel/server.py
-Restart=on-failure
-RestartSec=3
-User=www-data
-Group=www-data
-NoNewPrivileges=true
-ProtectSystem=strict
-ProtectHome=true
-PrivateTmp=true
-
-[Install]
-WantedBy=multi-user.target
+```json
+"proxmox": {"url": "${PROXMOX_URL}", "token": "${PROXMOX_TOKEN}", "verify_tls": false},
+"github":  {"token": "${GITHUB_TOKEN}", "repos": ["palendev/sistema-jmts", "palendev/jmts-web"]},
+"youtube": {"api_key": "${YOUTUBE_API_KEY}", "channel": "@JordanTHRD"}
 ```
 
-Luego ejecuta `sudo systemctl daemon-reload && sudo systemctl enable --now panel`.
+Cada una se consulta en segundo plano: Proxmox cada 15 s, GitHub cada 2 min y YouTube cada 30 min. Si una falta o tiene `"enabled": false`, su pestaña muestra los pasos para conectarla.
 
-El servidor escucha en `0.0.0.0:8080` para que otros equipos de la LAN puedan abrir el panel. Limita el puerto a tu red local con el firewall del equipo. Puedes cambiar host y puerto con `PANEL_HOST` y `PANEL_PORT`. Para una instalación pública, colócalo detrás de un proxy con autenticación.
+### secrets.env
+
+`CLAVE=valor`, uno por línea (ver [`secrets.env.example`](secrets.env.example)). Tras cambiarlo: `systemctl restart homelab-panel`.
+
+### Variables de entorno
+
+`PANEL_HOST` (0.0.0.0), `PANEL_PORT` (8080), `PANEL_CONFIG`, `PANEL_SECRETS`, `PANEL_CHECK_INTERVAL` (30), `PANEL_CHECK_TIMEOUT` (6), `PANEL_DISKS` (`/`). También se aceptan los nombres antiguos `PANEL_*`.
+
+## Seguridad
+
+- Solo se sirve `static/`: `server.py`, `config.json` y `secrets.env` no se pueden descargar.
+- Los tokens nunca llegan al navegador. La API devuelve la URL de cada check sin expandir (con `${…}`), y nunca sus cabeceras.
+- El panel no tiene login: es para la LAN. No lo publiques en Internet sin un proxy con autenticación (p. ej. Cloudflare Access).

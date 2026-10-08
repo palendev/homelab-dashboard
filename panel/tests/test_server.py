@@ -1,4 +1,4 @@
-"""Pruebas rápidas del servidor. Ejecutar desde panel/: python3 -m unittest discover tests"""
+"""Pruebas del servidor. Ejecutar desde panel/: python3 -m unittest discover tests"""
 
 import json
 import os
@@ -6,11 +6,34 @@ import sys
 import tempfile
 import threading
 import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.request import Request, urlopen
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import server  # noqa: E402
+
+
+class Fake(BaseHTTPRequestHandler):
+    """Servidor de pruebas: /ok 200, /secreto exige 'Bearer bueno', /roto 500, /login 401."""
+
+    def do_GET(self):
+        if self.path == "/secreto":
+            code = 200 if self.headers.get("Authorization") == "Bearer bueno" else 401
+        else:
+            code = {"/ok": 200, "/roto": 500, "/login": 401, "/nada": 404}.get(self.path, 404)
+        self.send_response(code)
+        self.end_headers()
+        self.wfile.write(b"{}")
+
+    def log_message(self, *args):
+        pass
+
+
+def start(handler):
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    return httpd, f"http://127.0.0.1:{httpd.server_address[1]}"
 
 
 class ConfigTests(unittest.TestCase):
@@ -19,30 +42,95 @@ class ConfigTests(unittest.TestCase):
             json.dump(data, fh)
         self.addCleanup(os.unlink, fh.name)
         server.CONFIG = Path(fh.name)
-        return server.read_services()
+        return server.read_checks()
 
-    def test_list_is_normalized(self):
-        services = self.load([{"name": "A", "url": "http://a"}, "basura", {"url": "http://b", "group": "G"}])
-        self.assertEqual([s["name"] for s in services], ["A", "http://b"])
-        self.assertEqual(services[0]["group"], "General")
-        self.assertEqual(services[1]["group"], "G")
-        self.assertFalse(services[0]["critical"])
-        self.assertTrue(services[0]["verify_tls"])
+    def test_checks_are_normalized(self):
+        checks = self.load({"checks": [{"name": "A", "url": "http://a"}, "basura", {"url": "http://b", "kind": "api", "group": "G"}]})
+        self.assertEqual([c["name"] for c in checks], ["A", "http://b"])
+        self.assertEqual([c["kind"] for c in checks], ["page", "api"])
+        self.assertEqual(checks[0]["group"], "General")
+        self.assertTrue(checks[0]["verify_tls"])
 
-    def test_object_form_and_explicit_id(self):
-        services = self.load({"services": [{"id": "npm", "name": "NPM", "url": "http://npm"}]})
-        self.assertEqual(services[0]["id"], "npm")
+    def test_legacy_services_list(self):
+        checks = self.load([{"name": "Viejo", "url": "http://v"}])
+        self.assertEqual(checks[0]["kind"], "page")
 
-    def test_invalid_url(self):
-        self.assertEqual(server.check_service({"url": "ftp://x"})[0], "invalid")
+    def test_example_config_is_valid(self):
+        server.CONFIG = Path(__file__).resolve().parents[1] / "config.example.json"
+        config = server.read_config()
+        checks = server.read_checks(config)
+        self.assertTrue(any(c["kind"] == "api" for c in checks))
+        self.assertEqual(len({c["id"] for c in checks}), len(checks), "ids repetidos")
+        for key in ("proxmox", "github", "youtube"):
+            self.assertIn(key, config)
+
+    def test_expand_reports_missing(self):
+        os.environ["PANEL_TEST_OK"] = "x"
+        self.assertEqual(server.expand("a${PANEL_TEST_OK}b"), ("axb", []))
+        self.assertEqual(server.expand("${PANEL_TEST_NO}")[1], ["PANEL_TEST_NO"])
+
+
+class CheckTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.httpd, cls.base = start(Fake)
+        os.environ["PANEL_TEST_TOKEN"] = "bueno"
+        os.environ["PANEL_TEST_MALO"] = "malo"
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.httpd.shutdown()
+
+    def run_check(self, **item):
+        return server.run_check(server.read_checks({"checks": [item]})[0])
+
+    def test_page_states(self):
+        self.assertEqual(self.run_check(url=self.base + "/ok")[0], "up")
+        self.assertEqual(self.run_check(url=self.base + "/login")[0], "up")   # login = página viva
+        self.assertEqual(self.run_check(url=self.base + "/roto")[0], "down")
+
+    def test_api_permissions(self):
+        ok = self.run_check(kind="api", url=self.base + "/secreto", headers={"Authorization": "Bearer ${PANEL_TEST_TOKEN}"}, expect=200)
+        bad = self.run_check(kind="api", url=self.base + "/secreto", headers={"Authorization": "Bearer ${PANEL_TEST_MALO}"}, expect=200)
+        missing = self.run_check(kind="api", url=self.base + "/secreto", headers={"Authorization": "Bearer ${PANEL_TEST_FALTA}"})
+        self.assertEqual(ok[0], "up")
+        self.assertEqual((bad[0], bad[2]), ("auth", 401))
+        self.assertEqual(missing[0], "config")
+        self.assertIn("PANEL_TEST_FALTA", missing[3])
+
+    def test_api_unexpected_and_invalid(self):
+        self.assertEqual(self.run_check(kind="api", url=self.base + "/nada", expect=200)[0], "degraded")
+        self.assertEqual(self.run_check(url="ftp://x")[0], "invalid")
+        self.assertEqual(self.run_check(url="http://127.0.0.1:1/")[0], "down")
+
+
+class IntegrationTests(unittest.TestCase):
+    def test_unconfigured_integration(self):
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as fh:
+            json.dump({"checks": []}, fh)
+        self.addCleanup(os.unlink, fh.name)
+        server.CONFIG = Path(fh.name)
+        gh = server.GitHub()
+        gh.poll()
+        self.assertFalse(gh.snapshot()["configured"])
+
+    def test_missing_secret_is_reported(self):
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as fh:
+            json.dump({"proxmox": {"url": "https://x:8006", "token": "${PANEL_TEST_SIN_TOKEN}"}}, fh)
+        self.addCleanup(os.unlink, fh.name)
+        server.CONFIG = Path(fh.name)
+        pve = server.Proxmox()
+        pve.poll()
+        snap = pve.snapshot()
+        self.assertTrue(snap["configured"])
+        self.assertFalse(snap["ok"])
+        self.assertIn("PANEL_TEST_SIN_TOKEN", snap["error"])
 
 
 class ApiTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.httpd = server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
-        cls.base = f"http://127.0.0.1:{cls.httpd.server_address[1]}"
-        threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
+        cls.httpd, cls.base = start(server.Handler)
 
     @classmethod
     def tearDownClass(cls):
@@ -56,15 +144,18 @@ class ApiTests(unittest.TestCase):
         status, body = self.get("/api/status")
         data = json.loads(body)
         self.assertEqual(status, 200)
-        for key in ("host", "cpu", "memory", "disks", "net", "history", "services", "summary", "events", "version"):
+        for key in ("version", "host", "panel", "checks", "summary", "integrations", "events"):
             self.assertIn(key, data)
-        for key in ("total", "up", "down", "critical_down", "last_check", "interval"):
+        for key in ("page", "api", "last_check", "interval"):
             self.assertIn(key, data["summary"])
+        self.assertEqual(set(data["integrations"]), {"proxmox", "github", "youtube"})
 
     def test_static_and_private_files(self):
         self.assertEqual(self.get("/")[0], 200)
-        with self.assertRaises(Exception):
-            self.get("/server.py")
+        self.assertEqual(self.get("/fonts/Geist-Variable.woff2")[0], 200)
+        for private in ("/server.py", "/config.example.json", "/../server.py"):
+            with self.assertRaises(Exception):
+                self.get(private)
 
     def test_check_trigger(self):
         with urlopen(Request(self.base + "/api/check", method="POST"), timeout=5) as r:
