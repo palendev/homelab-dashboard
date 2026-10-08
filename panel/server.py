@@ -16,8 +16,10 @@ del entorno o de secrets.env. El contrato de la API está en WORKSHEET.md §4.
 from __future__ import annotations
 
 import json
+import hmac
 import os
 import re
+import secrets
 import shutil
 import socket
 import ssl
@@ -434,7 +436,7 @@ class Integration(threading.Thread):
         super().__init__(daemon=True, name=self.key)
         self.lock = threading.Lock()
         self.wake = threading.Event()
-        self.result = {"configured": False, "ok": None, "error": None, "hint": None, "updated_at": None, "data": None}
+        self.result = {"configured": False, "enabled": False, "ok": None, "error": None, "hint": None, "updated_at": None, "data": None}
 
     def settings(self):
         value = read_config().get(self.key)
@@ -447,7 +449,7 @@ class Integration(threading.Thread):
         cfg = self.settings()
         if not cfg:
             with self.lock:
-                self.result = {"configured": False, "ok": None, "error": None, "hint": None, "updated_at": time.time(), "data": None}
+                self.result = {"configured": False, "enabled": False, "ok": None, "error": None, "hint": None, "updated_at": time.time(), "data": None}
             return
         try:
             update = {"ok": True, "error": None, "hint": None, "data": self.fetch(cfg)}
@@ -456,7 +458,7 @@ class Integration(threading.Thread):
         except (URLError, TimeoutError, OSError) as error:
             update = {"ok": False, "error": f"Sin conexión: {getattr(error, 'reason', error)}", "hint": None}
         with self.lock:
-            self.result = {**self.result, **update, "configured": True, "updated_at": time.time()}
+            self.result = {**self.result, **update, "configured": True, "enabled": True, "updated_at": time.time()}
 
     def run(self):
         while True:
@@ -480,6 +482,53 @@ class Proxmox(Integration):
     def __init__(self):
         super().__init__()
         self.guest_status = {}
+        self.guest_ips = {}
+        self.ips_refreshed_at = 0
+
+    @staticmethod
+    def _ip_values(data):
+        found = set()
+        def visit(value):
+            if isinstance(value, dict):
+                for key, child in value.items():
+                    if key == "ip-address" and isinstance(child, str):
+                        candidate = child.split("/", 1)[0]
+                        if re.fullmatch(r"\d{1,3}(?:\.\d{1,3}){3}", candidate) and not candidate.startswith(("127.", "169.254.")):
+                            found.add(candidate)
+                    visit(child)
+            elif isinstance(value, list):
+                for child in value:
+                    visit(child)
+        visit(data)
+        return sorted(found)
+
+    def _guest_ips(self, base, token, guest):
+        headers = {"Authorization": f"PVEAPIToken={token}"}
+        root = f"{base.rstrip('/')}/api2/json/nodes/{guest['node']}/{guest['type']}/{guest['vmid']}"
+        routes = [f"{root}/interfaces"] if guest["type"] == "lxc" else [f"{root}/agent/network-get-interfaces"]
+        for route in routes:
+            try:
+                code, data, _ = http_json(route, headers, False, timeout=3)
+                if code == 200:
+                    ips = self._ip_values(data)
+                    if ips:
+                        return ips
+            except (URLError, OSError, TimeoutError):
+                pass
+        try:
+            code, data, _ = http_json(f"{root}/config", headers, False, timeout=3)
+            if code == 200:
+                config = (data or {}).get("data") or {}
+                values = []
+                if guest["type"] == "lxc" and config.get("ip"):
+                    values.extend(re.findall(r"\d{1,3}(?:\.\d{1,3}){3}", config["ip"]))
+                for key, value in config.items():
+                    if key.startswith("ipconfig") and isinstance(value, str):
+                        values.extend(re.findall(r"(?:^|,)ip=([^,/]+)", value))
+                return sorted({v for v in values if re.fullmatch(r"\d{1,3}(?:\.\d{1,3}){3}", v) and not v.startswith(("127.", "169.254."))})
+        except (URLError, OSError, TimeoutError):
+            pass
+        return []
 
     def fetch(self, cfg):
         base, token = require(cfg, "url", "token")
@@ -502,6 +551,13 @@ class Proxmox(Integration):
                 storage.append({k: r.get(k) for k in ("storage", "node", "disk", "maxdisk", "shared", "plugintype")})
         guests.sort(key=lambda g: (g["status"] != "running", g.get("vmid") or 0))
         nodes.sort(key=lambda n: n.get("node") or "")
+        if time.time() - self.ips_refreshed_at >= 120:
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                values = list(pool.map(lambda g: (f"{g['node']}/{g['vmid']}", self._guest_ips(base, token, g)), guests))
+            self.guest_ips = dict(values)
+            self.ips_refreshed_at = time.time()
+        for guest in guests:
+            guest["ips"] = self.guest_ips.get(f"{guest['node']}/{guest['vmid']}", [])
         for g in guests:  # eventos de arranque / parada
             ref = f"{g['node']}/{g['vmid']}"
             before = self.guest_status.get(ref)
@@ -601,6 +657,11 @@ SAMPLER = SystemSampler()
 CHECKS = CheckMonitor()
 INTEGRATIONS = [Proxmox(), GitHub(), YouTube()]
 BOOT_TIME = boot_time()
+ACTION_LOCK = threading.Lock()
+ACTION_SESSIONS = {}
+PIN_FAILS = deque()
+PIN_BLOCKED_UNTIL = 0
+SHUTDOWN_SENT = {}
 
 
 def trigger_all():
@@ -660,10 +721,98 @@ class Handler(SimpleHTTPRequestHandler):
         super().do_GET()
 
     def do_POST(self):
-        if self.path.split("?", 1)[0] == "/api/check":
+        path = self.path.split("?", 1)[0]
+        if path == "/api/check":
             trigger_all()
             return self.send_json({"ok": True}, 202)
+        if path in ("/api/unlock", "/api/action", "/api/lock"):
+            return self.handle_panel_action(path)
         self.send_error(404)
+
+    def handle_panel_action(self, path):
+        global PIN_BLOCKED_UNTIL
+        if self.headers.get("X-Panel") != "1":
+            return self.send_json({"error": "Cabecera X-Panel requerida"}, 403)
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            return self.send_json({"error": "Longitud inválida"}, 400)
+        if length < 1 or length > 4096:
+            return self.send_json({"error": "Cuerpo inválido"}, 413)
+        try:
+            body = json.loads(self.rfile.read(length))
+        except (ValueError, UnicodeDecodeError):
+            return self.send_json({"error": "JSON inválido"}, 400)
+        if not isinstance(body, dict):
+            return self.send_json({"error": "JSON inválido"}, 400)
+        if path == "/api/lock":
+            with ACTION_LOCK:
+                ACTION_SESSIONS.pop(str(body.get("token", "")), None)
+            return self.send_json({"ok": True})
+        pin = os.environ.get("PANEL_PIN", "")
+        if not pin:
+            return self.send_json({"error": "Configura PANEL_PIN en secrets.env"}, 503)
+        now = time.time()
+        if path == "/api/unlock":
+            with ACTION_LOCK:
+                if now < PIN_BLOCKED_UNTIL:
+                    return self.send_json({"error": "Demasiados intentos; espera 5 minutos"}, 429)
+                if not hmac.compare_digest(str(body.get("pin", "")), pin):
+                    PIN_FAILS.append(now)
+                    while PIN_FAILS and PIN_FAILS[0] < now - 300:
+                        PIN_FAILS.popleft()
+                    if len(PIN_FAILS) >= 5:
+                        PIN_BLOCKED_UNTIL = now + 300
+                        PIN_FAILS.clear()
+                    return self.send_json({"error": "PIN incorrecto"}, 401)
+                PIN_FAILS.clear()
+                token = secrets.token_urlsafe(32)
+                ACTION_SESSIONS.clear()
+                ACTION_SESSIONS[token] = now + 300
+            return self.send_json({"token": token, "expires_in": 300})
+
+        token = str(body.get("token", ""))
+        with ACTION_LOCK:
+            expiry = ACTION_SESSIONS.get(token)
+            if not expiry or expiry < now:
+                ACTION_SESSIONS.pop(token, None)
+                return self.send_json({"error": "Desbloquea el panel con tu PIN"}, 401)
+        if body.get("kind") != "proxmox.power":
+            return self.send_json({"error": "Acción no permitida"}, 400)
+        op = body.get("op")
+        if op not in ("start", "shutdown", "reboot", "stop"):
+            return self.send_json({"error": "Operación no permitida"}, 400)
+        try:
+            vmid = int(body.get("vmid"))
+        except (TypeError, ValueError):
+            return self.send_json({"error": "VMID inválido"}, 400)
+        proxmox = next((i for i in INTEGRATIONS if i.key == "proxmox"), None)
+        status = proxmox.snapshot() if proxmox else {}
+        guests = (status.get("data") or {}).get("guests") or []
+        guest = next((g for g in guests if g["vmid"] == vmid and g["node"] == body.get("node")), None)
+        if not guest:
+            return self.send_json({"error": "El guest no aparece en el último sondeo"}, 409)
+        shutdown_key = f"{guest['node']}/{vmid}"
+        if op == "stop" and (body.get("confirmed_force") is not True or now - SHUTDOWN_SENT.get(shutdown_key, 0) < 60 or guest.get("status") != "running"):
+            return self.send_json({"error": "El apagado ordenado debe seguir pendiente durante 60 segundos antes de forzar"}, 409)
+        if vmid in (read_config().get("proxmox", {}).get("protected") or []) and body.get("critical_confirm") is not True:
+            return self.send_json({"error": "Confirma la acción crítica manteniendo pulsado 2 segundos"}, 409)
+        base, api_token = require(read_config().get("proxmox", {}), "url", "token")
+        endpoint = f"{base.rstrip('/')}/api2/json/nodes/{guest['node']}/{guest['type']}/{vmid}/status/{op}"
+        try:
+            code, _, _ = http(endpoint, {"Authorization": f"PVEAPIToken={api_token}"}, False, method="POST")
+        except (URLError, OSError, TimeoutError) as error:
+            return self.send_json({"error": f"Proxmox no responde: {error}"}, 502)
+        if code not in (200, 201, 202):
+            return self.send_json({"error": f"Proxmox devolvió HTTP {code}"}, 502)
+        if op == "shutdown":
+            SHUTDOWN_SENT[shutdown_key] = now
+        elif op in ("stop", "start", "reboot"):
+            SHUTDOWN_SENT.pop(shutdown_key, None)
+        record_event("accion", f"{guest['node']}/{vmid}", f"{vmid} · {guest.get('name') or ''}",
+                     guest.get("status"), op, "warn", f"Acción solicitada: {op}")
+        print(f"Acción Proxmox {op}: {guest['node']}/{vmid}")
+        return self.send_json({"ok": True, "message": f"Acción {op} enviada a {vmid}"}, 202)
 
     def end_headers(self):
         if not self.path.startswith("/api/"):

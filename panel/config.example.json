@@ -10,7 +10,7 @@
 
     {"id": "npm-jmf", "kind": "page", "name": "jmfideliza.com", "url": "http://192.168.1.220/", "headers": {"Host": "jmfideliza.com"}, "group": "JM Fideliza", "description": "Vía NPM → VM 200 :3000", "critical": true},
     {"id": "npm-jmf-app", "kind": "page", "name": "app.jmfideliza.com", "url": "http://192.168.1.220/login", "headers": {"Host": "app.jmfideliza.com"}, "group": "JM Fideliza", "description": "Panel de negocios", "critical": true},
-    {"id": "npm-jmflu", "kind": "page", "name": "jmf.lu", "url": "http://192.168.1.220/s/INVALID", "headers": {"Host": "jmf.lu"}, "group": "JM Fideliza", "description": "Enlaces cortos de los QR"},
+    {"id": "npm-jmflu", "kind": "page", "name": "jmf.lu", "url": "http://192.168.1.220/", "headers": {"Host": "jmf.lu"}, "group": "JM Fideliza", "description": "Servicio local de enlaces cortos"},
     {"id": "vm200-web", "kind": "page", "name": "Fideliza web (directo)", "url": "http://192.168.1.251:3000/", "group": "JM Fideliza", "description": "VM 200 JMFIDELIZA · :3000"},
 
     {"id": "npm-jme", "kind": "page", "name": "JM Employee · panel", "url": "http://192.168.1.220/", "headers": {"Host": "jmemployee-control.palen.dev"}, "group": "JM Employee", "description": "Vía NPM → Core 192.168.1.253:8443", "critical": true},

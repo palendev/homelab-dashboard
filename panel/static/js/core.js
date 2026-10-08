@@ -165,12 +165,14 @@
     alert: p('<path d="M12 3 2 20h20L12 3z"/><path d="M12 10v4M12 17h.01"/>'),
     lock: p('<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>'),
     expand: p('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'),
+    eye: p('<path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="2.5"/>'),
+    eyeOff: p('<path d="m3 3 18 18M10.6 6.2A10.8 10.8 0 0 1 12 6c6.5 0 10 6 10 6a16 16 0 0 1-3.2 3.8M6.2 6.2C3.5 8 2 12 2 12s3.5 6 10 6c1 0 2-.2 2.9-.5"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>'),
     reload: p('<path d="M3 12a9 9 0 0 1 15.4-6.4L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15.4 6.4L3 16"/><path d="M3 21v-5h5"/>'),
   };
 
   /* ---------- ajustes de esta pantalla ---------- */
   const KEY = 'homelab-jmts-panel';
-  const settings = { autoHome: true, autoHomeMinutes: 2, nightDim: true, nightFrom: 22, nightTo: 7, pollSeconds: 5 };
+  const settings = { autoHome: true, autoHomeMinutes: 2, nightDim: true, nightFrom: 22, nightTo: 7, pollSeconds: 5, recording: false };
   try { Object.assign(settings, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (_) { /* sin storage */ }
   Dash.settings = settings;
   Dash.saveSettings = patch => {
@@ -191,13 +193,24 @@
       if (Dash.demo) return window.DashDemo.check();
       await fetch('/api/check', { method: 'POST' });
     },
+    async post(path, payload) {
+      if (Dash.demo) {
+        if (path === '/api/unlock' && payload.pin === '1234') return { token: 'demo-panel-token', expires_in: 300 };
+        if (path === '/api/action' && payload.token === 'demo-panel-token') return { ok: true, message: 'Acción simulada' };
+        throw new Error('PIN incorrecto');
+      }
+      const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Panel': '1' }, body: JSON.stringify(payload) });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
+      return data;
+    },
   };
 
   /* ---------- hoja modal ---------- */
   let sheetOwner = null;
   Dash.sheet = {
-    open(html, owner) { sheetOwner = owner || null; $('#sheet-body').innerHTML = html; $('#sheet').hidden = false; },
-    update(html, owner) { if (Dash.sheet.isOpen && sheetOwner === owner) $('#sheet-body').innerHTML = html; },
+    open(html, owner) { sheetOwner = owner || null; $('#sheet-body').innerHTML = html; $('#sheet').hidden = false; Dash.emit('sheet-render'); },
+    update(html, owner) { if (Dash.sheet.isOpen && sheetOwner === owner) { $('#sheet-body').innerHTML = html; Dash.emit('sheet-render'); } },
     close() { $('#sheet').hidden = true; $('#sheet-body').innerHTML = ''; sheetOwner = null; Dash.emit('sheet-closed'); },
     get isOpen() { return !$('#sheet').hidden; },
     get owner() { return sheetOwner; },

@@ -54,12 +54,12 @@
     [100, 'npm', 'lxc', 'running'], [101, 'opnsense-dns', 'lxc', 'running'], [102, 'hermes', 'lxc', 'running'],
     [103, 'homelab-panel', 'lxc', 'running'], [104, 'jmemployee-core', 'lxc', 'running'], [105, 'jmts', 'qemu', 'running'],
     [106, 'web-publica', 'lxc', 'running'], [110, 'truenas', 'qemu', 'running'], [120, 'win11-pruebas', 'qemu', 'stopped'], [200, 'JMFIDELIZA', 'qemu', 'running'],
-  ].map(([vmid, name, type, status]) => ({ vmid, name, type, status: alert && vmid === 106 ? 'stopped' : status, node: 'lab01',
+  ].map(([vmid, name, type, status], i) => ({ vmid, name, type, status: alert && vmid === 106 ? 'stopped' : status, node: 'lab01', ips: [`192.168.1.${30 + i}`],
     cpu: status === 'running' ? Math.random() * 0.2 : 0, maxcpu: type === 'qemu' ? 2 : 1, mem: status === 'running' ? (0.3 + Math.random()) * GB : 0,
     maxmem: (type === 'qemu' ? 4 : 1) * GB, uptime: 86400 * 9, tags: name === 'jmts' ? 'produccion;docker' : '' }));
 
-  const integ = (data, extra = {}) => empty ? { configured: false, ok: null, error: null, hint: null, updated_at: t0, data: null }
-    : { configured: true, ok: true, error: null, hint: null, updated_at: t0 - 40, data, ...extra };
+  const integ = (data, extra = {}) => empty ? { configured: false, enabled: false, ok: null, error: null, hint: null, updated_at: t0, data: null }
+    : { configured: true, enabled: true, ok: true, error: null, hint: null, updated_at: t0 - 40, data, ...extra };
 
   window.DashDemo = {
     async check() {},

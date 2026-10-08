@@ -5,6 +5,7 @@
   const toggles = [
     ['autoHome', 'Volver a Inicio', () => `Tras ${Dash.settings.autoHomeMinutes} min sin tocar la pantalla`],
     ['nightDim', 'Atenuar de noche', () => `${Dash.settings.nightFrom}:00 a ${Dash.settings.nightTo}:00 · tocar despierta`],
+    ['recording', 'Modo grabación', () => Dash.settings.recording ? 'IPs y MAC ocultas en pantalla' : 'Oculta IPs y MAC para grabar'],
   ];
   const NAMES = { proxmox: 'Proxmox', github: 'GitHub Actions', youtube: 'YouTube' };
 
@@ -18,6 +19,8 @@
             <div data-k="toggles" class="set-list"></div>
             <div class="sub" style="white-space:normal;line-height:1.5;margin-top:2px">Brillo: botón trasero de la pantalla (pulsación corta).
               Pulsación larga gira la imagen 180°.</div>
+            <div class="power-lock"><div class="row-main"><b>Acciones Proxmox</b><small data-k="lock-remaining">Bloqueadas</small></div>
+              <button class="btn danger" data-action="lock-panel" type="button">Bloquear ahora</button></div>
             <div class="actions" style="margin-top:auto">
               <button class="btn" data-action="fullscreen" type="button">${Dash.icons.expand} Completa</button>
               <button class="btn" data-action="reload" type="button">${Dash.icons.reload} Recargar</button>
@@ -41,10 +44,17 @@
       };
       paint();
       Dash.on('settings', paint);
+      const updateLock = () => {
+        const label = el.querySelector('[data-k="lock-remaining"]');
+        const remaining = Math.max(0, Math.ceil(((Dash.panelActions?.expiresAt?.() || 0) - Date.now()) / 1000));
+        label.textContent = remaining ? `Desbloqueadas · ${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')} restantes` : 'Bloqueadas';
+      };
+      updateLock(); setInterval(updateLock, 1000); Dash.on('panel-actions', updateLock);
       el.addEventListener('click', e => {
         const t = e.target.closest('[data-toggle]');
         if (t) Dash.saveSettings({ [t.dataset.toggle]: !Dash.settings[t.dataset.toggle] });
         const a = e.target.closest('[data-action]')?.dataset.action;
+        if (a === 'lock-panel') Dash.panelActions?.lock();
         if (a === 'reload') location.reload();
         if (a === 'fullscreen') document.fullscreenElement ? document.exitFullscreen?.() : document.documentElement.requestFullscreen?.();
         const go = e.target.closest('[data-go]');

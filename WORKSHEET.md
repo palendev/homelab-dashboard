@@ -82,6 +82,9 @@ Servidor: `SystemSampler` (2 s), `CheckMonitor` (30 s, paralelo, 120 puntos de h
 | GET | `/api/status` | Instantánea completa (abajo). |
 | GET | `/api/health` | `{"ok": true, "version": "3.0.0"}` |
 | POST | `/api/check` | `202` · revisa ya checks e integraciones. |
+| POST | `/api/unlock` | `X-Panel: 1` + `{"pin":"…"}` · sesión de acciones con PIN durante 5 min. |
+| POST | `/api/action` | `X-Panel: 1` + token de sesión · acciones Proxmox sobre guests del último sondeo. |
+| POST | `/api/lock` | `X-Panel: 1` + token · invalida la sesión de acciones. |
 
 ```jsonc
 {
@@ -107,15 +110,15 @@ Servidor: `SystemSampler` (2 s), `CheckMonitor` (30 s, paralelo, 120 puntos de h
     "last_check": 0, "checking": false, "interval": 30
   },
   "integrations": {                           // misma envoltura para todas
-    "proxmox": {"configured": true, "ok": true, "error": null, "hint": null, "updated_at": 0, "data": {
+    "proxmox": {"enabled": true, "configured": true, "ok": true, "error": null, "hint": null, "updated_at": 0, "data": {
       "latency": 38,
       "nodes":   [{"node": "LAB01", "status": "online", "cpu": 0.12, "maxcpu": 12, "mem": 0, "maxmem": 0, "disk": 0, "maxdisk": 0, "uptime": 0}],
-      "guests":  [{"vmid": 105, "name": "jmts", "type": "qemu|lxc", "node": "LAB01", "status": "running|stopped", "cpu": 0.1, "maxcpu": 2, "mem": 0, "maxmem": 0, "uptime": 0, "tags": "produccion;docker"}],
+      "guests":  [{"vmid": 105, "name": "jmts", "type": "qemu|lxc", "node": "LAB01", "status": "running|stopped", "cpu": 0.1, "maxcpu": 2, "mem": 0, "maxmem": 0, "uptime": 0, "tags": "produccion;docker", "ips": ["192.168.1.x"]}],
       "storage": [{"storage": "ssd-empresa", "node": "LAB01", "disk": 0, "maxdisk": 0, "shared": 0, "plugintype": "lvmthin"}]}},
-    "github": {…, "data": {"repos": [{"repo": "palendev/sistema-jmts", "access": true, "error": null, "workflows": [{
+    "github": {"enabled": false, "…", "data": {"repos": [{"repo": "palendev/sistema-jmts", "access": true, "error": null, "workflows": [{
       "id": 123, "name": "CI", "status": "completed|in_progress|queued", "conclusion": "success|failure|cancelled|…",
       "branch": "main", "event": "push", "number": 212, "title": "", "actor": "palendev", "started_at": "ISO", "updated_at": "ISO"}]}]}},
-    "youtube": {…, "data": {"title": "JordanTechRD", "handle": "@…", "subscribers": 0, "views": 0, "videos": 0,
+    "youtube": {"enabled": true, …, "data": {"title": "JordanTechRD", "handle": "@…", "subscribers": 0, "views": 0, "videos": 0,
       "latest": [{"id": "", "title": "", "published_at": "ISO", "views": 0, "likes": 0, "comments": 0}]}}
   },
   "events": [{"ts": 0, "source": "page|api|workflow|proxmox", "id": "api-web | repo#workflowId | LAB01/105",
@@ -123,7 +126,7 @@ Servidor: `SystemSampler` (2 s), `CheckMonitor` (30 s, paralelo, 120 puntos de h
 }
 ```
 
-Una integración sin bloque en `config.json` (o con `"enabled": false`) devuelve `configured: false` y `data: null`.
+Cada integración incluye `enabled`, que refleja su ajuste en `config.json`; si falta o está en falso, devuelve `configured: false` y `data: null`. Si está activada aunque falte un token, `enabled: true` y `configured: true`, para que la pestaña siga visible y explique el problema. Las IPs de los guests se actualizan cada 120 s; las demás métricas de Proxmox siguen cada 15 s.
 
 ## 5. Reglas de diseño (1280×400 táctil)
 
@@ -197,7 +200,7 @@ Estados: `pendiente` · `en curso` · `bloqueada` · `hecho`. *Sugerido* es solo
 |---|---|---|---|---|---|
 | T-00 | Base v2: pestañas táctiles, monitor en segundo plano, demo, tests y worksheet | Jordan | Jordan | hecho | |
 | T-00b | v3: marca JMTS, pestañas Páginas/APIs (permisos)/Workflows/Proxmox/Canal, integraciones, LXC y kiosco | Jordan | Jordan | hecho | Esta entrega. |
-| T-01 | **Crear el LXC en LAB01 con una IP fija libre** y dejarlo funcionando con datos reales (pasos abajo) | Codex | Codex | en curso | Rama `codex/panel-local`. IP `.30`, confirmada libre en el escaneo; Jordan pidió ajustar DHCP después. Reserva pendiente por certificado local de OPNsense. |
+| T-01 | **Crear el LXC en LAB01 con una IP fija libre** y dejarlo funcionando con datos reales (pasos abajo) | Codex | Codex | bloqueada | CT 111 activo en `192.168.1.30:8080`, MAC `AA:BB:CC:00:00:05`. Reserva DHCP pendiente; ya se reservaron los tokens de VM 105 vía QEMU Guest Agent. Checks anotados en §11. |
 | T-02 | **Probar `kiosco.sh` en la mini PC** con la pantalla: táctil por USB-C, modo 1280×400, arranque sin teclado | Codex | | bloqueada | Cuando llegue la mini PC. Si `cage` no elige 1280×400, forzar el modo con `wlr-randr`. |
 | T-03 | **Persistencia**: historial y eventos en SQLite (stdlib) para que sobrevivan reinicios; disponibilidad 24 h / 7 d | Codex | | pendiente | `/api/status` debe seguir leyendo de memoria. |
 | T-04 | **Checks avanzados**: palabra clave en el cuerpo, JSON (`"json": {"ok": true}`), TCP (`tcp://host:puerto`), ping | Codex | | pendiente | Retrocompatible con `checks`. |
@@ -206,12 +209,12 @@ Estados: `pendiente` · `en curso` · `bloqueada` · `hecho`. *Sugerido* es solo
 | T-07 | **Notificaciones** de caídas críticas (ntfy / Telegram) con antirrebote | Codex | | pendiente | Ver P-03. |
 | T-09 | **Más del Sistema JMTS**: impresoras (Brother, L3250, TM-m10, Polono) y su estado, cola de impresión | Jordan | | pendiente | Hace falta un endpoint de solo lectura en `sistema-jmts` (p. ej. `/api/panel/estado` con su token). |
 | T-10 | **JM Fideliza / JM Employee**: añadir sus dominios y endpoints de salud a `config.json` | Jordan | | pendiente | Ver P-02. |
-| T-11 | **Botones de encendido**: encender, apagar y reiniciar VMs y LXC desde el panel, con PIN | Codex | | pendiente | Jordan lo pidió explícitamente (control total). Diseño abajo. Hacerlo con el diseño de T-14. |
+| T-11 | **Botones de encendido**: encender, apagar y reiniciar VMs y LXC desde el panel, con PIN | Codex | Codex | hecho | Acciones PIN, apagado ordenado y forzado tras 60 s; bloqueo al instante y sesión de 5 min. Rol `PanelOperador` aplicado en LAB01. PIN generado dentro de `secrets.env`, fuera de Git. |
 | T-12 | **8.ª pestaña o más**: rail con scroll o pestaña "Más" | Jordan | | pendiente | Hacer cuando haga falta, no antes. |
-| T-13 | **IPs y modo grabación**: IP de cada VM/LXC en Proxmox y un interruptor "Modo grabación" que oculta todas las IPs | Codex | | pendiente | Especificación abajo. |
+| T-13 | **IPs y modo grabación**: IP de cada VM/LXC en Proxmox y un interruptor "Modo grabación" que oculta todas las IPs | Codex | Codex | en curso | 14/15 guests muestran IP detectada y el modo de grabación oculta IP/MAC en nodos de texto; QEMU 110 no tiene IP reportada por agente ni `ipconfig0`. |
 | T-14 | **Rediseño según las imágenes**: Jordan genera mockups con ChatGPT (prompt en `docs/PROMPT-IMAGENES.md`) y se implementa ese diseño | Jordan → Codex | | bloqueada | Esperar a que Jordan apruebe una imagen y la deje en `docs/diseno/`. |
-| T-15 | **Probar en el iPad**: Safari en horizontal y vertical, por IP. Añadir `apple-mobile-web-app-capable` e icono para "Añadir a pantalla de inicio" | Codex | | pendiente | Tras T-01. 1280×400 sigue mandando para la mini PC. |
-| T-16 | **Ocultar pestañas apagadas**: si `github` o `youtube` tienen `"enabled": false`, Workflows y Canal no salen en el rail | Codex | | pendiente | Hace falta exponer `enabled` en `integrations` (§4). |
+| T-15 | **Probar en el iPad**: Safari en horizontal y vertical, por IP. Añadir `apple-mobile-web-app-capable` e icono para "Añadir a pantalla de inicio" | Codex | Codex | bloqueada | Meta e icono listos; captura desktop a 1280×400. Falta el iPad real para validar Safari en ambas orientaciones. |
+| T-16 | **Ocultar pestañas apagadas**: si `github` o `youtube` tienen `"enabled": false`, Workflows y Canal no salen en el rail | Codex | Codex | hecho | `integrations.*.enabled` expuesto; Workflows/Canal se ocultan cuando la integración está apagada. |
 
 ### T-01 · pasos para crear el LXC (Codex)
 
@@ -291,7 +294,13 @@ Estados: `pendiente` · `en curso` · `bloqueada` · `hecho`. *Sugerido* es solo
 
 Formato: `AAAA-MM-DD · agente · tarea · resumen`. Lo más reciente arriba.
 
-- 2026-10-08 · Codex · T-01 · IP `.30` no responde al ping ni figura en configuraciones/neighbors de Proxmox; Jordan indicó usarla y ajustar DHCP después. LAB01 tiene la plantilla Debian 13 con Python 3 local; se adaptó `crear-lxc.sh` para no consultar mirrors ni descargar paquetes. Reserva OPNsense pendiente.
+- 2026-10-08 · Codex · T-16 · `enabled` ahora forma parte del estado de cada integración; Workflows y Canal se ocultan del rail cuando GitHub/YouTube están apagados. Estado validado en el CT (`false` para ambas).
+- 2026-10-08 · Codex · T-13 · El estado de Proxmox incluye IPs de guests y actualiza ese dato cada 120 s; 14 de 15 tienen dirección. Se ven en tarjeta y detalle; el escaneo central de texto también enmascara IP y MAC al activar el ojo. VM 110 no informó IP por interfaces/agente ni tiene `ipconfig0`; queda anotada.
+- 2026-10-08 · Codex · T-11 · Acciones PIN de 5 min, comparación constante, bloqueo tras 5 PIN fallidos, límites de cuerpo y `X-Panel`; encendido/apagado ordenado/reinicio, confirmación mantenida 2 s para 105/200 y opción de forzar apagado pasados 60 s. Se creó y aplicó `PanelOperador` con permisos de auditoría, energía y Guest Agent. Se generó `PANEL_PIN` localmente en `secrets.env`; desbloqueo, rechazo de guest inexistente, bloqueo inmediato y rechazo posterior se verificaron sin ejecutar una acción real.
+- 2026-10-08 · Codex · T-01 · QEMU Guest Agent de VM 105 permitió leer sus tokens sin exponerlos en la salida; instalados en `secrets.env` del CT con permisos 640. Checks `api-sistema-web`, `api-sistema-agente` y `api-proxmox` están en HTTP 200. Falta crear la reserva DHCP en OPNsense.
+- 2026-10-08 · Codex · T-15 · Añadidos metadatos de pantalla de inicio e icono local de 180×180. Chromium escritorio confirmó carga a 1280×400; falta Safari en iPad horizontal y vertical.
+- 2026-10-08 · Codex · T-01 · Creado CT 111 en LAB01, Debian 13/Python local, `192.168.1.30/24`, puerta `.1`, MAC `AA:BB:CC:00:00:05`; health responde. Reserva DHCP pendiente: en OPNsense, LAN → DHCP (Kea: Reservations; ISC: DHCPv4 → LAN → Static mappings; Dnsmasq: Hosts), crea entrada con MAC e IP `192.168.1.30`, guarda y aplica. Desde el CT: `.242:3000`, `.242:3100`, `.251:3000` y `.251:4000` devolvieron HTTP 200; `.220:80` y `.220:81` rechazaron conexión; token de Proxmox válido. La SSH directa a VM 105 rechazó la clave; los tokens se copiaron después por QEMU Guest Agent (ver entrada superior). No se consultó Internet.
+- 2026-10-08 · Codex · T-01 · IP `.30` no respondía al ping ni figuraba en configuraciones/neighbors de Proxmox; Jordan indicó usarla y ajustar DHCP después. LAB01 tiene la plantilla Debian 13 con Python 3 local; se adaptó `crear-lxc.sh` para no consultar mirrors ni descargar paquetes. Reserva OPNsense pendiente.
 - 2026-10-08 · Codex · T-01 · Reclamada en `codex/panel-local`, creada desde `rama/eloquent-hawking-9n1dfi`.
 
 - 2026-10-08 · Jordan · plan · Instrucciones de Jordan:

@@ -5,6 +5,7 @@
 
   Dash.registerTab({
     id: 'canal', label: 'Canal', icon: Dash.icons.play, order: 60, title: 'JordanTechRD · YouTube',
+    visibleWhen: d => !!d.integrations?.youtube?.enabled,
 
     mount(el) { el.innerHTML = '<div data-k="body" style="height:100%"></div>'; },
 

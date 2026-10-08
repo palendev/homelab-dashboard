@@ -8,6 +8,7 @@ import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib import error
 from urllib.request import Request, urlopen
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -122,6 +123,11 @@ class CheckTests(unittest.TestCase):
 
 
 class IntegrationTests(unittest.TestCase):
+    def test_proxmox_ips_exclude_loopback_and_link_local(self):
+        self.assertEqual(server.Proxmox._ip_values({"data": [
+            {"ip-addresses": [{"ip-address": "192.168.1.30"}, {"ip-address": "127.0.0.1"}, {"ip-address": "169.254.2.1"}]}
+        ]}), ["192.168.1.30"])
+
     def test_unconfigured_integration(self):
         with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as fh:
             json.dump({"checks": []}, fh)
@@ -130,6 +136,7 @@ class IntegrationTests(unittest.TestCase):
         gh = server.GitHub()
         gh.poll()
         self.assertFalse(gh.snapshot()["configured"])
+        self.assertFalse(gh.snapshot()["enabled"])
 
     def test_missing_secret_is_reported(self):
         with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as fh:
@@ -140,8 +147,39 @@ class IntegrationTests(unittest.TestCase):
         pve.poll()
         snap = pve.snapshot()
         self.assertTrue(snap["configured"])
+        self.assertTrue(snap["enabled"])
         self.assertFalse(snap["ok"])
         self.assertIn("PANEL_TEST_SIN_TOKEN", snap["error"])
+
+
+class ActionEndpointTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
+        cls.base = f"http://127.0.0.1:{cls.httpd.server_address[1]}"
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.httpd.shutdown()
+
+    def post(self, payload, header=True):
+        req = Request(self.base + "/api/unlock", data=json.dumps(payload).encode(), method="POST",
+                                     headers={"Content-Type": "application/json", **({"X-Panel": "1"} if header else {})})
+        try:
+            return urlopen(req, timeout=2)
+        except error.HTTPError as response:
+            return response
+
+    def test_unlock_requires_same_origin_header_and_pin(self):
+        old = os.environ.get("PANEL_PIN")
+        os.environ["PANEL_PIN"] = "246810"
+        self.addCleanup(lambda: os.environ.pop("PANEL_PIN", None) if old is None else os.environ.__setitem__("PANEL_PIN", old))
+        self.assertEqual(self.post({"pin": "246810"}, header=False).code, 403)
+        self.assertEqual(self.post({"pin": "000000"}).code, 401)
+        response = self.post({"pin": "246810"})
+        self.assertEqual(response.code, 200)
+        self.assertEqual(json.load(response)["expires_in"], 300)
 
 
 class ApiTests(unittest.TestCase):

@@ -34,14 +34,14 @@ PLANTILLA_VOLID="$(pveam list "$PLANTILLAS" | awk '$1 ~ /debian-(13|12)-standard
 [ -n "$PLANTILLA_VOLID" ] || { echo "No hay plantilla Debian 13/12 guardada en $PLANTILLAS. Cárgala localmente y vuelve a ejecutar."; exit 1; }
 PLANTILLA_PATH="$(pvesm path "$PLANTILLA_VOLID")"
 [ -f "$PLANTILLA_PATH" ] || { echo "No encuentro el archivo local $PLANTILLA_PATH."; exit 1; }
-tar --zstd -tf "$PLANTILLA_PATH" | grep -Eq '(^|/)usr/bin/python3$' || { echo "La plantilla local no contiene Python 3; no crearé un CT que requiera descargas."; exit 1; }
+tar --zstd -tf "$PLANTILLA_PATH" | grep -E '(^|/)usr/bin/python3$' >/dev/null || { echo "La plantilla local no contiene Python 3; no crearé un CT que requiera descargas."; exit 1; }
 echo "  $PLANTILLA_VOLID"
 
 RED="name=eth0,bridge=$PUENTE,ip=$IP"
 [ -n "$GW" ] && RED="$RED,gw=$GW"
 
 echo "» Creando CT $CTID ($NOMBRE)"
-pct create "$CTID" "$PLANTILLAS:vztmpl/$PLANTILLA" \
+pct create "$CTID" "$PLANTILLA_VOLID" \
   --hostname "$NOMBRE" --cores "$CORES" --memory "$RAM" --swap 256 \
   --rootfs "$ALMACEN:$DISCO" --net0 "$RED" \
   --unprivileged 1 --features nesting=1 --onboot 1 \
@@ -67,7 +67,9 @@ pct exec "$CTID" -- sh /opt/homelab-panel/src/deploy/instalar.sh
 if [ "$CREAR_TOKEN" = "1" ]; then
   echo "» Token de solo lectura para el panel (panel@pve!lectura)"
   pveum user list --output-format json | grep -q '"userid":"panel@pve"' || pveum user add panel@pve --comment "Panel HomeLab JMTS (solo lectura)"
-  pveum acl modify / --users panel@pve --roles PVEAuditor
+  pveum role list --output-format json | grep -q '"roleid":"PanelOperador"' \
+    || pveum role add PanelOperador --privs 'VM.Audit VM.PowerMgmt VM.GuestAgent.Audit'
+  pveum acl modify / --users panel@pve --roles 'PVEAuditor,PanelOperador'
   if pveum user token list panel@pve --output-format json 2>/dev/null | grep -q '"tokenid":"lectura"'; then
     echo "  El token ya existía: su secreto no se puede volver a leer. Para regenerarlo:"
     echo "  pveum user token remove panel@pve lectura && CREAR_TOKEN=1 bash deploy/lxc/actualizar.sh $CTID"

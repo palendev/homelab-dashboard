@@ -6,6 +6,28 @@
   const rail = $('#rail'), views = $('#views');
   let failures = 0, pollTimer = null, lastTouch = Date.now();
   const railTabs = Dash.tabs.filter(t => t.rail);
+  const visibleTabs = () => railTabs.filter(t => !t.visibleWhen || !Dash.data || t.visibleWhen(Dash.data));
+  const sensitiveText = new Map();
+  const ipPattern = /\b(?:\d{1,3}\.){3}\d{1,3}\b/g;
+  const macPattern = /\b(?:[0-9a-f]{2}:){5}[0-9a-f]{2}\b/gi;
+
+  function maskSensitive() {
+    for (const [node, original] of sensitiveText) if (node.isConnected) node.nodeValue = original;
+    sensitiveText.clear();
+    const recording = !!Dash.settings.recording;
+    document.body.classList.toggle('recording', recording);
+    $('#recording').setAttribute('aria-pressed', String(recording));
+    $('#recording').innerHTML = recording ? Dash.icons.eyeOff : Dash.icons.eye;
+    $('#recording-label').hidden = !recording;
+    if (!recording) return;
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    let node;
+    while ((node = walker.nextNode())) {
+      if (!node.nodeValue || node.parentElement?.closest('script,style')) continue;
+      const masked = node.nodeValue.replace(ipPattern, '•••.•••.•••.•••').replace(macPattern, '••:••:••:••:••:••');
+      if (masked !== node.nodeValue) { sensitiveText.set(node, node.nodeValue); node.nodeValue = masked; }
+    }
+  }
 
   /* ---------- montaje ---------- */
   Dash.tabs.forEach(tab => {
@@ -28,10 +50,11 @@
   });
   $('#refresh').innerHTML = Dash.icons.refresh;
   $('#settings').innerHTML = Dash.icons.settings;
+  $('#recording').innerHTML = Dash.settings.recording ? Dash.icons.eyeOff : Dash.icons.eye;
   $('#sheet-close').innerHTML = Dash.icons.close;
 
   function show(id, params) {
-    const tab = Dash.tabs.find(t => t.id === id) || Dash.tabs[0];
+    const tab = Dash.tabs.find(t => t.id === id && (!t.visibleWhen || !Dash.data || t.visibleWhen(Dash.data))) || visibleTabs()[0] || Dash.tabs[0];
     if (Dash.sheet.isOpen) Dash.sheet.close();
     Dash.current = tab.id;
     rail.querySelectorAll('.tab-btn').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === tab.id));
@@ -40,6 +63,7 @@
     $('#tab-title').textContent = tab.title;
     if (Dash.data) tab.render(Dash.data, tab.el);
     tab.onShow?.(tab.el, params);
+    maskSensitive();
   }
   Dash.on('navigate', ({ id, params }) => show(id, params));
 
@@ -49,6 +73,8 @@
     const tab = Dash.tabs.find(t => t.id === Dash.current);
     if (tab) tab.render(d, tab.el);
     railTabs.forEach(t => {
+      const button = rail.querySelector(`[data-tab="${t.id}"]`);
+      button.hidden = !!t.visibleWhen && !t.visibleWhen(d);
       const badge = rail.querySelector(`[data-tab="${t.id}"] .badge`);
       let b = t.badge?.(d);
       if (typeof b === 'number') b = { n: b, level: 'error' };
@@ -56,11 +82,13 @@
       badge.textContent = b?.n || '';
       badge.className = `badge ${b?.level === 'warn' ? 'warn' : ''}`;
     });
+    if (!visibleTabs().some(t => t.id === Dash.current)) show(visibleTabs()[0]?.id || 'inicio');
     const o = Dash.overall(d), pill = $('#overall');
     pill.className = `pill ${o.level}`;
     pill.querySelector('span').textContent = o.errors ? `${o.errors} con fallos` : o.warns ? `${o.warns} aviso${o.warns > 1 ? 's' : ''}` : 'Todo en orden';
     $('#host-label').textContent = d.host;
     $('#refresh').classList.toggle('spin', !!d.summary.checking);
+    maskSensitive();
   }
 
   async function poll() {
@@ -90,10 +118,11 @@
   }
   Dash.on('check', checkNow);
   $('#refresh').addEventListener('click', checkNow);
-  $('#settings').addEventListener('click', () => show(Dash.current === 'ajustes' ? railTabs[0].id : 'ajustes'));
+  $('#settings').addEventListener('click', () => show(Dash.current === 'ajustes' ? (visibleTabs()[0]?.id || 'inicio') : 'ajustes'));
+  $('#recording').addEventListener('click', () => Dash.saveSettings({ recording: !Dash.settings.recording }));
   $('#overall').addEventListener('click', () => {
     const first = Dash.data && Dash.overall(Dash.data).list[0];
-    if (first) Dash.go(...first.go); else show(railTabs[0].id);
+    if (first) Dash.go(...first.go); else show(visibleTabs()[0]?.id || 'inicio');
   });
 
   /* ---------- hoja de detalle ---------- */
@@ -115,8 +144,9 @@
     const t = e.changedTouches[0], dx = t.clientX - sx, dy = t.clientY - sy;
     if (Dash.sheet.isOpen || Date.now() - st > 600 || Math.abs(dx) < 80 || Math.abs(dy) > Math.abs(dx) * 0.6) return;
     if (e.target.closest('.chips')) return;
-    const i = railTabs.findIndex(x => x.id === Dash.current);
-    const next = railTabs[i < 0 ? 0 : i + (dx < 0 ? 1 : -1)];
+    const tabs = visibleTabs();
+    const i = tabs.findIndex(x => x.id === Dash.current);
+    const next = tabs[i < 0 ? 0 : i + (dx < 0 ? 1 : -1)];
     if (next) show(next.id);
   }, { passive: true });
 
@@ -138,6 +168,8 @@
   ['pointerdown', 'keydown'].forEach(ev => document.addEventListener(ev, () => { lastTouch = Date.now(); }, { passive: true }));
   document.addEventListener('contextmenu', e => e.preventDefault());
   Dash.on('settings', idleTick);
+  Dash.on('settings', maskSensitive);
+  Dash.on('sheet-render', maskSensitive);
 
   show(new URLSearchParams(location.search).get('tab') || railTabs[0].id);
   clock();

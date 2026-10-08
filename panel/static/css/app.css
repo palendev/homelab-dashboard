@@ -52,9 +52,12 @@ svg{display:block}
 .icon-btn:active,.icon-btn[aria-pressed=true]{background:var(--accent-soft);color:var(--accent);border-color:var(--brand)}
 .icon-btn.spin svg{animation:spin 1s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
-.clock{display:flex;flex-direction:column;align-items:flex-end;min-width:88px}
+.clock{display:flex;flex-direction:column;align-items:flex-end;min-width:88px;flex:none}
 .clock b{font:500 24px var(--mono);letter-spacing:-.04em;line-height:1}
 .clock span{font:500 11px var(--mono);color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin-top:3px}
+.recording-label{font:600 10px var(--mono);color:var(--amber);white-space:nowrap;letter-spacing:.03em}
+body.recording .clock span{display:none}
+body.recording .clock{min-width:64px}
 .banner{margin:0 0 8px;padding:9px 14px;border-radius:10px;background:#2a1513;border:1px solid #5c2724;color:var(--red);font:500 12px var(--mono)}
 
 .views{position:relative;flex:1;min-height:0}
@@ -191,6 +194,12 @@ button.row:active{border-color:var(--brand)}
 [aria-checked=true] .switch{background:var(--brand)}
 [aria-checked=true] .switch:after{transform:translateX(24px);background:#fff}
 .actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.power-actions{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:12px}
+.power-lock{display:flex;align-items:center;gap:10px;min-height:58px;padding:6px 10px;border:1px solid var(--line);border-radius:12px;background:var(--sunken)}
+.btn.danger{background:#351614;border-color:#7a302b;color:var(--red)}
+.pin-pad{display:grid;grid-template-columns:repeat(3,minmax(72px,1fr));gap:8px;max-width:360px;margin:14px 0}
+.pin-key{min-height:60px;border:1px solid var(--line2);border-radius:12px;background:var(--panel2);font:600 20px var(--mono)}
+.pin-key:active{border-color:var(--brand);background:var(--accent-soft)}
 
 /* ---------- hoja de detalle ---------- */
 .sheet-backdrop{position:fixed;inset:0;z-index:20;background:#000b;display:grid;place-items:center;animation:fade .15s}
@@ -212,7 +221,7 @@ button.row:active{border-color:var(--brand)}
   .home{grid-template-columns:minmax(0,1fr) minmax(0,1.6fr)}.home .attention{grid-column:1/-1;min-height:200px}
   .set{grid-template-columns:1fr 1fr}
 }
-@media (max-width:760px){
+@media (max-width:900px){
   :root{--rail:0px}
   html,body{overflow:auto}
   .app{grid-template-columns:1fr;height:auto;min-height:100vh;padding-bottom:70px}

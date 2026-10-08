@@ -4,7 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="HomeLab JMTS">
 <title>HomeLab JMTS</title>
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="preload" href="fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="css/app.css">
 </head>
@@ -27,6 +31,8 @@
         <h1 id="tab-title">Inicio</h1>
       </div>
       <button class="pill" id="overall" type="button"><i class="dot"></i><span>Conectando…</span></button>
+      <button class="icon-btn" id="recording" type="button" aria-label="Modo grabación" aria-pressed="false"></button>
+      <span class="recording-label" id="recording-label" hidden>Grabando · IPs ocultas</span>
       <button class="icon-btn" id="refresh" type="button" aria-label="Revisar ahora"></button>
       <button class="icon-btn" id="settings" type="button" aria-label="Ajustes"></button>
       <div class="clock"><b id="clock-time">--:--</b><span id="clock-date">—</span></div>
