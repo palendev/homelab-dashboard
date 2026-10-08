@@ -197,7 +197,7 @@ Estados: `pendiente` · `en curso` · `bloqueada` · `hecho`. *Sugerido* es solo
 |---|---|---|---|---|---|
 | T-00 | Base v2: pestañas táctiles, monitor en segundo plano, demo, tests y worksheet | Jordan | Jordan | hecho | |
 | T-00b | v3: marca JMTS, pestañas Páginas/APIs (permisos)/Workflows/Proxmox/Canal, integraciones, LXC y kiosco | Jordan | Jordan | hecho | Esta entrega. |
-| T-01 | **Crear el LXC en LAB01 con una IP fija libre** y dejarlo funcionando con datos reales (pasos abajo) | Codex | Codex | bloqueada | Rama `codex/panel-local`. Candidato `.30` libre en Proxmox/ping/neighbors; falta confirmar que quede fuera del pool DHCP y hacer la reserva. |
+| T-01 | **Crear el LXC en LAB01 con una IP fija libre** y dejarlo funcionando con datos reales (pasos abajo) | Codex | Codex | en curso | Rama `codex/panel-local`. IP `.30`, confirmada libre en el escaneo; Jordan pidió ajustar DHCP después. Reserva pendiente por certificado local de OPNsense. |
 | T-02 | **Probar `kiosco.sh` en la mini PC** con la pantalla: táctil por USB-C, modo 1280×400, arranque sin teclado | Codex | | bloqueada | Cuando llegue la mini PC. Si `cage` no elige 1280×400, forzar el modo con `wlr-randr`. |
 | T-03 | **Persistencia**: historial y eventos en SQLite (stdlib) para que sobrevivan reinicios; disponibilidad 24 h / 7 d | Codex | | pendiente | `/api/status` debe seguir leyendo de memoria. |
 | T-04 | **Checks avanzados**: palabra clave en el cuerpo, JSON (`"json": {"ok": true}`), TCP (`tcp://host:puerto`), ping | Codex | | pendiente | Retrocompatible con `checks`. |
@@ -285,13 +285,13 @@ Estados: `pendiente` · `en curso` · `bloqueada` · `hecho`. *Sugerido* es solo
 | P-07 | ¿Botones de acción? | **Respondida**: sí, el panel es interactivo (T-11). |
 | P-08 | ¿Qué VMs/CT se pueden apagar? | **Respondida**: todas (control total). 105 y 200 piden doble confirmación. |
 | P-09 | IP del CT del panel | **Respondida**: Codex elige una IP fija libre fuera del rango DHCP y se reserva en OPNsense. |
-| P-10 | ¿Qué servicio DHCP usa OPNsense (Kea, ISC o Dnsmasq) y cuál es el rango de la LAN? | Pendiente: la interfaz local pide aceptar manualmente su certificado no confiable; no lo omito. Candidato de IP `.30` hasta confirmar el pool. |
+| P-10 | ¿Qué servicio DHCP usa OPNsense (Kea, ISC o Dnsmasq) y cuál es el rango de la LAN? | Jordan confirma usar `.30` dentro de `192.168.1.0/24` y ajustar DHCP después. La reserva queda pendiente; OPNsense exige aceptar manualmente su certificado local. |
 
 ## 11. Bitácora
 
 Formato: `AAAA-MM-DD · agente · tarea · resumen`. Lo más reciente arriba.
 
-- 2026-10-08 · Codex · T-01 · IP `.30` no responde al ping ni figura en configuraciones/neighbors de Proxmox; puerta `192.168.1.1`, storage `local-lvm`, siguiente CTID `111`. Falta confirmar pool DHCP/reserva en OPNsense. El script actual intenta salir a Internet (`pveam update`, Debian mirror); no se ejecutará hasta adaptarlo al requisito local.
+- 2026-10-08 · Codex · T-01 · IP `.30` no responde al ping ni figura en configuraciones/neighbors de Proxmox; Jordan indicó usarla y ajustar DHCP después. LAB01 tiene la plantilla Debian 13 con Python 3 local; se adaptó `crear-lxc.sh` para no consultar mirrors ni descargar paquetes. Reserva OPNsense pendiente.
 - 2026-10-08 · Codex · T-01 · Reclamada en `codex/panel-local`, creada desde `rama/eloquent-hawking-9n1dfi`.
 
 - 2026-10-08 · Jordan · plan · Instrucciones de Jordan:

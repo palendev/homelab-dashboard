@@ -1,14 +1,15 @@
 #!/bin/bash
 # Crea el contenedor LXC del panel en un nodo de Proxmox (LAB01) y lo deja funcionando.
-# Córrelo como root en el shell del nodo, desde un clon de este repositorio:
+# Córrelo como root en el shell del nodo. Copia previamente esta carpeta al nodo por la LAN:
 #
-#   git clone https://github.com/palendev/dashboard-homelab-jmts.git /root/dashboard-homelab-jmts
+#   scp -r ./dashboard-homelab-jmts root@192.168.1.250:/root/
 #   cd /root/dashboard-homelab-jmts && bash deploy/lxc/crear-lxc.sh
 #
 # Variables (opcionales):
 #   CTID=auto  NOMBRE=homelab-panel  ALMACEN=local-lvm  PLANTILLAS=local  PUENTE=vmbr0
 #   IP=dhcp  (o IP=192.168.1.30/24 GW=192.168.1.1)   CORES=1  RAM=512  DISCO=4
 #   CREAR_TOKEN=1  crea panel@pve con rol PVEAuditor y deja PROXMOX_URL/PROXMOX_TOKEN en secrets.env
+#   El despliegue no usa Internet: requiere una plantilla Debian local con Python 3.
 set -euo pipefail
 
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -28,13 +29,13 @@ command -v pct >/dev/null || { echo "Esto se corre en un nodo de Proxmox (no enc
 [ "$(id -u)" -eq 0 ] || { echo "Córrelo como root."; exit 1; }
 pct status "$CTID" >/dev/null 2>&1 && { echo "Ya existe el CT $CTID. Para actualizarlo: bash deploy/lxc/actualizar.sh $CTID"; exit 1; }
 
-echo "» Plantilla Debian"
-pveam update >/dev/null || true
-PLANTILLA="$(pveam available --section system | awk '{print $2}' | grep -E '^debian-13-standard' | sort -V | tail -1)"
-[ -n "$PLANTILLA" ] || PLANTILLA="$(pveam available --section system | awk '{print $2}' | grep -E '^debian-12-standard' | sort -V | tail -1)"
-[ -n "$PLANTILLA" ] || { echo "No encuentro plantilla de Debian en pveam."; exit 1; }
-pveam list "$PLANTILLAS" | grep -q "$PLANTILLA" || pveam download "$PLANTILLAS" "$PLANTILLA"
-echo "  $PLANTILLA"
+echo "» Plantilla Debian ya almacenada (sin acceso a Internet)"
+PLANTILLA_VOLID="$(pveam list "$PLANTILLAS" | awk '$1 ~ /debian-(13|12)-standard.*amd64/ {print $1}' | sort -V | tail -1)"
+[ -n "$PLANTILLA_VOLID" ] || { echo "No hay plantilla Debian 13/12 guardada en $PLANTILLAS. Cárgala localmente y vuelve a ejecutar."; exit 1; }
+PLANTILLA_PATH="$(pvesm path "$PLANTILLA_VOLID")"
+[ -f "$PLANTILLA_PATH" ] || { echo "No encuentro el archivo local $PLANTILLA_PATH."; exit 1; }
+tar --zstd -tf "$PLANTILLA_PATH" | grep -Eq '(^|/)usr/bin/python3$' || { echo "La plantilla local no contiene Python 3; no crearé un CT que requiera descargas."; exit 1; }
+echo "  $PLANTILLA_VOLID"
 
 RED="name=eth0,bridge=$PUENTE,ip=$IP"
 [ -n "$GW" ] && RED="$RED,gw=$GW"
@@ -47,12 +48,12 @@ pct create "$CTID" "$PLANTILLAS:vztmpl/$PLANTILLA" \
   --tags "homelab;panel" --description "Panel HomeLab JMTS para la pantalla del rack (dashboard-homelab-jmts)"
 pct start "$CTID"
 
-echo "» Esperando red"
-for _ in $(seq 1 60); do
-  pct exec "$CTID" -- sh -c 'getent hosts deb.debian.org >/dev/null' && break
-  sleep 2
+echo "» Esperando a Python 3 de la plantilla local"
+for _ in $(seq 1 30); do
+  pct exec "$CTID" -- python3 --version >/dev/null 2>&1 && break
+  sleep 1
 done
-pct exec "$CTID" -- sh -c 'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3 ca-certificates >/dev/null'
+pct exec "$CTID" -- python3 --version >/dev/null || { echo "Python 3 no está disponible en el CT; no intentaré instalar paquetes desde Internet."; exit 1; }
 
 echo "» Copiando el panel"
 TMP="$(mktemp /tmp/panel-XXXX.tgz)"
