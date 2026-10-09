@@ -200,7 +200,7 @@
   };
 
   /* ---------- ajustes de esta pantalla ---------- */
-  const settings = { autoHome: true, autoHomeMinutes: 2, nightDim: true, nightFrom: 22, nightTo: 7, pollSeconds: 5, recording: false };
+  const settings = { autoHome: true, autoHomeMinutes: 1, nightDim: true, nightFrom: 22, nightTo: 7, pollSeconds: 5, recording: false };
   Dash.settings = settings;
   Dash.applySettings = incoming => {
     if (!incoming) return;

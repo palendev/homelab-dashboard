@@ -228,7 +228,7 @@
     const dim = Dash.settings.nightDim && isNight() && idle > 60000;
     dimmer.style.opacity = dim ? 0.85 : 0;
     dimmer.style.pointerEvents = dim ? 'auto' : 'none';
-    if (Dash.settings.autoHome && idle > Dash.settings.autoHomeMinutes * 60000 && Dash.current !== railTabs[0].id) show(railTabs[0].id);
+    if (Dash.settings.autoHome && idle > 60000 && Dash.current !== railTabs[0].id) show(railTabs[0].id);
   }
   // Con la pantalla atenuada, el primer toque solo despierta (no activa nada debajo).
   dimmer.addEventListener('pointerdown', e => { e.preventDefault(); lastTouch = Date.now(); idleTick(); });

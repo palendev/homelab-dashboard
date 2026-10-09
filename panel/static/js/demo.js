@@ -111,6 +111,8 @@
             storage: [{ storage: 'truenas-proxmox-share', node: 'lab01', disk: 330 * GB, maxdisk: 940 * GB, shared: 1 }, { storage: 'local-lvm', node: 'sunny', disk: 190 * GB, maxdisk: 350 * GB, shared: 0 },
               { storage: 'local-lvm', node: 'lab01', disk: 70 * GB, maxdisk: 349 * GB, shared: 0 }] }),
           palendev: integ({ latency: 22, count: 50, stale_hours: 24, last_news: now - 3600 * (alert ? 30 : 3), last_blog: now - 86400 * 4,
+            blog_posts: [{ title: 'Cómo reparé el drift de un mando de PS5', type: 'blog', ts: now - 86400 * 10 },
+              { title: 'Cómo está organizado mi homelab', type: 'blog', ts: now - 86400 * 96 }],
             posts: [['Nvidia presenta su nueva generación de GPUs', 'news', 'Hardware', 3], ['Linux 6.18 ya está disponible', 'news', 'Software', 5],
               ['Cómo monté mi homelab en un rack de 10″', 'blog', '', 30], ['La RAM sube de precio otra vez', 'news', 'Mercado RAM', 9],
               ['GitHub lanza nuevas funciones de Actions', 'news', 'Desarrollo', 14], ['Bitcoin supera otro máximo', 'news', 'Cripto', 20],

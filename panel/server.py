@@ -29,6 +29,7 @@ import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+from html.parser import HTMLParser
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -123,7 +124,7 @@ DEFAULT_SETTINGS = {
     "checkInterval": 15, "manualRefreshSeconds": 5, "requestPin": True,
     "brightness": 78, "nightMode": True, "theme": "dark", "hideIPs": False, "recording": False,
     "retentionDays": 30, "alertSound": False, "notificationChannel": "screen", "autoHome": True,
-    "autoHomeMinutes": 2, "nightDim": True, "nightFrom": 22, "nightTo": 7, "pollSeconds": 5,
+    "autoHomeMinutes": 1, "nightDim": True, "nightFrom": 22, "nightTo": 7, "pollSeconds": 5,
     "confirmRestart": True, "confirmShutdown": True,
 }
 
@@ -889,6 +890,41 @@ class YouTube(Integration):
 
 SAMPLER = SystemSampler()
 CHECKS = CheckMonitor()
+class BlogIndexParser(HTMLParser):
+    """Recoge rutas de artículos del blog desde el HTML local de palen.dev."""
+    def __init__(self):
+        super().__init__()
+        self.paths = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag != "a":
+            return
+        href = dict(attrs).get("href", "")
+        if href.startswith("/blog/") and href.rstrip("/") != "/blog":
+            path = href.split("?", 1)[0].split("#", 1)[0]
+            if path not in self.paths:
+                self.paths.append(path)
+
+
+class BlogTitleParser(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.in_h1 = False
+        self.parts = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "h1":
+            self.in_h1 = True
+
+    def handle_endtag(self, tag):
+        if tag == "h1":
+            self.in_h1 = False
+
+    def handle_data(self, data):
+        if self.in_h1:
+            self.parts.append(data.strip())
+
+
 class PalenDev(Integration):
     """palen.dev: noticias del RSS (público, por la IP local de la VM) y, con token, el estado del CMS
     (borradores, newsletter, cola de correo) en /api/panel/estado."""
@@ -915,6 +951,23 @@ class PalenDev(Integration):
         except ET.ParseError as error:
             raise IntegrationError(f"rss.xml no es XML válido: {error}")
         posts.sort(key=lambda p: p["ts"] or 0, reverse=True)
+        blog_posts = []
+        try:
+            bcode, blog_html, _ = http(f"{base}/blog/", {"Host": host}, cfg.get("verify_tls", True) is not False, timeout=8)
+            if bcode == 200:
+                listing = BlogIndexParser()
+                listing.feed(blog_html.decode("utf-8", "replace"))
+                for path in listing.paths[:2]:
+                    pcode, article_html, _ = http(f"{base}{path}", {"Host": host}, cfg.get("verify_tls", True) is not False, timeout=8)
+                    if pcode != 200:
+                        continue
+                    title = BlogTitleParser()
+                    title.feed(article_html.decode("utf-8", "replace"))
+                    label = " ".join(part for part in title.parts if part).strip()
+                    if label:
+                        blog_posts.append({"title": label, "ts": None, "category": "Blog", "type": "blog", "path": path})
+        except (URLError, OSError, TimeoutError):
+            blog_posts = []
         cms, cms_error = None, None
         token, missing = expand(cfg.get("token", ""))
         if missing or not token:
@@ -927,7 +980,10 @@ class PalenDev(Integration):
             except (URLError, OSError, TimeoutError) as error:
                 cms_error = f"CMS sin conexión: {getattr(error, 'reason', error)}"
         last = lambda kind: next((p["ts"] for p in posts if p["type"] == kind and p["ts"]), None)
-        return {"latency": ms, "posts": posts[:8], "count": len(posts), "last_news": last("news"), "last_blog": last("blog"),
+        news_posts = [p for p in posts if p["type"] != "blog"]
+        visible_posts = news_posts[:4] + blog_posts
+        visible_posts.sort(key=lambda p: p["ts"] or 0, reverse=True)
+        return {"latency": ms, "posts": visible_posts[:8], "blog_posts": blog_posts, "count": len(posts), "last_news": last("news"), "last_blog": last("blog"),
                 "stale_hours": int(cfg.get("stale_hours", 24)), "cms": cms, "cms_error": cms_error}
 
 

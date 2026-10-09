@@ -43,6 +43,9 @@
       }
       const p = it.data, now = Date.now() / 1000, stale = Dash.palenStale(d);
       const cms = p.cms, apps = (d.checks || []).filter(c => c.group === 'palen.dev');
+      const feedPosts = p.blog_posts?.length
+        ? [...(p.posts || []).filter(x => x.type !== 'blog').slice(0, 4), ...p.blog_posts].slice(0, 6)
+        : p.posts || [];
       const newsState = !p.last_news ? 'warn' : stale ? 'warn' : 'ok';
       const sub = cms?.suscriptores || {}, cola = cms?.cola || {}, camp = cms?.ultima_campana;
       const campTs = camp?.enviada ? Date.parse(camp.enviada) / 1000 : null;
@@ -71,12 +74,12 @@
           <div class="mini">
             <div><span>En RSS</span><b>${p.count}</b></div>
             <div><span>Hoy</span><b>${cms?.noticias?.hoy ?? p.posts.filter(x => x.ts && now - x.ts < 86400).length}</b></div>
-            <div><span>Blog</span><b>${p.last_blog ? ago(p.last_blog).replace('hace ', '') : '—'}</b></div>
+            <div><span>Blog</span><b>${p.blog_posts?.length ?? (p.last_blog ? ago(p.last_blog).replace('hace ', '') : '—')}</b></div>
           </div>
         </section>
         <section class="card pd-posts">
-          <div class="card-head"><h2>Últimas publicaciones</h2><span class="label">rss.xml</span></div>
-          <div class="pd-list scroll">${p.posts.map(x => `
+          <div class="card-head"><h2>Noticias y blog</h2><span class="label">RSS · blog local</span></div>
+          <div class="pd-list scroll">${feedPosts.map(x => `
             <div class="pd-post"><span class="tag ${x.type === 'blog' ? 'brand' : ''}">${x.type === 'blog' ? 'Blog' : esc(x.category || 'Noticia')}</span>
               <b>${esc(x.title)}</b><small>${x.ts ? ago(x.ts) : ''}</small></div>`).join('') || '<div class="empty">El RSS está vacío</div>'}</div>
         </section>

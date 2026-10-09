@@ -32,7 +32,8 @@
         name: n.node, ip: n.ip, state: n.status === 'online' ? 'ok' : 'error',
         guests: (pve.guests || []).filter(g => g.node === n.node),
       }));
-      const firewall = network.firewall || {}, isp = network.isp || {}, lan = network.switch || {};
+      const firewall = network.firewall || {}, isp = network.isp || {};
+      const lanIp = firewall.lan_ip || firewall.ip;
       const panelNet = d.panel?.net;
       const latency = firewallCheck?.latency == null ? Dash.util.checkText(firewallCheck?.status || 'unknown') : `${firewallCheck.latency} ms`;
       const body = el.querySelector('[data-k="body"]');
@@ -55,9 +56,9 @@
           <div class="net-link"><span>LAN</span><i></i></div>
           <article class="card net-hop net-lan">
             <i class="net-icon">${I.server}</i>
-            <div class="net-hop-copy"><span class="label">Red local</span><b>${esc(lan.name || 'LAN')}</b>
-              <small>${esc(lan.detail || 'Subred configurada')}</small></div>
-            <span class="net-state unknown"><i class="dot"></i>Switch sin telemetría</span>
+            <div class="net-hop-copy"><span class="label">Red local</span><b>LAN · OPNsense</b>
+              <small>${esc(lanIp ? `Puerta de enlace ${lanIp}` : 'IP de LAN sin registrar')}</small></div>
+            <span class="net-state ${firewallCheck?.status === 'up' ? 'ok' : 'unknown'}"><i class="dot ${firewallCheck?.status === 'up' ? 'ok' : ''}"></i>${firewallCheck?.status === 'up' ? 'En línea' : 'Sin lectura'}</span>
           </article>
         </section>
         <section class="net-lower">
@@ -82,7 +83,6 @@
           <article class="card net-gaps">
             <div class="net-card-head"><div><span class="label">Lecturas pendientes</span><b>Sin datos inventados</b></div></div>
             <div class="net-gap"><i>${I.globe}</i><span><b>IP pública WAN</b><small>Requiere API de solo lectura de OPNsense</small></span></div>
-            <div class="net-gap"><i>${I.server}</i><span><b>Switch / VLAN</b><small>Sin API o SNMP configurado</small></span></div>
           </article>
         </section>`;
     },

@@ -34,6 +34,18 @@ class Fake(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
+        if self.path in ("/blog", "/blog/"):
+            body = b'<a href="/blog/c/">Blog C</a><a href="/blog/d/">Blog D</a>'
+            self.send_response(200 if self.headers.get("Host") == "palen.dev" else 404)
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if self.path in ("/blog/c/", "/blog/d/"):
+            body = b'<html><h1>Entrada C</h1></html>' if self.path.endswith("c/") else b'<html><h1>Entrada D</h1></html>'
+            self.send_response(200 if self.headers.get("Host") == "palen.dev" else 404)
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if self.path == "/host":
             code = 200 if self.headers.get("Host") == "sitio.jmts.lan" else 404
         elif self.path == "/secreto":
@@ -159,8 +171,8 @@ class IntegrationTests(unittest.TestCase):
         httpd, base = start(Fake)
         self.addCleanup(httpd.shutdown)
         data = server.PalenDev().fetch({"url": base, "host": "palen.dev", "token": "${PANEL_TEST_SIN_TOKEN}"})
-        self.assertEqual([p["title"] for p in data["posts"]], ["Nueva", "Post", "Vieja"])
-        self.assertEqual(data["posts"][1]["type"], "blog")
+        self.assertEqual([p["title"] for p in data["posts"]], ["Nueva", "Vieja", "Entrada C", "Entrada D"])
+        self.assertEqual([p["title"] for p in data["blog_posts"]], ["Entrada C", "Entrada D"])
         self.assertGreater(data["last_news"], data["last_blog"])
         self.assertIsNone(data["cms"])
         self.assertIn("PALENDEV_PANEL_TOKEN", data["cms_error"])
