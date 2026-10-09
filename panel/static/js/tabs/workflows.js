@@ -29,7 +29,7 @@
   }
 
   Dash.registerTab({
-    id: 'workflows', label: 'Workflows', icon: Dash.icons.workflow, order: 40, title: 'GitHub Actions',
+    id: 'workflows', label: 'GitHub', icon: Dash.icons.code, order: 40, title: 'GitHub Actions',
     visibleWhen: d => !!d.integrations?.github?.enabled,
 
     badge(d) {

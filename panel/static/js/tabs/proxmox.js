@@ -127,6 +127,11 @@
       return off ? { n: off, level: 'error' } : null;
     },
 
+    onShow(el, params) {   // Workflows → «Ver detalles» abre aquí la ficha con los botones de encendido
+      const g = params?.open && find(params.open);
+      if (g) { pending = null; openKey = key(g); Dash.sheet.open(detail(g), OWNER); }
+    },
+
     mount(el) {
       el.innerHTML = '<div data-k="body" style="height:100%"></div>';
       const onFilter = e => {

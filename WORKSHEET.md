@@ -35,8 +35,9 @@ Principios:
 | Inicio | `tabs/inicio.js` | todo | Estado global y 6 tarjetas: Páginas, APIs, Workflows, Proxmox, JordanTechRD y Actividad. Lista "Requiere atención" agregada de todas las fuentes (`Dash.issues`). |
 | Páginas | `tabs/paginas.js` → `lib/checks.js` | `checks` `kind:"page"` | Rejilla con filtros por grupo, latencia, % disponible, últimas 30 comprobaciones; hoja de detalle. |
 | APIs | `tabs/apis.js` → `lib/checks.js` | `checks` `kind:"api"` | Igual, más **permisos**: 401/403 = "Sin permiso", secreto ausente = "Falta secreto". Las de `"hidden": true` (Infraestructura) solo salen en el chip «Ocultas». |
-| Workflows | `tabs/workflows.js` | GitHub Actions API | Último run de cada workflow por repo, filtros (fallidos, en curso, por repo) y detalle. Repos sin acceso marcados. |
+| GitHub | `tabs/workflows.js` | GitHub Actions API | Último run de cada workflow por repo, filtros (fallidos, en curso, por repo) y detalle. Repos sin acceso marcados. |
 | Servidores | `tabs/proxmox.js` (id `proxmox`) | `/api2/json/cluster/resources` + checks `kind:"server"` | Nodos de Proxmox (CPU, RAM, uptime), servidores sueltos sin Proxmox (Debian…, comprobados por TCP), almacenamiento (los compartidos cuentan una vez), VMs/LXC con filtros, IP y botones de encendido. |
+| Workflows | `tabs/mapa.js` (id `mapa`) | Proxmox | Mapa del diseño de Jordan (09/10): nodos a los lados del centro «palen.dev HomeLab», VMs/LXC en columnas con cables animados; ficha de nodo/guest con IP, CPU, memoria, uptime, nodo, tipo e ID; «Ver detalles» abre la VM en Servidores. SVG único, sin medir el DOM. |
 | Red | `tabs/red.js` | checks `kind:"net"` + Proxmox + `network` | Flujo animado Internet → OPNsense → Switch → nodos/servidores → VMs/LXC. Tramo caído = línea roja quieta. |
 | palen.dev | `tabs/palendev.js` | integración `palendev` (RSS + CMS) | Noticias al día (umbral `stale_hours`), últimas publicaciones, newsletter (con token del CMS, `docs/PALENDEV-CMS.md`) y apps del grupo palen.dev. |
 | Canal | `tabs/canal.js` | YouTube Data API v3 | Suscriptores, vistas, vídeos y últimos 6 vídeos con métricas. |
@@ -239,6 +240,7 @@ Estados: `pendiente` · `en curso` · `bloqueada` · `hecho`. *Sugerido* es solo
 | T-22 | **Pestaña Red**: flujo animado Internet → OPNsense → Switch → servidores | Jordan | Jordan | hecho | Nombre del proveedor y del switch en `config.lab.json → network`. |
 | T-23 | **Pestaña palen.dev**: noticias al día, newsletter y apps | Jordan | Jordan | hecho | Noticias por RSS (ya funciona). Newsletter espera T-24. |
 | T-24 | **Endpoint `/api/panel/estado` en el CMS de palen.dev** (repo `palendev/web`) + token en ambos lados | Jordan | | pendiente | Contrato en `docs/PALENDEV-CMS.md`. Necesita permiso de Jordan para tocar `palendev/web`. |
+| T-25 | **Workflows = mapa del homelab** según las 4 imágenes de Jordan (09/10) | Jordan | Jordan | hecho | La pestaña de GitHub Actions pasa a llamarse «GitHub» (sigue oculta con GitHub apagado). Rail a 58 px para 9 pestañas. |
 | T-19 | **Última copia**: tareas `vzdump` de Proxmox (`/nodes/{n}/tasks?typefilter=vzdump`) para la tarjeta de Actividad | Codex | Codex | hecho | Verificado que Proxmox devuelve tareas `vzdump` correctas; se consulta en ambos nodos. |
 
 ### T-01 · pasos para crear el LXC (Codex)
@@ -319,6 +321,8 @@ Estados: `pendiente` · `en curso` · `bloqueada` · `hecho`. *Sugerido* es solo
 ## 11. Bitácora
 
 Formato: `AAAA-MM-DD · agente · tarea · resumen`. Lo más reciente arriba.
+
+- 2026-10-09 · Jordan · T-25 · Pestaña **Workflows** con el diseño del mapa: sunny a la izquierda y lab01 a la derecha del círculo «palen.dev HomeLab», guests ordenados (encendidos primero) con cables morados animados (apagados grises quietos), leyenda Nodo/VM/LXC. Fichas con borde morado brillante; la IP se oculta en modo grabación (probado). «Ver detalles» → Servidores con la ficha de esa VM (botones de encendido). Capturas `docs/capturas/v34-workflows-*`.
 
 - 2026-10-08 · Jordan · T-22 / T-23 · Ronda 2 de Jordan tras desplegar v3.2 (v3.3.0):
   - **IPs de VMs**: antes solo cada 2 min; ahora las encendidas sin IP, recién arrancadas o que cambiaron de estado se consultan en cada vuelta (15 s) y se conserva la última IP conocida. VMs sin agente QEMU (ubuntu-docker): IP por su MAC en la tabla ARP del CT (barrido UDP de la /24 como mucho cada 5 min). El texto pasa a «Buscando IP…» / «Sin IP (apagada)». El detalle de una VM abierto se actualiza solo y tras una acción se vuelve a preguntar durante ~2 min.

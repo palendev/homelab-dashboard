@@ -54,7 +54,7 @@ svg{display:block}
 .clock span{font:500 18px var(--mono);color:var(--muted);letter-spacing:1px;text-transform:uppercase}
 
 .rail{position:absolute;left:0;top:calc(var(--top) + 1px);bottom:0;width:var(--rail);background:var(--rail-bg);border-right:1px solid #18181d;padding:10px 8px;display:flex;flex-direction:column;gap:4px}
-.tab-btn{position:relative;height:62px;flex:none;border-radius:13px;display:flex;align-items:center;gap:12px;padding:0 12px;font-size:19px;font-weight:500;color:#d9d9de;text-align:left}
+.tab-btn{position:relative;height:58px;flex:none;border-radius:13px;display:flex;align-items:center;gap:12px;padding:0 12px;font-size:19px;font-weight:500;color:#d9d9de;text-align:left}
 .tab-btn svg,.tab-btn img{width:32px;height:32px;flex:none;stroke-width:1.8}
 .tab-btn:active{background:#16161a}
 .tab-btn[aria-selected=true]{background:var(--brand);color:#fff}
@@ -463,6 +463,64 @@ body.mid .activity-page{grid-template-columns:380px minmax(0,1fr) 300px}
 .pd-app b{font-size:17px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pd-app small{grid-column:2;font:500 14px var(--mono);color:var(--muted)}
 .pd-app:active{border-color:var(--brand)}
+
+/* ================= Workflows (mapa del homelab) ================= */
+.mapa{height:100%;min-height:0;position:relative}
+.mapa-svg{display:block;width:100%;height:100%;font-family:var(--sans)}
+.mapa-svg text{dominant-baseline:central}
+.mapa .wire-bg{fill:none;stroke:#8a2be2;stroke-opacity:.12;stroke-width:7}
+.mapa .wire{fill:none;stroke:#4a4a55;stroke-width:2.5;stroke-dasharray:7 7}
+.mapa .wire.on{stroke:#b07aff;animation:wire 1.1s linear infinite}
+.mapa .wire.core{stroke-width:3.5}
+.mapa .wire-bg:has(+ .wire:not(.on)){stroke-opacity:0}
+@keyframes wire{to{stroke-dashoffset:-14}}
+.mcard,.mnode,.mcenter{cursor:pointer}
+.mapa-svg g:focus{outline:none}
+.mcard .mbg{fill:#111015;stroke:#2c2638;stroke-width:1.5}
+.mcard:active .mbg,.mnode:active .mbg{stroke:#8a2be2}
+.mcard.off{opacity:.55}
+.mname{fill:#f5f5f7;font-weight:600}
+.mtag.vm{fill:#22143d;stroke:#4a2a78}.mtag.lxc{fill:#0e1a33;stroke:#284a85}
+.mtag-t{text-anchor:middle;font-family:var(--mono);font-weight:600}.mtag-t.vm{fill:#c9a6ff}.mtag-t.lxc{fill:#8fb2ff}
+.mdot{fill:#30d158}.mdot.off{fill:#ff453a}
+.mnode .mbg{fill:#121019;stroke:#3a2d52;stroke-width:2}
+.mnode.off .mbg{stroke:#7a2a24}
+.nname{text-anchor:middle;fill:#f5f5f7;font-size:28px;font-weight:700}
+.nsub{text-anchor:middle;fill:#a1a1a6;font-size:17px}
+.mcenter .halo{fill:none;stroke:#8a2be2;stroke-opacity:.35;stroke-width:2;stroke-dasharray:2 7;animation:halo 30s linear infinite;transform-origin:center;transform-box:fill-box}
+.mcenter .ring{fill:#0c0a12;stroke:#9b4dff;stroke-width:4}
+@keyframes halo{to{transform:rotate(360deg)}}
+.cbrand{text-anchor:middle;fill:#f5f5f7;font-weight:700;letter-spacing:-1px}.cbrand tspan{fill:#b07aff}
+.ctitle{text-anchor:middle;fill:#f5f5f7;font-weight:600}
+.csub{text-anchor:middle;fill:#a1a1a6}
+.mlegend .mbg{fill:#0f0f13;stroke:#24242c}
+.mlegend text{fill:#d6d6dc;font-size:18px;font-weight:500}
+
+/* ficha del mapa (hoja) */
+.sheet:has(.mx){border-color:#8a2be2;box-shadow:0 0 0 1px #8a2be255,0 0 60px #8a2be244}
+.mx header{display:flex;align-items:center;gap:22px;margin-right:80px}
+.mx-tile{width:84px;height:84px;border-radius:18px;display:grid;place-items:center;flex:none;background:#22143d;border:1px solid #4a2a78;color:#b07aff}
+.mx-tile svg{width:46px;height:46px}
+.mx-tile.lxc{background:#0e1a33;border-color:#284a85;color:#8fb2ff}.mx-tile.prox{background:#2a1608;border-color:#7a3d14;color:#ff8a3d}
+.mx h2{margin:0;font-size:36px}
+.mx header p{margin:4px 0 0;color:var(--muted);font-size:20px}
+.mx-pill{display:inline-flex;align-items:center;gap:10px;height:42px;padding:0 18px;border-radius:21px;font-size:19px;font-weight:600;color:var(--green);background:#0c1f13;border:1px solid #1d5a30;letter-spacing:0}
+.mx-pill i{width:12px;height:12px;border-radius:50%;background:currentColor}
+.mx-pill.off{color:#ff6961;background:#230c0b;border-color:#7a2a24}
+.mx-ip{display:flex;align-items:center;justify-content:center;gap:22px;margin:18px 0 12px;padding:16px 22px;border-radius:16px;background:#150f20;border:1px solid #4a2a78}
+.mx-ip>svg{width:52px;height:52px;color:#b07aff;flex:none}
+.mx-ip span{display:block;font-size:17px;color:var(--soft)}
+.mx-ip b{display:block;font:600 32px var(--mono);letter-spacing:1px;margin:2px 0}
+.mx-ip small{font-size:16px;color:var(--muted)}
+.mx-grid{display:grid;gap:10px;margin-bottom:10px}.mx-grid.three{grid-template-columns:repeat(3,minmax(0,1fr))}.mx-grid.four{grid-template-columns:1.3fr 1fr 1fr 1fr}
+.mx-cell{display:flex;align-items:center;gap:14px;padding:12px 16px;border-radius:14px;background:var(--sunken);border:1px solid var(--line);min-width:0}
+.mx-cell>svg{width:32px;height:32px;color:#b07aff;flex:none}
+.mx-cell>div{min-width:0;flex:1}
+.mx-cell span{display:block;font-size:15px;color:var(--muted)}
+.mx-cell b{display:block;font-size:21px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mx-cell small{font-size:14px;color:var(--muted)}
+.mx-bar{height:8px;border-radius:4px;background:#2a2a32;margin-top:6px;overflow:hidden}.mx-bar i{display:block;height:100%;background:#8a2be2;border-radius:4px}
+.mx .actions{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:6px}
 
 /* ================= iPad vertical / móvil (lienzo estrecho) ================= */
 body.narrow{overflow-y:auto}
