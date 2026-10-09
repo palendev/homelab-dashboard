@@ -9,6 +9,67 @@
   const isSettings = e => e.source === 'accion' && e.id === 'settings';
   const ACTION = { start: 'Encendido', reboot: 'Reinicio', shutdown: 'Apagado', stop: 'Apagado forzado' };
   let filter = 'all';
+  let visibleEvents = [];
+
+  function details(e, d, taskLog = null) {
+    const source = SOURCE[e.source]?.[0] || 'Evento';
+    const check = ['page', 'api', 'server'].includes(e.source) ? (d.checks || []).find(c => c.id === e.id) : null;
+    const pve = d.integrations?.proxmox?.data || {};
+    const backup = e.source === 'backup' ? (pve.backups || []).find(b => b.upid === e.id)
+      || (pve.latest_backup?.upid === e.id ? pve.latest_backup : null) : null;
+    const titleText = title(e);
+    const date = new Date(e.ts * 1000).toLocaleString('es-DO', { dateStyle: 'full', timeStyle: 'medium' });
+    const status = e.to === 'up' || e.to === 'running' || e.to === 'OK' || e.level === 'ok'
+      ? 'Correcto' : e.to === 'down' || e.level === 'error' ? 'Falló' : e.to === 'auth' ? 'Sin permiso' : e.to || 'Informativo';
+    const kv = (label, value) => `<div><span class="label">${label}</span><b>${esc(value ?? '—')}</b></div>`;
+    const fields = [kv('Hora', date), kv('Estado', status), kv('Tipo', source), kv('Servicio', e.service)];
+    if (e.from || e.to) fields.push(kv('Transición', `${e.from || '—'} → ${e.to || '—'}`));
+    if (backup) {
+      fields.push(kv('Nodo Proxmox', backup.node));
+      fields.push(kv('Tarea', backup.type || 'vzdump'));
+      fields.push(kv('Iniciada', backup.starttime ? new Date(backup.starttime * 1000).toLocaleString('es-DO') : '—'));
+      fields.push(kv('Terminada', backup.endtime ? new Date(backup.endtime * 1000).toLocaleString('es-DO') : backup.status === 'running' ? 'En curso' : '—'));
+      fields.push(kv('Usuario', backup.user || '—'));
+      fields.push(kv('Resultado', backup.status || e.to));
+    } else if (check) {
+      fields.push(kv('Estado actual', Dash.util.checkText(check.status)));
+      fields.push(kv('Última latencia', check.latency == null ? '—' : `${check.latency} ms`));
+      fields.push(kv('Respuesta HTTP', check.code == null ? '—' : check.code));
+    }
+    if (e.id && (e.source === 'backup' || e.source === 'accion' || e.source === 'proxmox')) fields.push(kv('Referencia', e.id));
+    const targetTab = isSettings(e) ? 'ajustes' : (SOURCE[e.source] || ['', 'inicio'])[1];
+    const action = targetTab && targetTab !== 'inicio'
+      ? `<button class="btn" data-activity-nav="${targetTab}" data-open="${esc(check?.id || '')}" type="button">Abrir ${targetTab === 'ajustes' ? 'Ajustes' : targetTab === 'proxmox' ? 'Servidores' : targetTab}</button>` : '';
+    const log = backup ? `<section class="task-log-wrap"><div class="label">Registro de la tarea · Proxmox</div>
+      ${taskLog === null ? '<p class="sub">Cargando el registro de Proxmox…</p>' : taskLog.error ? `<p class="sub">${esc(taskLog.error)}</p>`
+        : taskLog.lines?.length ? `<pre class="task-log">${taskLog.lines.map(esc).join('\n')}</pre>` : '<p class="sub">Proxmox no devolvió líneas de registro para esta tarea.</p>'}</section>` : '';
+    return `<div class="label">Detalle de actividad · ${esc(source)}</div><h2>${esc(titleText)}</h2>
+      <div class="sheet-grid activity-detail-grid">${fields.join('')}</div>
+      <div class="activity-detail-note">${esc(e.detail || 'El evento se guardó en el historial local del panel.')}</div>${log}
+      <div class="actions">${action}<button class="btn" data-activity-close type="button">Cerrar</button></div>`;
+  }
+
+  function openEvent(e, d) {
+    if (!e) return;
+    const owner = 'activity-detail';
+    Dash.sheet.open(details(e, d, e.source === 'backup' ? null : undefined), owner);
+    if (e.source !== 'backup') return;
+    const task = (d.integrations?.proxmox?.data?.backups || []).find(x => x.upid === e.id);
+    if (Dash.demo) {
+      return Dash.sheet.update(details(e, d, { lines: ['INFO: creando snapshot de la VM', 'INFO: transfiriendo bloques al almacenamiento', 'INFO: finalizó la tarea de demostración'] }), owner);
+    }
+    if (!task?.node || !task?.upid) {
+      return Dash.sheet.update(details(e, d, { error: 'Esta tarea ya no aparece en el sondeo actual de Proxmox; el panel solo consulta logs de tareas vigentes.' }), owner);
+    }
+    const query = new URLSearchParams({ node: task.node, upid: task.upid });
+    fetch(`/api/proxmox/task-log?${query}`, { headers: { 'X-Panel': '1' } }).then(async response => {
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || `HTTP ${response.status}`);
+      if (Dash.sheet.owner === owner) Dash.sheet.update(details(e, d, { lines: result.lines || [] }), owner);
+    }).catch(error => {
+      if (Dash.sheet.owner === owner) Dash.sheet.update(details(e, d, { error: `No se pudo cargar el registro: ${error.message}` }), owner);
+    });
+  }
 
   /* Píldora de estado del evento, como en el mockup. */
   function state(e) {
@@ -65,9 +126,9 @@
         </section>
         <section class="activity-main"><div class="activity-list scroll" data-k="list"></div></section>
         <aside class="activity-side">
-          <button class="card summary" data-go="proxmox" type="button" data-k="backup"></button>
-          <button class="card summary" data-go="proxmox" type="button" data-k="change"></button>
-          <button class="card summary" data-go="paginas" type="button" data-k="resolved"></button>
+          <button class="card summary" data-detail="backup" type="button" data-k="backup"></button>
+          <button class="card summary" data-detail="change" type="button" data-k="change"></button>
+          <button class="card summary" data-detail="resolved" type="button" data-k="resolved"></button>
         </aside>
       </div>`;
       const setFilter = f => { filter = f; this.render(Dash.data, el); };
@@ -78,8 +139,26 @@
       el.addEventListener('click', e => {
         const f = e.target.closest('[data-f]');
         if (f) return setFilter(f.dataset.f);
-        const row = e.target.closest('[data-go]');
-        if (row) Dash.go(row.dataset.go, row.dataset.open ? { open: row.dataset.open } : undefined);
+        const row = e.target.closest('[data-event-index]');
+        if (row) return openEvent(visibleEvents[Number(row.dataset.eventIndex)], Dash.data);
+        const card = e.target.closest('[data-detail]');
+        if (card) {
+          const data = Dash.data || {}, activity = data.activity || {}, events = activity.events || data.events || [];
+          const backup = data.integrations?.proxmox?.data?.latest_backup;
+          const event = card.dataset.detail === 'backup'
+            ? events.find(x => x.source === 'backup' && x.id === backup?.upid) || (backup && { ts: backup.starttime || Date.now() / 1000,
+              source: 'backup', id: backup.upid, service: 'Copia de seguridad Proxmox', from: backup.status === 'running' ? 'En curso' : 'Completada',
+              to: backup.status || 'unknown', level: backup.status === 'OK' ? 'ok' : backup.status === 'running' ? 'info' : 'error', detail: `Nodo ${backup.node}` })
+            : card.dataset.detail === 'change' ? events.find(x => ['accion', 'proxmox'].includes(x.source) && !isSettings(x))
+              : events.find(x => x.level === 'ok' && x.to === 'up');
+          return openEvent(event, data);
+        }
+      });
+      document.addEventListener('click', e => {
+        if (Dash.sheet.owner !== 'activity-detail') return;
+        if (e.target.closest('[data-activity-close]')) return Dash.sheet.close();
+        const nav = e.target.closest('[data-activity-nav]');
+        if (nav) { Dash.sheet.close(); Dash.go(nav.dataset.activityNav, nav.dataset.open ? { open: nav.dataset.open } : undefined); }
       });
     },
 
@@ -106,6 +185,7 @@
       k('hours').innerHTML = hours.map((n, h) => `<i class="${h === now ? 'current' : ''}" style="height:${Math.max(4, n / max * 100)}%"></i>`).join('');
 
       const shown = list.filter(e => inGroup(e, filter));
+      visibleEvents = shown;
       // Agrupado por día: «Hoy», «Ayer» o la fecha.
       const dayLabel = ts => { const d = new Date(ts * 1000), t = new Date(), y = new Date(t - 86400000);
         return d.toDateString() === t.toDateString() ? 'Hoy' : d.toDateString() === y.toDateString() ? 'Ayer'
@@ -114,11 +194,9 @@
       k('list').innerHTML = shown.length ? shown.map(e => {
         const dl = dayLabel(e.ts), head = dl !== lastDay ? `<div class="day-head">${dl}</div>` : '';
         lastDay = dl;
-        const tab = isSettings(e) ? 'ajustes' : (SOURCE[e.source] || ['', 'inicio'])[1];
         const [cls, label, svg] = state(e), [icls, isvg] = icon(e);
-        const open = ['page', 'api'].includes(e.source) ? e.id : '';
         const detailText = e.detail || `${SOURCE[e.source]?.[0] || 'Evento'} · ${e.from || ''} → ${e.to || ''}`;
-        return `${head}<button class="activity-row" data-go="${tab}" data-open="${esc(open)}" type="button">
+        return `${head}<button class="activity-row" data-event-index="${shown.indexOf(e)}" type="button">
           <i class="activity-icon ${icls}">${isvg}</i>
           <span class="event-time"><b>${time(e.ts)}</b><small>${ago(e.ts)}</small></span>
           <span class="event-copy"><b>${esc(title(e))}</b><small>${esc(detailText)}</small></span>

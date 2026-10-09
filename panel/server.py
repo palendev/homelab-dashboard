@@ -33,7 +33,7 @@ from html.parser import HTMLParser
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode
+from urllib.parse import parse_qs, quote, urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 
 VERSION = "3.3.0"
@@ -424,6 +424,23 @@ def arp_lookup(macs):
     return found
 
 
+def counter_rates(rx, tx, previous, now=None, max_age=45):
+    """Deriva B/s desde contadores acumulados. Sin muestra previa/fresca o tras un reset: sin dato."""
+    now = time.monotonic() if now is None else now
+    try:
+        rx, tx = int(rx), int(tx)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if rx < 0 or tx < 0 or not previous:
+        return None
+    at, old_rx, old_tx = previous
+    elapsed = now - at
+    if elapsed <= 0 or elapsed > max_age or rx < old_rx or tx < old_tx:
+        return None
+    return {"rx_rate": round((rx - old_rx) / elapsed), "tx_rate": round((tx - old_tx) / elapsed),
+            "sampled_at": time.time(), "source": "Proxmox · contadores del guest"}
+
+
 def boot_time():
     try:
         return time.time() - float(read_file("/proc/uptime").split()[0])
@@ -669,8 +686,45 @@ class Proxmox(Integration):
         super().__init__()
         self.guest_status = {}
         self.guest_ips = {}
+        self.net_counters = {}
         self.ips_refreshed_at = 0
         self.last_backup_id = None
+
+    def _resource_network(self, key, row, running=True):
+        if not running:
+            self.net_counters.pop(key, None)
+            return None
+        rx, tx = row.get("netin"), row.get("netout")
+        if rx is None or tx is None:
+            return None
+        now = time.monotonic()
+        previous = self.net_counters.get(key)
+        try:
+            self.net_counters[key] = (now, int(rx), int(tx))
+        except (TypeError, ValueError, OverflowError):
+            self.net_counters.pop(key, None)
+            return None
+        return counter_rates(rx, tx, previous, now)
+
+    @staticmethod
+    def _rrd_network(base, token, path, verify_tls):
+        """RRD de Proxmox entrega promedio real por minuto; muestra solo una muestra reciente."""
+        query = urlencode({"timeframe": "hour", "cf": "AVERAGE"})
+        url = f"{base.rstrip('/')}/api2/json/{path}/rrddata?{query}"
+        try:
+            code, data, _ = http_json(url, {"Authorization": f"PVEAPIToken={token}"}, verify_tls, timeout=4)
+            rows = (data or {}).get("data") or []
+            samples = [r for r in rows if isinstance(r, dict) and r.get("netin") is not None and r.get("netout") is not None]
+            if code != 200 or not samples:
+                return None
+            sample = max(samples, key=lambda r: r.get("time") or 0)
+            sampled_at = float(sample.get("time") or 0)
+            if sampled_at <= 0 or time.time() - sampled_at > 150:
+                return None
+            return {"rx_rate": max(0, round(float(sample["netin"]))), "tx_rate": max(0, round(float(sample["netout"]))),
+                    "sampled_at": sampled_at, "source": "Proxmox RRD · promedio de 1 min"}
+        except (URLError, OSError, TimeoutError, TypeError, ValueError):
+            return None
 
     @staticmethod
     def unique_storage(storage):
@@ -746,11 +800,23 @@ class Proxmox(Integration):
         for r in rows:
             t = r.get("type")
             if t == "node":
-                nodes.append({k: r.get(k) for k in ("node", "status", "cpu", "maxcpu", "mem", "maxmem", "disk", "maxdisk", "uptime")} | {"ip": node_ips.get(r.get("node"))})
+                nodes.append({k: r.get(k) for k in ("node", "status", "cpu", "maxcpu", "mem", "maxmem", "disk", "maxdisk", "uptime")} | {
+                    "ip": node_ips.get(r.get("node")), "network": self._resource_network(f"node/{r.get('node')}", r, r.get("status") == "online")})
             elif t in ("qemu", "lxc") and not r.get("template"):
-                guests.append({k: r.get(k) for k in ("vmid", "name", "node", "status", "cpu", "maxcpu", "mem", "maxmem", "uptime", "tags")} | {"type": t})
+                guests.append({k: r.get(k) for k in ("vmid", "name", "node", "status", "cpu", "maxcpu", "mem", "maxmem", "uptime", "tags")} | {
+                    "type": t, "network": self._resource_network(f"guest/{r.get('node')}/{r.get('vmid')}", r, r.get("status") == "running")})
             elif t == "storage" and r.get("status") == "available":
                 storage.append({k: r.get(k) for k in ("storage", "node", "disk", "maxdisk", "shared", "plugintype")})
+        for node in nodes:
+            if node.get("status") == "online" and not node.get("network"):
+                node["network"] = self._rrd_network(base, token, f"nodes/{node['node']}", cfg.get("verify_tls", True) is not False)
+        missing_guest_net = [g for g in guests if g.get("status") == "running" and not g.get("network")]
+        if missing_guest_net:
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                readings = list(pool.map(lambda g: (g, self._rrd_network(base, token,
+                    f"nodes/{g['node']}/{g['type']}/{g['vmid']}", cfg.get("verify_tls", True) is not False)), missing_guest_net))
+            for guest, network in readings:
+                guest["network"] = network
         storage = self.unique_storage(storage)
         guests.sort(key=lambda g: (g["status"] != "running", g.get("vmid") or 0))
         nodes.sort(key=lambda n: n.get("node") or "")
@@ -801,6 +867,24 @@ class Proxmox(Integration):
         protected = sorted({int(v) for v in (cfg.get("protected") or []) if str(v).isdigit()})
         return {"latency": ms, "nodes": nodes, "guests": guests, "storage": storage,
                 "protected": protected, "backups": backups, "latest_backup": latest_backup}
+
+    def task_log(self, node, upid):
+        """Lee el registro de una tarea vzdump que ya aparece en el sondeo del clúster."""
+        data = self.snapshot().get("data") or {}
+        task = next((x for x in data.get("backups", []) if x.get("node") == node and x.get("upid") == upid), None)
+        if not task or task.get("type") != "vzdump":
+            raise IntegrationError("La tarea de copia no aparece en el sondeo actual", "Actualiza Proxmox y vuelve a abrir el detalle.")
+        cfg = read_config().get("proxmox", {})
+        base, token = require(cfg, "url", "token")
+        path = f"{base.rstrip('/')}/api2/json/nodes/{quote(node, safe='')}/tasks/{quote(upid, safe='')}/log?{urlencode({'start': 0, 'limit': 100})}"
+        try:
+            code, response, _ = http_json(path, {"Authorization": f"PVEAPIToken={token}"}, cfg.get("verify_tls", True) is not False, timeout=5)
+        except (URLError, OSError, TimeoutError) as error:
+            raise IntegrationError(f"No se pudo leer el registro de la copia: {error}") from error
+        if code != 200 or not isinstance(response, dict):
+            raise IntegrationError(f"Proxmox devolvió HTTP {code} al leer el registro")
+        rows = response.get("data") or []
+        return [str(row.get("t", "")) for row in rows if isinstance(row, dict) and row.get("t") is not None][-100:]
 
 
 class GitHub(Integration):
@@ -1021,7 +1105,16 @@ def network_map():
     if not isinstance(net, dict):
         return {}
     clean = lambda d: {k: str(v) for k, v in d.items() if isinstance(v, (str, int, float))} if isinstance(d, dict) else {}
-    return {k: clean(net.get(k)) for k in ("isp", "firewall", "switch")}
+    seen = arp_table()
+    devices = []
+    for dev in net.get("devices", []) if isinstance(net.get("devices"), list) else []:
+        if not isinstance(dev, dict) or not dev.get("id") or not dev.get("name"):
+            continue
+        mac = str(dev.get("mac") or "").lower()
+        devices.append({"id": str(dev["id"]), "name": str(dev["name"]), "mac": mac or None,
+                        "ip": seen.get(mac), "observed": mac in seen, "network": None,
+                        "source": "ARP local · no mide ancho de banda"})
+    return {k: clean(net.get(k)) for k in ("isp", "firewall", "switch")} | {"devices": devices}
 
 
 def snapshot():
@@ -1068,9 +1161,24 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json({"ok": True, "version": VERSION, "revision": deployed_revision()})
         if path == "/api/settings":
             return self.send_json({"settings": {k: v for k, v in read_settings().items() if not k.startswith("_")}})
+        if path == "/api/proxmox/task-log":
+            return self.handle_task_log()
         if path == "/":
             self.path = "/index.html"
         super().do_GET()
+
+    def handle_task_log(self):
+        query = parse_qs(urlsplit(self.path).query)
+        node, upid = (query.get(k, [""])[0] for k in ("node", "upid"))
+        if not re.fullmatch(r"[a-zA-Z0-9_-]{1,32}", node) or not upid.startswith("UPID:") or len(upid) > 256:
+            return self.send_json({"error": "Referencia de tarea inválida"}, 400)
+        proxmox = next((i for i in INTEGRATIONS if i.key == "proxmox"), None)
+        if not proxmox:
+            return self.send_json({"error": "Integración Proxmox no disponible"}, 503)
+        try:
+            return self.send_json({"lines": proxmox.task_log(node, upid)})
+        except IntegrationError as error:
+            return self.send_json({"error": str(error), "hint": error.hint}, 409)
 
     def do_POST(self):
         path = self.path.split("?", 1)[0]

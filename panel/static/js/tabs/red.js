@@ -28,15 +28,35 @@
       const network = d.network || {}, checks = d.checks || [];
       const firewallCheck = checks.find(c => c.id === 'net-opnsense');
       const pve = d.integrations.proxmox?.data;
-      const servers = (pve?.nodes || []).map(n => ({
-        name: n.node, ip: n.ip, state: n.status === 'online' ? 'ok' : 'error',
-        guests: (pve.guests || []).filter(g => g.node === n.node),
-      }));
+      const guests = pve?.guests || [], nodes = pve?.nodes || [];
       const firewall = network.firewall || {}, isp = network.isp || {};
       const lanIp = firewall.lan_ip || firewall.ip;
-      const panelNet = d.panel?.net;
       const latency = firewallCheck?.latency == null ? Dash.util.checkText(firewallCheck?.status || 'unknown') : `${firewallCheck.latency} ms`;
       const body = el.querySelector('[data-k="body"]');
+
+      const devices = [
+        { id: 'opnsense', name: firewall.name || 'OPNsense', detail: firewall.ip || 'Gateway LAN', network: null, status: firewallCheck?.status || 'unknown' },
+        ...nodes.map(n => ({ id: `node-${n.node}`, name: `Nodo ${n.node}`, detail: n.ip || 'IP sin registrar', network: n.network, status: n.status })),
+        ...guests.map(g => ({ id: `guest-${g.node}-${g.vmid}`, name: `${g.vmid} · ${g.name || 'Guest'}`,
+          detail: `${g.type === 'lxc' ? 'LXC' : 'VM'} · ${g.node}${g.ips?.[0] ? ` · ${g.ips[0]}` : ''}${g.status !== 'running' ? ' · apagada' : ''}`,
+          network: g.network, status: g.status })),
+        ...(network.devices || []).map(dev => ({ id: dev.id, name: dev.name,
+          detail: dev.ip ? `Detectado · ${dev.ip}` : 'No visto en la tabla ARP', network: dev.network, status: dev.observed ? 'online' : 'unknown' })),
+      ];
+      const maxRate = Math.max(1, ...devices.flatMap(x => [x.network?.rx_rate, x.network?.tx_rate]).filter(Number.isFinite));
+      const trafficRows = devices.map(x => {
+        const n = x.network, known = n && Number.isFinite(n.rx_rate) && Number.isFinite(n.tx_rate);
+        const rx = known ? Math.max(0, n.rx_rate) : null, tx = known ? Math.max(0, n.tx_rate) : null;
+        const source = n?.source || (x.id.startsWith('guest-') && x.status !== 'running' ? 'VM/LXC apagado' : x.id.startsWith('guest-') || x.id.startsWith('node-') ? 'Sin contador disponible' : x.id === 'opnsense' ? 'La comprobación TCP confirma solo disponibilidad' : 'ARP identifica el equipo, no mide bytes');
+        const dot = x.status === 'running' || x.status === 'online' || x.status === 'up' ? 'ok' : x.status === 'unknown' ? '' : 'error';
+        return `<div class="traffic-row" title="${esc(source)}">
+          <span class="traffic-device"><i class="dot ${dot}"></i><b>${esc(x.name)}</b><small>${esc(x.detail)}</small></span>
+          ${known ? `<span class="traffic-meter"><i class="rx" style="width:${Math.min(100, rx / maxRate * 100)}%"></i><i class="tx" style="width:${Math.min(100, tx / maxRate * 100)}%"></i></span>
+            <span class="traffic-values"><b>↓ ${rate(rx)}</b><b>↑ ${rate(tx)}</b></span>`
+            : `<span class="traffic-missing">${x.status === 'running' || x.status === 'online' || x.status === 'up' ? 'Sin lectura de tráfico' : 'Sin equipo en línea'}</span>`}
+        </div>`;
+      }).join('');
+      const covered = devices.filter(x => x.network?.source).length;
 
       body.innerHTML = `
         <section class="net-path" aria-label="Estado de la conexión local">
@@ -63,26 +83,14 @@
         </section>
         <section class="net-lower">
           <article class="card net-traffic">
-            <div class="net-card-head"><div><span class="label">Tráfico observado</span><b>Panel · ${esc(panelNet?.iface || 'interfaz local')}</b></div><i class="live-mark"><i></i>2 s</i></div>
-            <div class="net-rates">
-              <div><span>Recibido</span><b>${rate(panelNet?.rx_rate)}</b></div>
-              <div><span>Enviado</span><b>${rate(panelNet?.tx_rate)}</b></div>
-            </div>
-            <small>Contadores reales de la interfaz del CT 111; no representan todo el tráfico WAN.</small>
+            <div class="net-card-head"><div><span class="label">Tráfico observado</span><b>${devices.length} equipos · ${covered} con tasa medida</b></div><span class="traffic-legend"><i>↓ RX</i><i>↑ TX</i></span></div>
+            <div class="traffic-list scroll">${trafficRows || '<div class="empty">No hay dispositivos para mostrar</div>'}</div>
           </article>
-          <section class="card net-nodes">
-            <div class="net-card-head"><div><span class="label">Infraestructura detectada</span><b>Nodos Proxmox</b></div><span class="net-count">${servers.filter(s => s.state === 'ok').length}/${servers.length} en línea</span></div>
-            <div class="net-node-list">${servers.map(s => {
-              const on = s.guests.filter(g => g.status === 'running').length;
-              return `<button class="net-node" data-go="proxmox" type="button">
-                <i class="dot ${s.state}"></i><span><b>${esc(s.name)}</b><small>${esc(s.ip || 'IP sin registrar')}</small></span>
-                <em>${on}<small>/${s.guests.length} guests</small></em>
-              </button>`;
-            }).join('') || '<div class="empty">Sin lectura de Proxmox</div>'}</div>
-          </section>
           <article class="card net-gaps">
-            <div class="net-card-head"><div><span class="label">Lecturas pendientes</span><b>Sin datos inventados</b></div></div>
-            <div class="net-gap"><i>${I.globe}</i><span><b>IP pública WAN</b><small>Requiere API de solo lectura de OPNsense</small></span></div>
+            <div class="net-card-head"><div><span class="label">Origen y cobertura</span><b>Mediciones reales</b></div><i class="live-mark"><i></i>15 s</i></div>
+            <div class="net-gap"><i>${I.server}</i><span><b>VMs, LXC y nodos</b><small>Contadores Proxmox; RRD del nodo promedia 1 min.</small></span></div>
+            <div class="net-gap"><i>${I.shield}</i><span><b>OPNsense · PC · Raspberry</b><small>Disponibilidad/IP detectadas; para tasas por equipo falta lectura NetFlow/Insight del router.</small></span></div>
+            <div class="net-gap"><i>${I.globe}</i><span><b>WAN</b><small>${firewall.wan_ip ? `IP ${esc(firewall.wan_ip)}` : 'Sin contador WAN disponible'}</small></span></div>
           </article>
         </section>`;
     },

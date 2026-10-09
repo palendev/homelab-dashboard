@@ -163,6 +163,46 @@ class CheckTests(unittest.TestCase):
 
 
 class IntegrationTests(unittest.TestCase):
+    def test_network_counter_delta_is_rate_and_ignores_reset(self):
+        rates = server.counter_rates(1800, 900, (10.0, 1000, 600), now=12.0)
+        self.assertEqual(rates["rx_rate"], 400)
+        self.assertEqual(rates["tx_rate"], 150)
+        self.assertIsNone(server.counter_rates(100, 900, (10.0, 1000, 600), now=12.0))
+        self.assertIsNone(server.counter_rates(1800, 900, (0.0, 1000, 600), now=60.0))
+
+    def test_network_map_resolves_named_devices_from_arp(self):
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as fh:
+            json.dump({"network": {"isp": {"name": "Internet"}, "devices": [
+                {"id": "pi", "name": "Raspberry Pi", "mac": "aa:bb:cc:dd:ee:ff"}] }}, fh)
+        self.addCleanup(os.unlink, fh.name)
+        old_config = server.CONFIG
+        self.addCleanup(setattr, server, "CONFIG", old_config)
+        server.CONFIG = Path(fh.name)
+        with patch.object(server, "arp_table", return_value={"aa:bb:cc:dd:ee:ff": "192.168.1.45"}):
+            data = server.network_map()
+        self.assertEqual(data["devices"][0]["ip"], "192.168.1.45")
+        self.assertTrue(data["devices"][0]["observed"])
+        self.assertIsNone(data["devices"][0]["network"])
+
+    def test_proxmox_exposes_guest_counter_rates(self):
+        pve = server.Proxmox()
+        self.assertIsNone(pve._resource_network("lab01/110", {"netin": 1000, "netout": 500}))
+        pve.net_counters["lab01/110"] = (100.0, 1000, 500)
+        with patch.object(server.time, "monotonic", return_value=102.0):
+            value = pve._resource_network("lab01/110", {"netin": 3000, "netout": 1500})
+        self.assertEqual(value["rx_rate"], 1000)
+        self.assertEqual(value["tx_rate"], 500)
+
+    def test_proxmox_task_log_is_limited_to_known_vzdump(self):
+        pve = server.Proxmox()
+        pve.result = {"data": {"backups": [{"node": "sunny", "type": "vzdump", "upid": "UPID:sunny:123"}]}}
+        with patch.object(server, "read_config", return_value={"proxmox": {"url": "https://pve", "token": "test-token", "verify_tls": False}}), \
+             patch.object(server, "http_json", return_value=(200, {"data": [{"t": "INFO: starting backup"}, {"t": "TASK OK"}]}, 1)) as request:
+            self.assertEqual(pve.task_log("sunny", "UPID:sunny:123"), ["INFO: starting backup", "TASK OK"])
+            self.assertIn("tasks/UPID%3Asunny%3A123/log", request.call_args.args[0])
+        with self.assertRaises(server.IntegrationError):
+            pve.task_log("lab01", "UPID:sunny:123")
+
     def test_proxmox_ips_exclude_loopback_and_link_local(self):
         self.assertEqual(server.Proxmox._ip_values({"data": [
             {"ip-addresses": [{"ip-address": "192.168.1.30"}, {"ip-address": "127.0.0.1"}, {"ip-address": "169.254.2.1"}]}

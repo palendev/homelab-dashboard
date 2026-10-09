@@ -37,10 +37,10 @@ Principios:
 | APIs | `tabs/apis.js` → `lib/checks.js` | `checks` `kind:"api"` | Igual, más **permisos**: 401/403 = "Sin permiso", secreto ausente = "Falta secreto". Las de `"hidden": true` (Infraestructura) solo salen en el chip «Ocultas». |
 | Workflows | `tabs/workflows.js` | GitHub Actions API | Último run de cada workflow por repo, filtros (fallidos, en curso, por repo) y detalle. Repos sin acceso marcados. |
 | Servidores | `tabs/proxmox.js` (id `proxmox`) | `/api2/json/cluster/resources` + checks `kind:"server"` | Nodos de Proxmox (CPU, RAM, uptime), servidores sueltos sin Proxmox (Debian…, comprobados por TCP), almacenamiento (los compartidos cuentan una vez), VMs/LXC con filtros, IP y botones de encendido. |
-| Red | `tabs/red.js` | check `kind:"net"`, contadores reales de red del CT y Proxmox | Estado de OPNsense, datos locales medidos, nodos Proxmox y lecturas pendientes de WAN/switch. No dibuja tráfico simulado. |
+| Red | `tabs/red.js` | Proxmox (contadores de guests / RRD de nodos), ARP local y checks | Medidores verticales RX/TX por guest/nodo cuando Proxmox entrega contadores; equipos físicos identificados por MAC/IP se muestran sin tasa hasta habilitar NetFlow/Insight. Actualiza con el sondeo de Proxmox cada 15 s; RRD indica promedio de 1 min. |
 | palen.dev | `tabs/palendev.js` | integración `palendev` (RSS + CMS) | Noticias al día (umbral `stale_hours`), últimas publicaciones, newsletter (con token del CMS, `docs/PALENDEV-CMS.md`) y apps del grupo palen.dev. |
 | Canal | `tabs/canal.js` | YouTube Data API v3 | Suscriptores, vistas, vídeos y últimos 6 vídeos con métricas. |
-| Actividad | `tabs/actividad.js` | SQLite local | Historial persistente de estados/acciones, actividad por hora, disponibilidad y últimas copias `vzdump`. |
+| Actividad | `tabs/actividad.js` | SQLite local + API Proxmox | Tocar eventos y resúmenes abre una hoja con transición, hora, estado y metadatos; backups incluyen el registro real de la tarea Proxmox. |
 | Ajustes (⚙) | `tabs/ajustes.js` | — | Vuelta a Inicio, atenuación nocturna, estado de cada integración y del LXC. Fuera del rail (`rail: false`). |
 
 Las integraciones sin configurar muestran en su pestaña los pasos exactos para conectarlas (`Dash.util.setup`).
@@ -89,11 +89,13 @@ Servidor: `SystemSampler` (2 s), `CheckMonitor` paralelo con latencia alta confi
 | POST | `/api/lock` | `X-Panel: 1` + token · invalida la sesión de acciones. |
 | GET | `/api/settings` | Ajustes compartidos entre iPad y mini PC, guardados en `/var/lib/homelab-panel/settings.json`. |
 | POST | `/api/settings` | Actualiza ajustes locales; solicita el PIN actual al cambiar opciones de seguridad. |
+| GET | `/api/proxmox/task-log?node=…&upid=…` | Líneas de una tarea `vzdump` que figura en el sondeo actual; sin acción de escritura. |
 
 ```jsonc
 {
   "version": "3.3.0", "revision": "abc1234",
-  "network": {"isp": {"name": "Internet", "detail": ""}, "firewall": {"name": "OPNsense", "ip": "192.168.1.1", "detail": ""}, "switch": {"name": "Switch", "detail": ""}},   // commit desplegado (archivo REVISION)
+  "network": {"isp": {"name": "Internet", "detail": ""}, "firewall": {"name": "OPNsense", "ip": "192.168.1.1", "detail": ""}, "switch": {"name": "Switch", "detail": ""},
+    "devices": [{"id": "jordan-pc", "name": "PC de Jordan", "mac": "aa:bb:cc:00:00:03", "ip": "192.168.1.188", "observed": true, "network": null}]},
   "host": "homelab-panel", "ip": "192.168.1.30", "timestamp": "ISO-8601 UTC",
   "panel": {                                   // el propio LXC
     "uptime": 0, "cpu": 3, "cores": 1, "load": [0.04, 0.03, 0.01],
@@ -124,8 +126,8 @@ Servidor: `SystemSampler` (2 s), `CheckMonitor` paralelo con latencia alta confi
     "proxmox": {"enabled": true, "configured": true, "ok": true, "error": null, "hint": null, "updated_at": 0, "data": {
       "latency": 38,
       "protected": [105, 200], "latest_backup": {"node": "sunny", "status": "OK", "starttime": 0},
-      "nodes":   [{"node": "lab01|sunny", "ip": "192.168.1.x", "status": "online", "cpu": 0.12, "maxcpu": 12, "mem": 0, "maxmem": 0, "disk": 0, "maxdisk": 0, "uptime": 0}],
-      "guests":  [{"vmid": 105, "name": "jmts", "type": "qemu|lxc", "node": "lab01|sunny", "status": "running|stopped", "cpu": 0.1, "maxcpu": 2, "mem": 0, "maxmem": 0, "uptime": 0, "tags": "produccion;docker", "ips": ["192.168.1.x"]}],
+      "nodes":   [{"node": "lab01|sunny", "ip": "192.168.1.x", "status": "online", "cpu": 0.12, "maxcpu": 12, "mem": 0, "maxmem": 0, "disk": 0, "maxdisk": 0, "uptime": 0, "network": {"rx_rate": 12000, "tx_rate": 3000, "sampled_at": 0, "source": "Proxmox RRD · promedio de 1 min"}}],
+      "guests":  [{"vmid": 105, "name": "jmts", "type": "qemu|lxc", "node": "lab01|sunny", "status": "running|stopped", "cpu": 0.1, "maxcpu": 2, "mem": 0, "maxmem": 0, "uptime": 0, "tags": "produccion;docker", "ips": ["192.168.1.x"], "network": {"rx_rate": 12000, "tx_rate": 3000, "sampled_at": 0, "source": "Proxmox · contadores del guest"}}],
       "storage": [{"storage": "ssd-empresa", "node": "LAB01", "disk": 0, "maxdisk": 0, "shared": 0, "plugintype": "lvmthin"}]}},
     "github": {"enabled": false, "…", "data": {"repos": [{"repo": "palendev/sistema-jmts", "access": true, "error": null, "workflows": [{
       "id": 123, "name": "CI", "status": "completed|in_progress|queued", "conclusion": "success|failure|cancelled|…",
@@ -242,7 +244,7 @@ Estados: `pendiente` · `en curso` · `bloqueada` · `hecho`. *Sugerido* es solo
 | T-24 | **Endpoint `/api/panel/estado` en el CMS de palen.dev** + token en ambos lados | Jordan | Codex | hecho | Endpoint de solo lectura activo; token sincronizado desde el equipo local. `/api/status` devuelve noticias, borradores, newsletter y cola reales, sin datos personales. |
 | T-25 | **Red real, Actividad legible y despliegue SSH del CT 111**: corregir recortes, mostrar telemetría disponible sin simular conexiones y preparar actualización remota autenticada | Codex | Codex | en curso | Red/Actividad rediseñadas; SSH de `jordan` funciona con llave dedicada. El instalador habilita un watcher para paquetes recibidos por SSH. La API de OPNsense de solo lectura está pendiente de habilitación y falta confirmar el nombre de la interfaz WAN. |
 | T-26 | **Apps de operación y datos dinámicos**: noticias/blog y newsletter desde el CMS, accesos rápidos con selección de guests, regreso a Inicio tras 1 min, LAN real de OPNsense y descubrimiento de hosts/nodos | Codex | Codex | en curso | RSS/blog y CMS en vivo; Inicio vuelve a los 60 s; Red usa gateway `192.168.1.1` y omite switch/VLAN. Proxmox descubre nodos/guests automáticamente; IPs dependen del agente/ARP. Pendiente construir un ejecutor local autenticado para actualizaciones de guests, reinicio de red y despliegue; no hay botones falsos. Captura `docs/capturas/real-t26-palendev-token-estado.png`. |
-| T-27 | **Actividad con detalle emergente + tráfico real por dispositivo** | Codex | Codex | en curso | Al tocar un evento o backup, abrir detalle contextual en hoja emergente. Investigar fuentes locales para tasas por OPNsense, nodos, PC y Raspberry; mostrar solo equipos con telemetría real, con origen/intervalo claros. |
+| T-27 | **Actividad con detalle emergente + tráfico real por dispositivo** | Codex | Codex | en curso | Filas/resúmenes de Actividad abren hoja de detalle; backups obtienen líneas de log de tareas `vzdump`. Se implementó telemetría de contadores Proxmox y RRD para guests/nodos, más PC `192.168.1.188` y Raspberry `192.168.1.45` por MAC/ARP. Validar tasas reales tras despliegue. OPNsense/hosts físicos aún necesitan NetFlow/Insight; no mostrar valores inferidos. |
 | T-19 | **Última copia**: tareas `vzdump` de Proxmox (`/nodes/{n}/tasks?typefilter=vzdump`) para la tarjeta de Actividad | Codex | Codex | hecho | Verificado que Proxmox devuelve tareas `vzdump` correctas; se consulta en ambos nodos. |
 
 ### T-01 · pasos para crear el LXC (Codex)
@@ -325,6 +327,7 @@ Estados: `pendiente` · `en curso` · `bloqueada` · `hecho`. *Sugerido* es solo
 | P-15 | ¿Puedes poner una credencial de solo lectura de OPNsense y confirmar el nombre de WAN? | Los endpoints API consultados sin autenticación redirigen al login. La LAN conocida es `192.168.1.1` según `config.lab.json`; la IP WAN necesita lectura autenticada. Guardar la clave solo en `secrets.env`. |
 | P-16 | ¿Qué ejecutor local autorizamos para actualizaciones de guests, reinicio de red y despliegue del panel? | La llave SSH disponible solo autentica en CT 111 como `jordan`; LAB01 rechaza acceso root por llave. Proxmox solo da inventario/energía al panel hoy. No habilitar botones falsos ni conceder shell root al proceso web; instalar un agente local con comandos limitados y token autenticado. |
 | P-17 | ¿Hay credencial local de solo lectura para listar hosts de Nginx Proxy Manager? | `GET http://192.168.1.221:81/api/nginx/proxy-hosts` devuelve HTTP 403 sin autenticación. El check actual solo comprueba `/api/`; hace falta una credencial de lectura para descubrir automáticamente nuevos subdominios. |
+| P-18 | ¿Habilitamos NetFlow/Insight de solo lectura en OPNsense para medir tráfico por equipo? | Pendiente. Hoy se detectan por ARP la PC `192.168.1.188` y la Raspberry `192.168.1.45`, pero ARP no aporta bytes/segundo. El panel muestra tasas únicamente cuando recibe contadores reales de Proxmox o del router. |
 
 ## 11. Bitácora
 

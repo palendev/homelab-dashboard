@@ -49,7 +49,11 @@
   "network": {
     "isp": {"name": "Internet", "detail": "Proveedor de Internet"},
     "firewall": {"name": "OPNsense", "ip": "192.168.1.1", "detail": "Cortafuegos · DHCP · DNS"},
-    "switch": {"name": "Switch", "detail": "LAN 192.168.1.0/24"}
+    "switch": {"name": "Switch", "detail": "LAN 192.168.1.0/24"},
+    "devices": [
+      {"id": "jordan-pc", "name": "PC de Jordan", "mac": "aa:bb:cc:00:00:03"},
+      {"id": "raspberry-pi", "name": "Raspberry Pi", "mac": "aa:bb:cc:00:00:04"}
+    ]
   },
 
   "palendev": {"url": "http://192.168.1.221", "host": "palen.dev", "token": "${PALENDEV_PANEL_TOKEN}", "stale_hours": 24, "verify_tls": false},

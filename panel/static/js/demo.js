@@ -61,6 +61,7 @@
     const status = vmid === 120 || (alert && vmid === 109) ? 'stopped' : 'running';
     return { vmid, name, type, node, status, ips: ip ? [ip] : [], cpu: status === 'running' ? 0.02 + Math.random() * 0.18 : 0, maxcpu: type === 'qemu' ? 2 : 1,
       mem: status === 'running' ? (0.2 + Math.random() * 0.5) * (type === 'qemu' ? 4 : 1) * GB : 0, maxmem: (type === 'qemu' ? 4 : 1) * GB, uptime: 86400 * 13,
+      network: status === 'running' ? { rx_rate: (vmid * 317) % 85000, tx_rate: (vmid * 191) % 42000, sampled_at: t0, source: 'Demo de diseño' } : null,
       tags: name === 'jmts' ? 'produccion;docker' : '' };
   });
 
@@ -100,14 +101,16 @@
           net: { iface: 'eth0', rx_rate: 2400, tx_rate: 1800 }, cpu_history: cpu.slice() },
         checks: list,
         network: { isp: { name: 'Internet', detail: 'Proveedor de Internet' }, firewall: { name: 'OPNsense', ip: '192.168.1.1', detail: 'Cortafuegos · DHCP · DNS' },
-          switch: { name: 'Switch', detail: 'LAN 192.168.1.0/24' } },
+          switch: { name: 'Switch', detail: 'LAN 192.168.1.0/24' }, devices: [
+            { id: 'jordan-pc', name: 'PC de Jordan', mac: 'aa:bb:cc:00:00:03', ip: '192.168.1.188', observed: true, network: null },
+            { id: 'raspberry-pi', name: 'Raspberry Pi', mac: 'aa:bb:cc:00:00:04', ip: '192.168.1.45', observed: true, network: null }] },
         summary: { page: sum('page'), api: sum('api'), server: sum('server'), net: sum('net'), last_check: now - 8, checking: false, interval: 30 },
         integrations: {
           proxmox: integ({ latency: 38, guests,
             protected: [105, 200],
             latest_backup: { node: 'lab01', status: 'OK', starttime: now - 3600 * 17, upid: 'demo' },
-            nodes: [{ node: 'lab01', ip: '192.168.1.250', status: 'online', cpu: 0.11 + Math.random() * 0.05, maxcpu: 4, mem: 12 * GB, maxmem: 16 * GB, uptime: 86400 * 13 + 3600 * 23 },
-              { node: 'sunny', ip: '192.168.1.200', status: 'online', cpu: 0.2 + Math.random() * 0.05, maxcpu: 4, mem: 28 * GB, maxmem: 30 * GB, uptime: 86400 * 19 + 3600 * 7 }],
+            nodes: [{ node: 'lab01', ip: '192.168.1.250', status: 'online', cpu: 0.11 + Math.random() * 0.05, maxcpu: 4, mem: 12 * GB, maxmem: 16 * GB, uptime: 86400 * 13 + 3600 * 23, network: { rx_rate: 72000, tx_rate: 33000, sampled_at: t0, source: 'Demo de diseño' } },
+              { node: 'sunny', ip: '192.168.1.200', status: 'online', cpu: 0.2 + Math.random() * 0.05, maxcpu: 4, mem: 28 * GB, maxmem: 30 * GB, uptime: 86400 * 19 + 3600 * 7, network: { rx_rate: 98000, tx_rate: 51000, sampled_at: t0, source: 'Demo de diseño' } }],
             storage: [{ storage: 'truenas-proxmox-share', node: 'lab01', disk: 330 * GB, maxdisk: 940 * GB, shared: 1 }, { storage: 'local-lvm', node: 'sunny', disk: 190 * GB, maxdisk: 350 * GB, shared: 0 },
               { storage: 'local-lvm', node: 'lab01', disk: 70 * GB, maxdisk: 349 * GB, shared: 0 }] }),
           palendev: integ({ latency: 22, count: 50, stale_hours: 24, last_news: now - 3600 * (alert ? 30 : 3), last_blog: now - 86400 * 4,
