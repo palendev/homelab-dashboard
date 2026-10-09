@@ -33,7 +33,7 @@
     ['api-palendev', 'api', 'palen.dev · health', 'palen.dev', 'nginx de la VM palen', false, false, '192.168.1.240', 'palen.dev'],
     ['api-proxmox', 'api', 'Proxmox API', 'Infraestructura', 'Token panel@pve', false, true, '192.168.1.250:8006', '', true],
     ['api-npm', 'api', 'Nginx Proxy Manager API', 'Infraestructura', 'Estado de la API de NPM', false, false, '192.168.1.221:81', '', true],
-    ['srv-raspi-adguard', 'server', 'Raspberry Pi · AdGuard', 'Servidores', 'raspi-adguard.local · modelo pendiente de verificar', false, false, '192.168.1.45:22', '', false, 'Raspberry Pi'],
+    ['srv-raspi-adguard', 'server', 'Raspberry Pi 3 Model B Rev 1.2', 'Servidores', 'AdGuard · raspi-adguard.local · 1 GB RAM', false, false, '192.168.1.45:22'],
   ];
   const broken = alert ? { 'api-sistema-agente': ['auth', 'SIMULACIÓN · HTTP 401: token de prueba rechazado'] }
     : offline ? { 'net-opnsense': ['down', 'Sin respuesta (tiempo agotado)'] } : {};
@@ -102,7 +102,7 @@
         network: { isp: { name: 'Internet', detail: 'Proveedor de Internet' }, firewall: { name: 'OPNsense', ip: '192.168.1.1', detail: 'Cortafuegos · DHCP · DNS' },
           switch: { name: 'Switch', detail: 'LAN 192.168.1.0/24' }, devices: [
             { id: 'jordan-pc', name: 'PC de Jordan', mac: 'aa:bb:cc:00:00:03', ip: '192.168.1.188', observed: true, network: null },
-            { id: 'raspberry-pi', name: 'Raspberry Pi · AdGuard', mac: 'aa:bb:cc:00:00:04', ip: '192.168.1.45', observed: true, network: null }] },
+            { id: 'raspberry-pi', name: 'Raspberry Pi 3 Model B Rev 1.2 · AdGuard', mac: 'aa:bb:cc:00:00:04', ip: '192.168.1.45', observed: true, network: null }] },
         summary: { page: sum('page'), api: sum('api'), server: sum('server'), net: sum('net'), last_check: now - 8, checking: false, interval: 30 },
         integrations: {
           proxmox: integ({ latency: 38, guests,

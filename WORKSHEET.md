@@ -331,7 +331,7 @@ Estados: `pendiente` · `en curso` · `bloqueada` · `hecho`. *Sugerido* es solo
 | P-16 | ¿Qué ejecutor local autorizamos para actualizaciones de guests, reinicio de red y despliegue del panel? | La llave SSH disponible solo autentica en CT 111 como `jordan`; LAB01 rechaza acceso root por llave. Proxmox solo da inventario/energía al panel hoy. No habilitar botones falsos ni conceder shell root al proceso web; instalar un agente local con comandos limitados y token autenticado. |
 | P-17 | ¿Hay credencial local de solo lectura para listar hosts de Nginx Proxy Manager? | `GET http://192.168.1.221:81/api/nginx/proxy-hosts` devuelve HTTP 403 sin autenticación. El check actual solo comprueba `/api/`; hace falta una credencial de lectura para descubrir automáticamente nuevos subdominios. |
 | P-18 | ¿Habilitamos NetFlow/Insight de solo lectura en OPNsense para medir tráfico por equipo? | Pendiente. Hoy se detectan por ARP la PC `192.168.1.188` y la Raspberry `192.168.1.45`, pero ARP no aporta bytes/segundo. El panel muestra tasas únicamente cuando recibe contadores reales de Proxmox o del router. |
-| P-19 | ¿Cuál es el modelo exacto de la Raspberry Pi `raspi-adguard.local` (`192.168.1.45`)? | Se verificó el hostname por DNS local y hay puertos 22/53/80 abiertos; SSH rechazó las llaves disponibles. Hasta confirmar modelo, mostrar “Raspberry Pi · AdGuard”. |
+| P-19 | ¿Cuál es el modelo exacto de la Raspberry Pi `raspi-adguard.local` (`192.168.1.45`)? | **Respondida por Jordan**: Raspberry Pi 3 Model B Rev 1.2, 1 GB RAM. |
 
 ## 11. Bitácora
 
