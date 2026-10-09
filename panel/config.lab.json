@@ -13,7 +13,7 @@
     {"id": "jme-panel", "ip": "192.168.1.253:8443", "kind": "page", "name": "JM Employee · panel", "url": "http://192.168.1.221/", "headers": {"Host": "jmemployee-control.palen.dev"}, "group": "palen.dev", "description": "JM Employee · panel de control · Core", "critical": true},
 
     {"id": "jordan-web", "kind": "page", "name": "jordanpalen.com", "url": "http://192.168.1.221/", "headers": {"Host": "jordanpalen.com"}, "group": "Jordan", "description": "Página personal"},
-    {"id": "jordan-link", "kind": "page", "name": "link.jordanpalen.com", "url": "http://192.168.1.221/", "headers": {"Host": "link.jordanpalen.com"}, "group": "Jordan", "description": "Enlaces"},
+    {"id": "jordan-link", "kind": "page", "name": "link.jordanpalen.com", "url": "http://192.168.1.221/", "headers": {"Host": "link.jordanpalen.com"}, "group": "Jordan", "description": "Enlaces", "slow_ms": 1000},
 
     {"id": "palendev-web", "ip": "192.168.1.240", "kind": "page", "name": "palen.dev", "url": "http://192.168.1.221/", "headers": {"Host": "palen.dev"}, "group": "palen.dev", "description": "Web · VM palen", "critical": true},
     {"id": "palendev-admin", "ip": "192.168.1.240", "kind": "page", "name": "palen.dev · administración", "url": "http://192.168.1.221/login", "headers": {"Host": "palen.dev"}, "group": "palen.dev", "description": "CMS de noticias y contenido"},
