@@ -52,6 +52,7 @@ svg{display:block}
 @keyframes spin{to{transform:rotate(360deg)}}
 .recording-label{font:600 15px var(--mono);color:var(--amber);letter-spacing:1px;text-transform:uppercase;white-space:nowrap;display:flex;align-items:center;gap:8px}
 .recording-label:before{content:'';width:10px;height:10px;border-radius:50%;background:var(--red);animation:pulse 1.4s infinite}
+.demo-label{flex:none;padding:8px 12px;border:1px solid #7a5a16;border-radius:9px;background:#1f1708;color:var(--amber);font:700 15px var(--mono);letter-spacing:.6px;white-space:nowrap}
 .clock{margin-left:22px;text-align:right;flex:none}
 .clock b{display:block;font:500 34px var(--mono);letter-spacing:-1px;line-height:1.05}
 .clock b small{font-size:18px;letter-spacing:0;margin-left:6px;color:var(--soft)}

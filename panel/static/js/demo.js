@@ -1,5 +1,5 @@
 /* Datos simulados con la misma forma que /api/status (WORKSHEET.md §4).
-   ?demo → todo bien · ?demo=alert → caídas, token rechazado, workflow fallido y presión de nodo.
+   ?demo → datos de ejemplo · ?demo=alert → fallos simulados, token rechazado, workflow y presión de nodo.
    ?demo=vacio → integraciones sin configurar (para ver las pantallas de conexión). */
 (function () {
   'use strict';
@@ -33,9 +33,9 @@
     ['api-palendev', 'api', 'palen.dev · health', 'palen.dev', 'nginx de la VM palen', false, false, '192.168.1.240', 'palen.dev'],
     ['api-proxmox', 'api', 'Proxmox API', 'Infraestructura', 'Token panel@pve', false, true, '192.168.1.250:8006', '', true],
     ['api-npm', 'api', 'Nginx Proxy Manager API', 'Infraestructura', 'Estado de la API de NPM', false, false, '192.168.1.221:81', '', true],
-    ['srv-debian', 'server', 'debian-01', 'Servidores', 'Ejemplo de servidor sin Proxmox', false, false, '192.168.1.60:22', '', false, 'Debian 12'],
+    ['srv-raspi-adguard', 'server', 'Raspberry Pi · AdGuard', 'Servidores', 'raspi-adguard.local · modelo pendiente de verificar', false, false, '192.168.1.45:22', '', false, 'Raspberry Pi'],
   ];
-  const broken = alert ? { 'jordan-link': ['down', 'Sin respuesta (tiempo agotado)'], 'srv-debian': ['down', 'Sin respuesta (tiempo agotado)'], 'api-sistema-agente': ['auth', 'Token rechazado (401)'] }
+  const broken = alert ? { 'api-sistema-agente': ['auth', 'SIMULACIÓN · HTTP 401: token de prueba rechazado'] }
     : offline ? { 'net-opnsense': ['down', 'Sin respuesta (tiempo agotado)'] } : {};
   const hist = checks.map((c, i) => Array.from({ length: 40 }, (_, k) => (c[0] === 'palendev-web' && k > 22 && k < 26) ? 'down' : 'up'));
   const cpu = Array.from({ length: 90 }, (_, i) => Math.round(3 + 2 * Math.sin(i / 7) + Math.random() * 2));
@@ -86,8 +86,7 @@
       const sum = kind => { const s = list.filter(c => c.kind === kind); const down = s.filter(c => c.status === 'down');
         return { total: s.length, up: s.filter(c => c.status === 'up').length, down: down.length, warn: s.length - s.filter(c => c.status === 'up').length - down.length, critical_down: down.filter(c => c.critical).length }; };
       const events = (alert ? [
-        { ts: now - 420, source: 'page', id: 'jordan-link', service: 'link.jordanpalen.com', from: 'up', to: 'down', level: 'error', detail: 'Sin respuesta (tiempo agotado)' },
-        { ts: now - 900, source: 'api', id: 'api-sistema-agente', service: 'Sistema · agente de impresión', from: 'up', to: 'auth', level: 'warn', detail: 'Token rechazado (401)' },
+        { ts: now - 900, source: 'api', id: 'api-sistema-agente', service: 'Sistema · agente de impresión', from: 'up', to: 'auth', level: 'warn', detail: 'SIMULACIÓN · HTTP 401: token de prueba rechazado en el endpoint del agente.' },
         { ts: now - 1500, source: 'proxmox', id: 'lab01/106', service: '106 · web-publica', from: 'running', to: 'stopped', level: 'warn', detail: '' },
         { ts: now - 3600 * 5, source: 'workflow', id: `palendev/sistema-jmts#${'Desplegar a la VM'.length * 1000 + 88}`, service: 'sistema-jmts · Desplegar a la VM', from: 'success', to: 'failure', level: 'error', detail: '' },
       ] : []).concat([
@@ -103,7 +102,7 @@
         network: { isp: { name: 'Internet', detail: 'Proveedor de Internet' }, firewall: { name: 'OPNsense', ip: '192.168.1.1', detail: 'Cortafuegos · DHCP · DNS' },
           switch: { name: 'Switch', detail: 'LAN 192.168.1.0/24' }, devices: [
             { id: 'jordan-pc', name: 'PC de Jordan', mac: 'aa:bb:cc:00:00:03', ip: '192.168.1.188', observed: true, network: null },
-            { id: 'raspberry-pi', name: 'Raspberry Pi', mac: 'aa:bb:cc:00:00:04', ip: '192.168.1.45', observed: true, network: null }] },
+            { id: 'raspberry-pi', name: 'Raspberry Pi · AdGuard', mac: 'aa:bb:cc:00:00:04', ip: '192.168.1.45', observed: true, network: null }] },
         summary: { page: sum('page'), api: sum('api'), server: sum('server'), net: sum('net'), last_check: now - 8, checking: false, interval: 30 },
         integrations: {
           proxmox: integ({ latency: 38, guests,

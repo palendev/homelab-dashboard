@@ -11,10 +11,40 @@
   let filter = 'all';
   let visibleEvents = [];
 
+  function eventContext(e, d) {
+    const check = (d.checks || []).find(c => c.id === e.id);
+    if (check) {
+      const destination = check.host || check.ip || check.url || 'destino sin configurar';
+      const response = check.code != null ? `HTTP ${check.code}` : check.status === 'up' ? 'TCP conectado' : 'sin respuesta';
+      return [`Destino ${destination}`, `ahora ${Dash.util.checkText(check.status)}`, response,
+        check.latency != null ? `${check.latency} ms` : '', check.detail || ''].filter(Boolean).join(' · ');
+    }
+    const pve = d.integrations?.proxmox?.data || {};
+    if (['proxmox', 'accion'].includes(e.source)) {
+      const match = /^([^/]+)\/(\d+)$/.exec(e.id || '');
+      const g = match && (pve.guests || []).find(x => x.node === match[1] && Number(x.vmid) === Number(match[2]));
+      if (g) return [`Nodo ${g.node}`, `${g.type === 'lxc' ? 'LXC' : 'VM'} ${g.vmid}`, g.status === 'running' ? 'encendida' : 'apagada', ...(g.ips || [])].join(' · ');
+    }
+    if (e.source === 'workflow') {
+      const [repo, runId] = (e.id || '').split('#');
+      const wf = (d.integrations?.github?.data?.repos || []).find(r => r.repo === repo)?.workflows?.find(x => String(x.id) === runId);
+      if (wf) return [wf.name, `rama ${wf.branch || '—'}`, `resultado ${wf.conclusion || wf.status}`, wf.actor || ''].filter(Boolean).join(' · ');
+    }
+    if (e.source === 'backup') {
+      const b = (pve.backups || []).find(x => x.upid === e.id);
+      if (b) return [`Nodo ${b.node}`, b.type || 'vzdump', `estado ${b.status}`, b.user || ''].filter(Boolean).join(' · ');
+    }
+    return '';
+  }
+
   function details(e, d, taskLog = null) {
     const source = SOURCE[e.source]?.[0] || 'Evento';
-    const check = ['page', 'api', 'server'].includes(e.source) ? (d.checks || []).find(c => c.id === e.id) : null;
+    const check = ['page', 'api', 'server', 'net'].includes(e.source) ? (d.checks || []).find(c => c.id === e.id) : null;
     const pve = d.integrations?.proxmox?.data || {};
+    const guestMatch = ['proxmox', 'accion'].includes(e.source) && /^([^/]+)\/(\d+)$/.exec(e.id || '');
+    const guest = guestMatch && (pve.guests || []).find(g => g.node === guestMatch[1] && Number(g.vmid) === Number(guestMatch[2]));
+    const workflowMatch = e.source === 'workflow' && (e.id || '').split('#');
+    const workflow = workflowMatch && (d.integrations?.github?.data?.repos || []).find(r => r.repo === workflowMatch[0])?.workflows?.find(w => String(w.id) === workflowMatch[1]);
     const backup = e.source === 'backup' ? (pve.backups || []).find(b => b.upid === e.id)
       || (pve.latest_backup?.upid === e.id ? pve.latest_backup : null) : null;
     const titleText = title(e);
@@ -32,9 +62,26 @@
       fields.push(kv('Usuario', backup.user || '—'));
       fields.push(kv('Resultado', backup.status || e.to));
     } else if (check) {
+      fields.push(kv('Destino comprobado', check.host || check.url || '—'));
+      if (check.ip) fields.push(kv('Destino LAN', check.ip));
+      fields.push(kv('Tipo de prueba', check.kind === 'server' || check.kind === 'net' ? 'TCP' : 'HTTP'));
       fields.push(kv('Estado actual', Dash.util.checkText(check.status)));
       fields.push(kv('Última latencia', check.latency == null ? '—' : `${check.latency} ms`));
-      fields.push(kv('Respuesta HTTP', check.code == null ? '—' : check.code));
+      fields.push(kv(check.kind === 'server' || check.kind === 'net' ? 'Respuesta TCP' : 'Respuesta HTTP', check.code == null ? (check.status === 'up' ? 'Conectado' : 'Sin respuesta') : check.code));
+      fields.push(kv('Umbral de latencia', `${check.slow_ms || 500} ms`));
+      fields.push(kv('Último resultado', check.detail || (check.status === 'up' ? 'Respuesta válida' : 'Sin detalle de respuesta')));
+    } else if (guest) {
+      fields.push(kv('Nodo Proxmox', guest.node));
+      fields.push(kv('Equipo', `${guest.type === 'lxc' ? 'LXC' : 'VM'} ${guest.vmid} · ${guest.name || ''}`));
+      fields.push(kv('Estado actual', guest.status));
+      fields.push(kv('Dirección IP', (guest.ips || []).join(', ') || 'No detectada'));
+    } else if (workflow) {
+      fields.push(kv('Repositorio', workflowMatch[0]));
+      fields.push(kv('Workflow', workflow.name));
+      fields.push(kv('Rama', workflow.branch || '—'));
+      fields.push(kv('Resultado', workflow.conclusion || workflow.status));
+      fields.push(kv('Actor', workflow.actor || '—'));
+      fields.push(kv('Evento', workflow.event || '—'));
     }
     if (e.id && (e.source === 'backup' || e.source === 'accion' || e.source === 'proxmox')) fields.push(kv('Referencia', e.id));
     const targetTab = isSettings(e) ? 'ajustes' : (SOURCE[e.source] || ['', 'inicio'])[1];
@@ -96,9 +143,12 @@
     if (e.source === 'accion') return `${ACTION[e.to] || e.to} de ${e.service}`;
     if (e.source === 'proxmox') return `${e.service} ${e.to === 'running' ? 'encendida' : 'apagada'}`;
     if (e.source === 'backup') return e.level === 'ok' ? 'Copia de seguridad completada' : 'Copia de seguridad con error';
+    if (e.source === 'workflow' && ['failure', 'timed_out', 'startup_failure'].includes(e.to)) return `${e.service} · ejecución fallida`;
+    if (e.source === 'workflow' && e.to === 'cancelled') return `${e.service} · ejecución cancelada`;
     if (e.to === 'up') return `${e.service} se recuperó`;
     if (e.to === 'auth') return `Token rechazado en ${e.service}`;
     if (e.to === 'down') return `${e.service} dejó de responder`;
+    if (e.to === 'degraded') return `${e.service} · respuesta lenta`;
     return e.service;
   }
 
@@ -195,7 +245,9 @@
         const dl = dayLabel(e.ts), head = dl !== lastDay ? `<div class="day-head">${dl}</div>` : '';
         lastDay = dl;
         const [cls, label, svg] = state(e), [icls, isvg] = icon(e);
-        const detailText = e.detail || `${SOURCE[e.source]?.[0] || 'Evento'} · ${e.from || ''} → ${e.to || ''}`;
+        const context = eventContext(e, d);
+        const detailText = [e.detail, context].filter((v, i, a) => v && a.indexOf(v) === i).join(' · ')
+          || `${SOURCE[e.source]?.[0] || 'Evento'} · ${e.from || '—'} → ${e.to || '—'}`;
         return `${head}<button class="activity-row" data-event-index="${shown.indexOf(e)}" type="button">
           <i class="activity-icon ${icls}">${isvg}</i>
           <span class="event-time"><b>${time(e.ts)}</b><small>${ago(e.ts)}</small></span>

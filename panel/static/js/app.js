@@ -129,6 +129,7 @@
   /* ---------- datos ---------- */
   function paint(d) {
     Dash.data = d;
+    $('#demo-label').hidden = !Dash.demo;
     const saturated = Dash.saturatedNodes(d);
     const app = $('#app');
     app.classList.toggle('node-saturated', saturated.length > 0);
