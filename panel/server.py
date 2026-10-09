@@ -27,6 +27,7 @@ import ssl
 import threading
 import time
 from collections import deque
+from contextlib import contextmanager
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from html.parser import HTMLParser
@@ -50,6 +51,7 @@ CONFIG = Path(env("CONFIG", ROOT / "config.json"))
 SECRETS = Path(env("SECRETS", CONFIG.parent / "secrets.env"))
 CHECK_INTERVAL = max(5, int(env("CHECK_INTERVAL", "30")))
 CHECK_TIMEOUT = float(env("CHECK_TIMEOUT", "6"))
+PROXMOX_RRD_INTERVAL = max(60, int(env("PROXMOX_RRD_INTERVAL", "60")))
 DISKS = [p.strip() for p in env("DISKS", "/").split(",") if p.strip()]
 SAMPLE_INTERVAL = 2
 HISTORY_POINTS = 150   # 5 min de muestras de sistema
@@ -216,7 +218,11 @@ def http(url, headers=None, verify_tls=True, timeout=CHECK_TIMEOUT, method="GET"
             body = response.read(512 * 1024)
             code = response.status
     except HTTPError as error:
-        code, body = error.code, error.read(64 * 1024) if error.fp else b""
+        code = error.code
+        try:
+            body = error.read(64 * 1024) if error.fp else b""
+        finally:
+            error.close()
     return code, body, round((time.monotonic() - start) * 1000)
 
 
@@ -239,11 +245,22 @@ EVENTS = deque(maxlen=MAX_EVENTS)
 EVENTS_LOCK = threading.Lock()
 
 
+@contextmanager
+def database():
+    """Abre una conexión local y la cierra siempre al terminar la operación."""
+    connection = sqlite3.connect(DATABASE_FILE)
+    try:
+        with connection:
+            yield connection
+    finally:
+        connection.close()
+
+
 class PanelStore:
     """Historial local durable de eventos y checks. SQLite forma parte de Python."""
     def __init__(self):
         DATA_DIR.mkdir(parents=True, exist_ok=True)
-        with sqlite3.connect(DATABASE_FILE) as db:
+        with database() as db:
             db.execute("CREATE TABLE IF NOT EXISTS events (ts REAL NOT NULL, source TEXT, ref TEXT, service TEXT, before TEXT, after TEXT, level TEXT, detail TEXT)")
             db.execute("CREATE INDEX IF NOT EXISTS events_ts ON events(ts DESC)")
             db.execute("CREATE TABLE IF NOT EXISTS check_samples (ts REAL NOT NULL, id TEXT NOT NULL, status TEXT NOT NULL, latency INTEGER)")
@@ -253,14 +270,14 @@ class PanelStore:
             db.execute("DELETE FROM check_samples WHERE ts < ?", (cutoff,))
 
     def load_events(self):
-        with sqlite3.connect(DATABASE_FILE) as db:
+        with database() as db:
             return [{"ts": ts, "source": source, "id": ref, "service": service,
                      "from": before, "to": after, "level": level, "detail": detail}
                     for ts, source, ref, service, before, after, level, detail in
                     db.execute("SELECT ts, source, ref, service, before, after, level, detail FROM events WHERE ts>=? ORDER BY ts DESC LIMIT ?", (time.time()-int(read_settings().get("retentionDays",30))*86400, MAX_EVENTS))]
 
     def event(self, item):
-        with sqlite3.connect(DATABASE_FILE) as db:
+        with database() as db:
             db.execute("INSERT INTO events VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                        (item["ts"], item["source"], item["id"], item["service"], item["from"], item["to"], item["level"], item["detail"]))
             cutoff = time.time() - int(read_settings().get("retentionDays", 30)) * 86400
@@ -268,12 +285,12 @@ class PanelStore:
             db.execute("DELETE FROM check_samples WHERE ts < ?", (cutoff,))
 
     def sample(self, ts, cid, status, latency):
-        with sqlite3.connect(DATABASE_FILE) as db:
+        with database() as db:
             db.execute("INSERT INTO check_samples VALUES (?, ?, ?, ?)", (ts, cid, status, latency))
 
     def check_history(self):
         cutoff = time.time() - int(read_settings().get("retentionDays", 30)) * 86400
-        with sqlite3.connect(DATABASE_FILE) as db:
+        with database() as db:
             rows = db.execute("SELECT id, status, latency FROM (SELECT id, status, latency, ts FROM check_samples WHERE ts >= ? ORDER BY ts DESC LIMIT ?) ORDER BY ts", (cutoff, CHECK_POINTS)).fetchall()
         history = {}
         for cid, status, latency in reversed(rows):
@@ -282,14 +299,14 @@ class PanelStore:
 
     def uptime(self, cid, seconds):
         cutoff = time.time() - seconds
-        with sqlite3.connect(DATABASE_FILE) as db:
+        with database() as db:
             total, up = db.execute("SELECT COUNT(*), SUM(CASE WHEN status='up' THEN 1 ELSE 0 END) FROM check_samples WHERE id=? AND ts>=?", (cid, cutoff)).fetchone()
         return round(up / total * 100, 1) if total else None
 
     def activity(self):
         today = datetime.now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
         retained = time.time() - int(read_settings().get("retentionDays", 30)) * 86400
-        with sqlite3.connect(DATABASE_FILE) as db:
+        with database() as db:
             rows = db.execute("SELECT source, level, COUNT(*) FROM events WHERE ts>=? GROUP BY source, level", (today,)).fetchall()
             hours = db.execute("SELECT CAST(strftime('%H', ts, 'unixepoch', 'localtime') AS INTEGER), COUNT(*) FROM events WHERE ts>=? GROUP BY 1", (today,)).fetchall()
             recent = db.execute("SELECT ts, source, ref, service, before, after, level, detail FROM events WHERE ts>=? ORDER BY ts DESC LIMIT ?", (retained, MAX_EVENTS)).fetchall()
@@ -686,7 +703,10 @@ class Proxmox(Integration):
         super().__init__()
         self.guest_status = {}
         self.guest_ips = {}
+        self.guest_ip_attempts = {}
         self.net_counters = {}
+        self.rrd_network_cache = {}
+        self.rrd_network_refreshed_at = 0.0
         self.ips_refreshed_at = 0
         self.last_backup_id = None
 
@@ -807,16 +827,27 @@ class Proxmox(Integration):
                     "type": t, "network": self._resource_network(f"guest/{r.get('node')}/{r.get('vmid')}", r, r.get("status") == "running")})
             elif t == "storage" and r.get("status") == "available":
                 storage.append({k: r.get(k) for k in ("storage", "node", "disk", "maxdisk", "shared", "plugintype")})
+        # Proxmox RRD entrega promedios por minuto; consultarlo en cada sondeo (15 s)
+        # repetía las mismas respuestas cuatro veces y abría decenas de conexiones.
+        rrd_targets = {}
         for node in nodes:
             if node.get("status") == "online" and not node.get("network"):
-                node["network"] = self._rrd_network(base, token, f"nodes/{node['node']}", cfg.get("verify_tls", True) is not False)
-        missing_guest_net = [g for g in guests if g.get("status") == "running" and not g.get("network")]
-        if missing_guest_net:
-            with ThreadPoolExecutor(max_workers=8) as pool:
-                readings = list(pool.map(lambda g: (g, self._rrd_network(base, token,
-                    f"nodes/{g['node']}/{g['type']}/{g['vmid']}", cfg.get("verify_tls", True) is not False)), missing_guest_net))
-            for guest, network in readings:
-                guest["network"] = network
+                rrd_targets[f"nodes/{node['node']}"] = node
+        for guest in guests:
+            if guest.get("status") == "running" and not guest.get("network"):
+                rrd_targets[f"nodes/{guest['node']}/{guest['type']}/{guest['vmid']}"] = guest
+        active_rrd = set(rrd_targets)
+        self.rrd_network_cache = {key: value for key, value in self.rrd_network_cache.items() if key in active_rrd}
+        now_mono = time.monotonic()
+        if rrd_targets and now_mono - self.rrd_network_refreshed_at >= PROXMOX_RRD_INTERVAL:
+            targets = list(rrd_targets)
+            with ThreadPoolExecutor(max_workers=min(4, len(targets))) as pool:
+                readings = pool.map(lambda path: (path, self._rrd_network(base, token, path,
+                    cfg.get("verify_tls", True) is not False)), targets)
+                self.rrd_network_cache.update(readings)
+            self.rrd_network_refreshed_at = now_mono
+        for path, item in rrd_targets.items():
+            item["network"] = self.rrd_network_cache.get(path)
         storage = self.unique_storage(storage)
         guests.sort(key=lambda g: (g["status"] != "running", g.get("vmid") or 0))
         nodes.sort(key=lambda n: n.get("node") or "")
@@ -824,10 +855,31 @@ class Proxmox(Integration):
         # cambiaron de estado, en cada vuelta (15 s): tras reiniciar una VM su IP vuelve enseguida.
         full = time.time() - self.ips_refreshed_at >= 120
         ref = lambda g: f"{g['node']}/{g['vmid']}"
-        pending = [g for g in guests if full or (g["status"] == "running" and (not self.guest_ips.get(ref(g))
-                   or (g.get("uptime") or 0) < 300 or self.guest_status.get(ref(g)) != "running"))]
+        now_wall = time.time()
+        active_guests = {ref(g) for g in guests}
+        self.guest_ips = {key: value for key, value in self.guest_ips.items() if key in active_guests}
+        self.guest_status = {key: value for key, value in self.guest_status.items() if key in active_guests}
+        self.guest_ip_attempts = {key: value for key, value in self.guest_ip_attempts.items() if key in active_guests}
+        active_counters = {f"node/{node.get('node')}" for node in nodes}
+        active_counters.update(f"guest/{guest.get('node')}/{guest.get('vmid')}" for guest in guests)
+        self.net_counters = {key: value for key, value in self.net_counters.items() if key in active_counters}
+        pending = []
+        for guest in guests:
+            key = ref(guest)
+            if full:
+                pending.append(guest)
+                continue
+            if guest["status"] != "running":
+                continue
+            quick_retry = (guest.get("uptime") or 0) < 300 or self.guest_status.get(key) != "running"
+            min_interval = 15 if quick_retry else 120
+            if now_wall - self.guest_ip_attempts.get(key, 0) >= min_interval:
+                if quick_retry or not self.guest_ips.get(key):
+                    pending.append(guest)
         if pending:
-            with ThreadPoolExecutor(max_workers=8) as pool:
+            for guest in pending:
+                self.guest_ip_attempts[ref(guest)] = now_wall
+            with ThreadPoolExecutor(max_workers=min(4, len(pending))) as pool:
                 values = list(pool.map(lambda g: (ref(g), self._guest_ips(base, token, g)), pending))
             for key, ips in values:
                 if ips:   # sin respuesta (VM apagada, agente arrancando): se conserva la última conocida

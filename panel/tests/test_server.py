@@ -1,12 +1,15 @@
 """Pruebas del servidor. Ejecutar desde panel/: python3 -m unittest discover tests"""
 
 import json
+import io
 import os
+import sqlite3
 import sys
 import tempfile
 import threading
+import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib import error
@@ -67,6 +70,28 @@ def start(handler):
     return httpd, f"http://127.0.0.1:{httpd.server_address[1]}"
 
 
+class ResourceTests(unittest.TestCase):
+    def test_http_error_body_is_closed(self):
+        body = io.BytesIO(b"error body")
+        response = error.HTTPError("http://local", 403, "Forbidden", {}, body)
+        client = Mock()
+        client.open.side_effect = response
+        with patch.object(server, "opener", return_value=client):
+            code, contents, _ = server.http("http://local")
+        self.assertEqual((code, contents), (403, b"error body"))
+        self.assertTrue(body.closed)
+
+    def test_database_connection_closes_after_use(self):
+        with tempfile.NamedTemporaryFile(suffix=".sqlite3") as fh:
+            connection = sqlite3.connect(fh.name)
+            with patch.object(server, "DATABASE_FILE", Path(fh.name)), patch.object(
+                    server.sqlite3, "connect", return_value=connection):
+                with server.database() as db:
+                    self.assertEqual(db.execute("SELECT 1").fetchone(), (1,))
+            with self.assertRaises(sqlite3.ProgrammingError):
+                connection.execute("SELECT 1")
+
+
 class ConfigTests(unittest.TestCase):
     def load(self, data):
         with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as fh:
@@ -125,6 +150,7 @@ class CheckTests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.httpd.shutdown()
+        cls.httpd.server_close()
 
     def run_check(self, **item):
         return server.run_check(server.read_checks({"checks": [item]})[0])
@@ -163,6 +189,38 @@ class CheckTests(unittest.TestCase):
 
 
 class IntegrationTests(unittest.TestCase):
+    def test_proxmox_rrd_and_missing_ip_queries_are_rate_limited(self):
+        pve = server.Proxmox()
+        resources = [
+            {"type": "node", "node": "lab01", "status": "online"},
+            {"type": "node", "node": "sunny", "status": "online"},
+            {"type": "qemu", "vmid": 110, "node": "lab01", "status": "running", "uptime": 900},
+        ]
+        calls = {"rrd": 0, "ip": 0}
+
+        def fake_http_json(url, *args, **kwargs):
+            if url.endswith("/cluster/resources"):
+                return 200, {"data": resources}, 1
+            if "rrddata?" in url:
+                calls["rrd"] += 1
+                return 200, {"data": []}, 1
+            if "/agent/network-get-interfaces" in url or url.endswith("/config"):
+                calls["ip"] += 1
+                return 200, {"data": {}}, 1
+            return 200, {"data": []}, 1
+
+        pve.ips_refreshed_at = time.time()
+        pve.guest_status["lab01/110"] = "running"
+        pve.guest_ip_attempts["lab01/110"] = time.time()
+        with patch.object(server, "http_json", side_effect=fake_http_json):
+            pve.fetch({"url": "https://pve.local:8006", "token": "panel@pve!read=secret"})
+            first_rrd_count = calls["rrd"]
+            self.assertEqual(first_rrd_count, 3)  # 2 nodos y 1 VM
+            pve.fetch({"url": "https://pve.local:8006", "token": "panel@pve!read=secret"})
+
+        self.assertEqual(calls["rrd"], first_rrd_count)
+        self.assertEqual(calls["ip"], 0)
+
     def test_network_counter_delta_is_rate_and_ignores_reset(self):
         rates = server.counter_rates(1800, 900, (10.0, 1000, 600), now=12.0)
         self.assertEqual(rates["rx_rate"], 400)
@@ -210,6 +268,7 @@ class IntegrationTests(unittest.TestCase):
 
     def test_palendev_rss_without_cms_token(self):
         httpd, base = start(Fake)
+        self.addCleanup(httpd.server_close)
         self.addCleanup(httpd.shutdown)
         data = server.PalenDev().fetch({"url": base, "host": "palen.dev", "token": "${PANEL_TEST_SIN_TOKEN}"})
         self.assertEqual([p["title"] for p in data["posts"]], ["Nueva", "Vieja", "Entrada C", "Entrada D"])
@@ -220,6 +279,7 @@ class IntegrationTests(unittest.TestCase):
 
     def test_palendev_reports_cms_token_not_configured(self):
         httpd, base = start(Fake)
+        self.addCleanup(httpd.server_close)
         self.addCleanup(httpd.shutdown)
         os.environ["PANEL_TEST_TOKEN"] = "token-de-prueba"
         self.addCleanup(os.environ.pop, "PANEL_TEST_TOKEN", None)
@@ -269,14 +329,17 @@ class ActionEndpointTests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.httpd.shutdown()
+        cls.httpd.server_close()
 
     def post(self, payload, header=True):
         req = Request(self.base + "/api/unlock", data=json.dumps(payload).encode(), method="POST",
                                      headers={"Content-Type": "application/json", **({"X-Panel": "1"} if header else {})})
         try:
-            return urlopen(req, timeout=2)
-        except error.HTTPError as response:
-            return response
+            response = urlopen(req, timeout=2)
+        except error.HTTPError as err:
+            response = err
+        self.addCleanup(response.close)
+        return response
 
     def test_unlock_requires_same_origin_header_and_pin(self):
         old = os.environ.get("PANEL_PIN")
@@ -297,10 +360,15 @@ class ApiTests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.httpd.shutdown()
+        cls.httpd.server_close()
 
     def get(self, path):
-        with urlopen(self.base + path, timeout=5) as r:
-            return r.status, r.read()
+        try:
+            with urlopen(self.base + path, timeout=5) as response:
+                return response.status, response.read()
+        except error.HTTPError as err:
+            err.close()
+            raise
 
     def test_status_contract(self):
         status, body = self.get("/api/status")
