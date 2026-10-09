@@ -56,7 +56,12 @@ while time.monotonic() < deadline:
             print(f"OPNsense conectada: {len(last['data']['interfaces'])} interfaces reales. Vuelve a consultar en 5 s para ver tasas.")
             break
         if last.get("error"):
-            print("El panel recibió la API, pero reporta:", last["error"])
+            message = last["error"]
+            print("El panel recibió la API, pero reporta:", message)
+            if "HTTP 401" in message:
+                raise SystemExit("OPNsense rechazó key/secret (401). Revisa que ingresaste ambos valores sin 'key='/'secret=' y usa la pareja descargada al generar la API key.")
+            if "HTTP 403" in message:
+                raise SystemExit("La pareja autenticó, pero al usuario le falta el privilegio de solo lectura Reporting: Traffic en OPNsense.")
     except Exception as error:
         print("Esperando al panel:", error)
     time.sleep(5)

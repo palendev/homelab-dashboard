@@ -49,7 +49,12 @@ while time.monotonic() < deadline:
             print(f"OPNsense responde con {len(last['data']['interfaces'])} interfaces. Espera 5 s para obtener tasas RX/TX.")
             break
         if last.get("error"):
-            print("El panel informa:", last["error"])
+            message = last["error"]
+            print("El panel informa:", message)
+            if "HTTP 401" in message:
+                raise SystemExit("Certificado TLS instalado correctamente, pero OPNsense rechaza las credenciales (401). Reemplázalas con bash deploy/lxc/configurar-opnsense.sh.")
+            if "HTTP 403" in message:
+                raise SystemExit("Certificado TLS instalado correctamente, pero falta el privilegio OPNsense Reporting: Traffic (403).")
     except Exception as error:
         print("Esperando al panel:", error)
     time.sleep(4)
