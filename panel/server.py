@@ -188,6 +188,7 @@ def read_checks(config=None):
             "hidden": bool(item.get("hidden", False)),
             "os": str(item.get("os") or ""),
             "ip": str(item.get("ip") or ""),   # IP:puerto del servicio real (se muestra; la URL puede ir por NPM)
+            "metrics_url": str(item.get("metrics_url") or "").strip(),
         })
     return checks
 
@@ -1031,7 +1032,13 @@ class YouTube(Integration):
         selector = {"forHandle": channel} if channel.startswith("@") else {"id": channel}
         code, data, _ = http_json(f"{api}/channels?{urlencode({'part': 'snippet,statistics,contentDetails', 'key': key, **selector})}")
         if code != 200:
-            raise IntegrationError(auth_message(code), "API key de Google con YouTube Data API v3 habilitada.")
+            upstream = (data or {}).get("error", {}) if isinstance(data, dict) else {}
+            reasons = [str(item.get("reason")) for item in upstream.get("errors", [])
+                       if isinstance(item, dict) and item.get("reason")]
+            message = str(upstream.get("message") or auth_message(code))
+            reason = ", ".join(reasons)
+            summary = f"Google API {code}" + (f" · {reason}" if reason else "") + f": {message}"
+            raise IntegrationError(summary, "Revisa que YouTube Data API v3 esté habilitada y que las restricciones de la clave permitan llamadas desde este LXC.")
         items = (data or {}).get("items") or []
         if not items:
             raise IntegrationError(f"No se encontró el canal {channel}")

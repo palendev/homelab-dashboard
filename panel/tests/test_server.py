@@ -125,6 +125,8 @@ class ConfigTests(unittest.TestCase):
         # Las de infraestructura de las APIs van en la pestaña «Ocultas».
         self.assertTrue(all(c["hidden"] for c in checks if c["kind"] == "api" and c["group"] == "Infraestructura"))
         self.assertFalse(any("directo" in c["name"].lower() for c in checks), "sin duplicados «directo»")
+        raspberry = next(c for c in checks if c["id"] == "raspi-adguard")
+        self.assertEqual(raspberry["metrics_url"], "http://192.168.1.45:9123/metrics")
 
     def test_hidden_ip_and_server_kind(self):
         checks = self.load({"checks": [{"url": "tcp://192.168.1.60:22", "kind": "server", "os": "Debian 12", "ip": "192.168.1.60"},
@@ -144,6 +146,18 @@ class ConfigTests(unittest.TestCase):
         with patch.object(server, "http_json") as request:
             self.assertIsNone(server.read_server_metrics({"kind": "server", "metrics_url": "http://example.com/metrics"}))
         request.assert_not_called()
+
+
+class YouTubeErrorTests(unittest.TestCase):
+    def test_upstream_google_error_is_actionable_and_does_not_echo_key(self):
+        key = "private-api-key"
+        body = {"error": {"message": "API key not valid. Please pass a valid API key.",
+                           "errors": [{"reason": "keyInvalid"}]}}
+        with patch.object(server, "http_json", return_value=(400, body, 1)):
+            with self.assertRaises(server.IntegrationError) as caught:
+                server.YouTube().fetch({"api_key": key, "channel": "@JordanTechRD"})
+        self.assertIn("keyInvalid", str(caught.exception))
+        self.assertNotIn(key, str(caught.exception))
 
     def test_expand_reports_missing(self):
         os.environ["PANEL_TEST_OK"] = "x"
