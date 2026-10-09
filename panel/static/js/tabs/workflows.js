@@ -20,35 +20,44 @@
   const percentage = value => value == null || !Number.isFinite(Number(value)) ? 'Sin lectura' : `${Math.round(Number(value) * 100)} %`;
   const memory = (used, total) => used == null ? 'Sin lectura' : `${bytes(used)} / ${total == null ? '—' : bytes(total)}`;
   const ipList = values => (Array.isArray(values) ? values : values ? [values] : []).filter(Boolean).join(' · ') || 'No reportada';
-  const metric = (label, value, className = '') => `<div${className ? ` class="${className}"` : ''}><span class="label">${label}</span><b>${value}</b></div>`;
-  const guestDetail = guest => `<div class="label">${guest.type === 'lxc' ? 'Contenedor LXC' : 'Máquina virtual'} · ${esc(guest.node)}</div>
-      <h2><i class="dot ${dot(guest.status)}"></i>${esc(guest.name || `Guest ${guest.vmid}`)}</h2>
-      <div class="sheet-grid workflow-detail-grid">
-        ${metric('IP', esc(ipList(guest.ips)), 'workflow-ip')}
-        ${metric('Estado', esc(statusLabel(guest.status)))}
-        ${metric('CPU', esc(percentage(guest.cpu)))}
-        ${metric('RAM usada / asignada', esc(memory(guest.mem, guest.maxmem)))}
-        ${metric('RAM usada', esc(percentage(guest.maxmem > 0 && guest.mem != null ? guest.mem / guest.maxmem : null)))}
-        ${metric('Tiempo encendida', guest.status === 'running' && guest.uptime != null ? esc(duration(guest.uptime)) : '—')}
-        ${metric('ID', esc(guest.vmid))}
-        ${metric('Tipo', guest.type === 'lxc' ? 'LXC' : 'VM')}
-      </div>`;
-  const nodeDetail = (node, ip) => `<div class="label">Nodo Proxmox</div><h2><i class="dot ${dot(node.status)}"></i>${esc(node.node)}</h2>
-      <div class="sheet-grid workflow-detail-grid">
-        ${metric('IP', esc(ipList(ip)), 'workflow-ip')}
-        ${metric('Estado', esc(statusLabel(node.status)))}
-        ${metric('CPU', `${esc(percentage(node.cpu))}${node.maxcpu != null ? ` · ${esc(node.maxcpu)} núcleos` : ''}`)}
-        ${metric('RAM usada / total', esc(memory(node.mem, node.maxmem)))}
-        ${metric('RAM usada', esc(percentage(node.maxmem > 0 && node.mem != null ? node.mem / node.maxmem : null)))}
-        ${metric('Disco usado / total', esc(memory(node.disk, node.maxdisk)))}
-      </div>`;
-  const rootDetail = data => `<div class="workflow-detail-brand"><img src="img/palendev-mark-light.png" alt="palen.dev"><span class="label">Topología del HomeLab</span></div>
-      <h2>Inventario observado</h2><div class="sheet-grid workflow-detail-grid">
-        ${metric('Nodos Proxmox', esc(data.nodes.length))}
-        ${metric('Nodos en línea', esc(data.nodes.filter(n => n.status === 'online').length))}
-        ${metric('Máquinas virtuales', esc((data.guests || []).filter(g => g.type !== 'lxc').length))}
-        ${metric('Contenedores LXC', esc((data.guests || []).filter(g => g.type === 'lxc').length))}
-      </div><p class="sub">El movimiento indica disponibilidad y relaciones del inventario; no representa volumen de tráfico.</p>`;
+  const metric = (icon, label, value, extra = '') => `<div class="workflow-stat"><span class="workflow-stat-icon">${icon}</span><span class="workflow-stat-copy"><span class="label">${label}</span><b>${value}</b>${extra}</span></div>`;
+  const meter = (used, total) => {
+    const ratio = used != null && total > 0 ? Math.max(0, Math.min(100, Number(used) / Number(total) * 100)) : null;
+    return `<div class="workflow-meter" role="img" aria-label="${ratio == null ? 'Uso de memoria sin lectura' : `${Math.round(ratio)} por ciento de memoria usada`}"><i${ratio == null ? '' : ` style="width:${ratio.toFixed(1)}%"`}></i></div>`;
+  };
+  const statusPill = state => `<span class="workflow-status ${dot(state)}"><i class="dot ${dot(state)}"></i>${esc(statusLabel(state))}</span>`;
+  const ipHero = (ip, label = 'Dirección IP') => `<div class="workflow-ip-hero"><span class="workflow-ip-icon">${Dash.icons.globe}</span><span><small>${label}</small><b>${esc(ipList(ip))}</b><em class="workflow-recording-note">IP oculta por modo grabación</em></span></div>`;
+  const sheetHead = (type, title, state) => `<header class="workflow-sheet-head"><span class="workflow-sheet-kind">${type}</span><h2>${esc(title)}</h2>${statusPill(state)}</header>`;
+  const sheetFooter = `<footer class="workflow-sheet-footer"><span>Lectura del inventario Proxmox</span><button type="button" class="workflow-dismiss">Cerrar</button></footer>`;
+  const guestDetail = guest => `<div class="workflow-sheet">
+      ${sheetHead(guest.type === 'lxc' ? 'Contenedor LXC' : 'Máquina virtual', guest.name || `Guest ${guest.vmid}`, guest.status)}
+      ${ipHero(guest.ips)}
+      <div class="workflow-detail-grid">
+        ${metric(Dash.icons.cpu, 'CPU', esc(percentage(guest.cpu)))}
+        ${metric(Dash.icons.memory, 'Memoria usada', esc(guest.mem == null ? 'No disponible' : bytes(guest.mem)), meter(guest.mem, guest.maxmem))}
+        ${metric(Dash.icons.database, 'Memoria asignada', esc(guest.maxmem == null ? 'No disponible' : bytes(guest.maxmem)))}
+        ${metric(Dash.icons.clock, 'Tiempo encendida', guest.status === 'running' && guest.uptime != null ? esc(duration(guest.uptime)) : 'No disponible')}
+        ${metric(Dash.icons.server, 'Nodo anfitrión', esc(guest.node))}
+        ${metric(Dash.icons.box || Dash.icons.server, 'Tipo', guest.type === 'lxc' ? 'LXC' : 'VM')}
+        ${metric(Dash.icons.list, 'ID', esc(guest.vmid))}
+      </div>${sheetFooter}</div>`;
+  const nodeDetail = (node, ip) => `<div class="workflow-sheet">
+      ${sheetHead('Nodo Proxmox', node.node, node.status)}
+      ${ipHero(ip)}
+      <div class="workflow-detail-grid">
+        ${metric(Dash.icons.cpu, 'CPU', `${esc(percentage(node.cpu))}${node.maxcpu != null ? ` · ${esc(node.maxcpu)} núcleos` : ''}`)}
+        ${metric(Dash.icons.memory, 'Memoria usada', esc(node.mem == null ? 'No disponible' : bytes(node.mem)), meter(node.mem, node.maxmem))}
+        ${metric(Dash.icons.database, 'Memoria total', esc(node.maxmem == null ? 'No disponible' : bytes(node.maxmem)))}
+        ${metric(Dash.icons.clock, 'Tiempo encendido', node.uptime == null ? 'No disponible' : esc(duration(node.uptime)))}
+        ${metric(Dash.icons.database, 'Disco usado / total', esc(memory(node.disk, node.maxdisk)))}
+      </div>${sheetFooter}</div>`;
+  const rootDetail = data => `<div class="workflow-sheet">
+      <div class="workflow-sheet-head workflow-root-head"><img src="img/palendev-wordmark-light.png" alt="palen.dev"><span><span class="workflow-sheet-kind">Topología observada</span><h2>HomeLab</h2></span>${statusPill(data.nodes.every(n => n.status === 'online') ? 'online' : 'unknown')}</div>
+      <div class="workflow-root-counts">
+        ${metric(Dash.icons.server, 'Nodos', esc(data.nodes.length))}
+        ${metric(Dash.icons.monitor, 'Máquinas virtuales', esc((data.guests || []).filter(g => g.type !== 'lxc').length))}
+        ${metric(Dash.icons.database, 'Contenedores LXC', esc((data.guests || []).filter(g => g.type === 'lxc').length))}
+      </div><p class="workflow-root-note">Resumen del inventario leído en Proxmox. Las cifras se actualizan con el siguiente sondeo.</p>${sheetFooter}</div>`;
   const OWNER = 'workflow-detail';
 
   Dash.registerTab({
@@ -56,6 +65,9 @@
     badge() { return null; },
     mount(el) {
       el.innerHTML = '<div class="topology" data-k="body"></div>';
+      document.getElementById('sheet-body').addEventListener('click', e => {
+        if (e.target.closest('.workflow-dismiss') && Dash.sheet.owner === OWNER) Dash.sheet.close();
+      });
       el.addEventListener('click', e => {
         const target = e.target.closest('[data-workflow-root], [data-workflow-node], [data-workflow-guest]');
         if (!target) return;
@@ -90,13 +102,13 @@
         const hosted = guests.filter(g => g.node === node.node);
         const center = narrow
           ? { x: width / 2, y: index === 0 ? 220 : 760 }
-          : { x: index === 0 ? 450 : 1550, y: 220 };
-        const orbit = narrow ? { rx: 335, ry: 118 } : { rx: 320, ry: 164 };
+          : { x: index === 0 ? 610 : 1390, y: 220 };
         const nodeIp = node.ip || nodeIps[node.node] || '';
         const relatedNode = checksFor(nodeIp, checks);
         const satellites = hosted.map((guest, i) => {
-          const angle = -Math.PI / 2 + (Math.PI * 2 * i / Math.max(hosted.length, 1));
-          const pos = { x: center.x + orbit.rx * Math.cos(angle), y: center.y + orbit.ry * Math.sin(angle) };
+          const pos = narrow
+            ? { x: center.x + 335 * Math.cos(-Math.PI / 2 + Math.PI * 2 * i / Math.max(hosted.length, 1)), y: center.y + 118 * Math.sin(-Math.PI / 2 + Math.PI * 2 * i / Math.max(hosted.length, 1)) }
+            : { x: index === 0 ? 170 : 1830, y: (i + 0.5) * height / Math.max(hosted.length, 1) };
           const ip = ipOf(guest), related = checksFor(ip, checks);
           return { guest, pos, ip, related };
         });
@@ -108,16 +120,20 @@
         h.satellites.forEach(s => s.related.forEach(c => attachedIds.add(c.id)));
       });
       const unmatched = checks.filter(c => !attachedIds.has(c.id));
-      const links = hubs.map((h, hi) => `<line class="spider-link ${live(h.node.status) ? 'is-live' : 'is-off'}" style="--flow-delay:${hi * 350}ms" x1="${root.x}" y1="${root.y}" x2="${h.center.x}" y2="${h.center.y}"/>`
-        + h.satellites.map((s, si) => `<line class="spider-link ${live(h.node.status) && live(s.guest.status) ? 'is-live' : 'is-off'}" style="--flow-delay:${(si % 8) * 180}ms" x1="${h.center.x}" y1="${h.center.y}" x2="${s.pos.x.toFixed(1)}" y2="${s.pos.y.toFixed(1)}"/>`).join('')).join('');
+      const links = hubs.map((h, hi) => `<path class="spider-link ${live(h.node.status) ? 'is-live' : 'is-off'}" style="--flow-delay:${hi * 350}ms" d="M${root.x} ${root.y} C${(root.x + h.center.x) / 2} ${root.y}, ${(root.x + h.center.x) / 2} ${h.center.y}, ${h.center.x} ${h.center.y}"/>`
+        + h.satellites.map((s, si) => {
+          const start = h.center.x < root.x ? h.center.x - 80 : h.center.x + 80;
+          const end = h.center.x < root.x ? s.pos.x + 150 : s.pos.x - 150;
+          return `<path class="spider-link ${live(h.node.status) && live(s.guest.status) ? 'is-live' : 'is-off'}" style="--flow-delay:${(si % 8) * 180}ms" d="M${start} ${h.center.y} C${(start + end) / 2} ${h.center.y}, ${(start + end) / 2} ${s.pos.y.toFixed(1)}, ${end} ${s.pos.y.toFixed(1)}"/>`;
+        }).join('')).join('');
       const hubNodes = hubs.map((h, index) => `<button class="spider-node spider-hub ${live(h.node.status) ? 'is-live' : 'is-off'}" type="button" data-workflow-node="${esc(h.node.node)}" style="left:${h.center.x / width * 100}%;top:${h.center.y / height * 100}%;--pulse-delay:${index * 260}ms" aria-label="Detalles del nodo Proxmox ${esc(h.node.node)}">
           <span class="spider-glyph spider-glyph-node">${glyph('node')}<i class="dot ${dot(h.node.status)}"></i></span>
           <span class="spider-copy"><b>${esc(h.node.node)}</b><small>Proxmox · ${h.hosted.length} guests</small></span>
           ${h.relatedNode.length ? `<span class="spider-check-count" title="Checks asociados por IP">${h.relatedNode.length}</span>` : ''}
         </button>`).join('');
-      const guestNodes = hubs.flatMap(h => h.satellites.map((s, index) => `<button class="spider-node spider-guest ${live(s.guest.status) ? 'is-live' : 'is-off'}" type="button" data-workflow-guest="${esc(s.guest.vmid)}" data-workflow-host="${esc(s.guest.node)}" style="left:${s.pos.x / width * 100}%;top:${s.pos.y / height * 100}%;--pulse-delay:${(index % 8) * 170}ms" aria-label="Detalles de ${s.guest.type === 'lxc' ? 'LXC' : 'VM'} ${esc(s.guest.name || s.guest.vmid)}">
+      const guestNodes = hubs.flatMap(h => h.satellites.map((s, index) => `<button class="spider-node spider-guest ${live(s.guest.status) ? 'is-live' : 'is-off'} ${h.center.x < root.x ? 'guest-left' : 'guest-right'}" type="button" data-workflow-guest="${esc(s.guest.vmid)}" data-workflow-host="${esc(s.guest.node)}" style="left:${s.pos.x / width * 100}%;top:${s.pos.y / height * 100}%;--pulse-delay:${(index % 8) * 170}ms" aria-label="Detalles de ${s.guest.type === 'lxc' ? 'LXC' : 'VM'} ${esc(s.guest.name || s.guest.vmid)}">
           <span class="spider-glyph ${s.guest.type === 'lxc' ? 'spider-glyph-lxc' : 'spider-glyph-vm'}">${glyph(s.guest.type === 'lxc' ? 'lxc' : 'vm')}<i class="dot ${dot(s.guest.status)}"></i></span>
-          <span class="spider-copy"><b>${esc(s.guest.name || `Guest ${s.guest.vmid}`)}</b><small>${esc(s.guest.type === 'lxc' ? 'LXC' : 'VM')} · ${esc(s.guest.vmid)}</small></span>
+          <span class="spider-copy"><b>${esc(s.guest.name || `Guest ${s.guest.vmid}`)}</b><small>${esc(s.guest.type === 'lxc' ? 'Contenedor LXC' : 'Máquina virtual')} · ${esc(s.guest.vmid)}</small></span>
           ${s.related.length ? `<span class="spider-check-count" title="Checks asociados por IP">${s.related.length}</span>` : ''}
         </button>`)).join('');
       const allOnline = data.nodes.filter(n => n.status === 'online').length;
@@ -129,7 +145,7 @@
             ${links}
           </svg>
           <button class="spider-node spider-core ${allOnline ? 'is-live' : ''}" type="button" data-workflow-root style="left:${root.x / width * 100}%;top:${root.y / height * 100}%" aria-label="Abrir resumen del HomeLab">
-            <span class="spider-glyph spider-glyph-core">${glyph('homelab')}</span><span class="spider-copy"><b>HOMELAB</b><small>${data.nodes.length} nodos · ${guests.length} guests</small></span><img class="spider-palen-logo" src="img/palendev-mark-light.png" alt="palen.dev">
+            <img class="spider-palen-logo" src="img/palendev-wordmark-light.png" alt="palen.dev"><span class="spider-copy"><b>HomeLab</b><small>${data.nodes.length} nodos · ${guests.length} guests</small></span>
           </button>
           ${hubNodes}${guestNodes}
         </div>`;
