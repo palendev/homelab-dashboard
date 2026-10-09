@@ -1,5 +1,4 @@
-/* Red local: comprobaciones reales y contadores del propio CT. No simula paquetes ni el estado
-   del switch; para WAN/IP pública hace falta habilitar una lectura local de OPNsense. */
+/* Tráfico de la WAN desde contadores reales de OPNsense; no dibuja tráfico inferido. */
 (function () {
   'use strict';
   const { esc, checkLevel } = Dash.util;
@@ -11,11 +10,11 @@
     if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB/s`;
     return `${(n / 1024 / 1024).toFixed(1)} MB/s`;
   };
+  const wanSamples = [];
+  let lastWanUpdate = 0;
 
   Dash.registerTab({
-    id: 'red', label: 'Red', icon: I.globe, order: 55, title: 'Red',
-    subtitle: () => '',
-
+    id: 'red', label: 'Red', icon: I.globe, order: 55, title: 'Red', subtitle: () => '',
     mount(el) {
       el.innerHTML = '<div class="net-board" data-k="body"></div>';
       el.addEventListener('click', e => {
@@ -23,61 +22,41 @@
         if (go) Dash.go(go.dataset.go);
       });
     },
-
     render(d, el) {
       const network = d.network || {}, checks = d.checks || [];
       const firewallCheck = checks.find(c => c.id === 'net-opnsense');
-      const pve = d.integrations.proxmox?.data;
-      const guests = pve?.guests || [], nodes = pve?.nodes || [];
       const firewall = network.firewall || {}, isp = network.isp || {};
       const opnsense = d.integrations.opnsense || {};
-      const allOpnsenseInterfaces = opnsense.data?.interfaces || [];
-      const wanInterface = allOpnsenseInterfaces.find(iface => String(iface.id).toLowerCase() === 'wan')
-        || allOpnsenseInterfaces.find(iface => /\bwan\b/i.test(String(iface.name || '')));
-      const opnsenseInterfaces = wanInterface ? [wanInterface] : [];
-      const wanHasRates = Number.isFinite(wanInterface?.rx_rate) && Number.isFinite(wanInterface?.tx_rate);
-      const raspberry = checks.find(c => c.id === 'raspi-adguard')?.metrics?.network || null;
-      const jordanPc = checks.find(c => c.id === 'jordan-pc')?.metrics?.network || null;
-      const lanIp = firewall.lan_ip || firewall.ip;
-      const latency = firewallCheck?.latency == null ? Dash.util.checkText(firewallCheck?.status || 'unknown') : `${firewallCheck.latency} ms`;
+      const interfaces = opnsense.data?.interfaces || [];
+      const wan = interfaces.find(iface => String(iface.id).toLowerCase() === 'wan')
+        || interfaces.find(iface => /\bwan\b/i.test(String(iface.name || '')));
+      const hasRates = opnsense.ok && Number.isFinite(wan?.rx_rate) && Number.isFinite(wan?.tx_rate);
       const body = el.querySelector('[data-k="body"]');
 
-      const devices = [
-        ...(opnsenseInterfaces.length ? opnsenseInterfaces.map(iface => ({
-          id: `opnsense-${iface.id}`, name: 'OPNsense · WAN', detail: 'Interfaz WAN',
-          network: iface.rx_rate == null || iface.tx_rate == null ? null : { ...iface, source: iface.source },
-          status: opnsense.ok ? 'online' : 'unknown',
-        })) : [{ id: 'opnsense', name: firewall.name || 'OPNsense', detail: firewall.ip || 'Gateway LAN', network: null, status: firewallCheck?.status || 'unknown' }]),
-        ...(network.devices || []).map(dev => ({ id: dev.id, name: dev.name,
-          detail: dev.ip ? `Detectado · ${dev.ip}` : 'No visto en la tabla ARP',
-          network: dev.network || (dev.id === 'raspberry-pi' ? raspberry : dev.id === 'jordan-pc' ? jordanPc : null), status: dev.observed ? 'online' : 'unknown' })),
-        ...nodes.map(n => ({ id: `node-${n.node}`, name: `Nodo ${n.node}`, detail: n.ip || 'IP sin registrar', network: n.network, status: n.status })),
-        ...guests.map(g => ({ id: `guest-${g.node}-${g.vmid}`, name: `${g.vmid} · ${g.name || 'Guest'}`,
-          detail: `${g.type === 'lxc' ? 'LXC' : 'VM'} · ${g.node}${g.ips?.[0] ? ` · ${g.ips[0]}` : ''}${g.status !== 'running' ? ' · apagada' : ''}`,
-          network: g.network, status: g.status })),
-      ];
-      const maxRate = Math.max(1, ...devices.flatMap(x => [x.network?.rx_rate, x.network?.tx_rate]).filter(Number.isFinite));
-      const trafficRows = devices.map(x => {
-        const n = x.network, known = n && Number.isFinite(n.rx_rate) && Number.isFinite(n.tx_rate);
-        const rx = known ? Math.max(0, n.rx_rate) : null, tx = known ? Math.max(0, n.tx_rate) : null;
-        const source = n?.source || (x.id.startsWith('guest-') && x.status !== 'running' ? 'VM/LXC apagado' : x.id.startsWith('guest-') || x.id.startsWith('node-') ? 'Sin contador disponible' : x.id === 'opnsense' ? opnsense.error || 'API de solo lectura pendiente' : x.id === 'jordan-pc' ? 'Agente local · métricas disponibles solo cuando responde TCP/9123' : 'ARP identifica el equipo, no mide bytes');
-        const dot = x.status === 'running' || x.status === 'online' || x.status === 'up' ? 'ok' : x.status === 'unknown' ? '' : 'error';
-        return `<div class="traffic-row" title="${esc(source)}">
-          <span class="traffic-device"><i class="dot ${dot}"></i><b>${esc(x.name)}</b><small>${esc(x.detail)}</small></span>
-          ${known ? `<span class="traffic-meter"><i class="rx" style="width:${Math.min(100, rx / maxRate * 100)}%"></i><i class="tx" style="width:${Math.min(100, tx / maxRate * 100)}%"></i></span>
-            <span class="traffic-values"><b>↓ ${rate(rx)}</b><b>↑ ${rate(tx)}</b></span>`
-            : `<span class="traffic-missing">${x.id === 'jordan-pc' && !n ? 'Sin tasa del agente' : x.id === 'opnsense' ? 'Sin lectura de API' : x.status === 'running' || x.status === 'online' || x.status === 'up' ? 'Esperando segunda muestra' : 'Sin equipo en línea'}</span>`}
-        </div>`;
-      }).join('');
-      const covered = devices.filter(x => x.network?.source).length;
+      // Cada entrada corresponde a una respuesta nueva de la API OPNsense (sondeo de 5 s).
+      const updated = Number(opnsense.updated_at) || 0;
+      if (hasRates && updated > lastWanUpdate) {
+        wanSamples.push({ at: updated, rx: wan.rx_rate, tx: wan.tx_rate });
+        if (wanSamples.length > 60) wanSamples.shift();
+        lastWanUpdate = updated;
+      }
+      const chartMax = Math.max(1, ...wanSamples.flatMap(s => [s.rx, s.tx]));
+      const chartPoints = key => wanSamples.map((sample, index) => {
+        const x = wanSamples.length < 2 ? 0 : index / (wanSamples.length - 1) * 1000;
+        const y = 126 - (Math.max(0, sample[key]) / chartMax) * 108;
+        return `${x.toFixed(1)},${y.toFixed(1)}`;
+      }).join(' ');
+      const latency = firewallCheck?.latency == null
+        ? Dash.util.checkText(firewallCheck?.status || 'unknown') : `${firewallCheck.latency} ms`;
+      const ipWan = firewall.wan_ip ? `IP ${firewall.wan_ip}` : 'IP pública no disponible';
 
       body.innerHTML = `
         <section class="net-path" aria-label="Estado de la conexión local">
           <article class="card net-hop net-wan">
             <i class="net-icon">${I.globe}</i>
             <div class="net-hop-copy"><span class="label">Salida WAN</span><b>${esc(isp.name || 'Proveedor de Internet')}</b>
-              <small>${wanHasRates ? `↓ ${rate(wanInterface.rx_rate)} · ↑ ${rate(wanInterface.tx_rate)}` : 'Esperando lectura de tráfico WAN'}</small></div>
-            <span class="net-state ${wanHasRates ? 'ok' : 'unknown'}"><i class="dot ${wanHasRates ? 'ok' : ''}"></i>${wanHasRates ? 'Tráfico medido' : 'Muestreando'}</span>
+              <small>${hasRates ? `↓ ${rate(wan.rx_rate)} · ↑ ${rate(wan.tx_rate)}` : 'Esperando lectura de tráfico WAN'}</small></div>
+            <span class="net-state ${hasRates ? 'ok' : 'unknown'}"><i class="dot ${hasRates ? 'ok' : ''}"></i>${hasRates ? 'Tráfico medido' : 'Muestreando'}</span>
           </article>
           <div class="net-link"><span>WAN</span><i></i></div>
           <article class="card net-hop net-firewall ${state(firewallCheck)}">
@@ -90,20 +69,31 @@
           <article class="card net-hop net-lan">
             <i class="net-icon">${I.server}</i>
             <div class="net-hop-copy"><span class="label">Red local</span><b>LAN · OPNsense</b>
-              <small>${esc(lanIp ? `Puerta de enlace ${lanIp}` : 'IP de LAN sin registrar')}</small></div>
+              <small>${esc(firewall.lan_ip || firewall.ip ? `Puerta de enlace ${firewall.lan_ip || firewall.ip}` : 'IP de LAN sin registrar')}</small></div>
             <span class="net-state ${firewallCheck?.status === 'up' ? 'ok' : 'unknown'}"><i class="dot ${firewallCheck?.status === 'up' ? 'ok' : ''}"></i>${firewallCheck?.status === 'up' ? 'En línea' : 'Sin lectura'}</span>
           </article>
         </section>
-        <section class="net-lower">
-          <article class="card net-traffic">
-            <div class="net-card-head"><div><span class="label">Tráfico observado</span><b>${devices.length} equipos · ${covered} con tasa medida</b></div><span class="traffic-legend"><i>↓ RX</i><i>↑ TX</i></span></div>
-            <div class="traffic-list scroll">${trafficRows || '<div class="empty">No hay dispositivos para mostrar</div>'}</div>
+        <section class="net-lower net-wan-lower">
+          <article class="card net-traffic wan-traffic-card">
+            <div class="net-card-head"><div><span class="label">Tráfico WAN · OPNsense</span><b>${wan ? 'Contadores de interfaz' : 'Interfaz WAN sin lectura'}</b></div><i class="live-mark"><i></i>cada 5 s</i></div>
+            <div class="wan-rate-pair">
+              <div class="wan-rate rx-rate"><span>↓ RECIBIDO</span><b>${hasRates ? rate(wan.rx_rate) : '—'}</b></div>
+              <div class="wan-rate tx-rate"><span>↑ ENVIADO</span><b>${hasRates ? rate(wan.tx_rate) : '—'}</b></div>
+            </div>
+            <div class="wan-chart" role="img" aria-label="Historial de tasas WAN medido por OPNsense">
+              <svg viewBox="0 0 1000 140" preserveAspectRatio="none" aria-hidden="true">
+                <path class="wan-grid" d="M0 18H1000M0 54H1000M0 90H1000M0 126H1000"/>
+                ${wanSamples.length > 1 ? `<polyline class="wan-line rx-line" points="${chartPoints('rx')}"/><polyline class="wan-line tx-line" points="${chartPoints('tx')}"/>` : ''}
+              </svg>
+              ${wanSamples.length > 1 ? '' : '<span class="wan-chart-wait">Acumulando muestras de la API</span>'}
+              <div class="wan-chart-legend"><span><i class="rx-key"></i> RX</span><span><i class="tx-key"></i> TX</span><small>${wanSamples.length} muestras · solo datos recibidos</small></div>
+            </div>
           </article>
-          <article class="card net-gaps">
-            <div class="net-card-head"><div><span class="label">Origen y cobertura</span><b>Mediciones reales</b></div><i class="live-mark" title="Frecuencia del sondeo de checks; Proxmox RRD promedia 1 min"><i></i>cada ${Number(d.summary?.interval) || 30} s</i></div>
-            <div class="net-gap"><i>${I.server}</i><span><b>VMs, LXC y nodos</b><small>Contadores Proxmox; RRD del nodo promedia 1 min.</small></span></div>
-            <div class="net-gap"><i>${I.shield}</i><span><b>OPNsense · WAN</b><small>${opnsense.ok && wanInterface ? 'Interfaz WAN activa; LAN y RED_BASICA ocultas.' : 'Sin lectura de WAN.'}</small></span></div>
-            <div class="net-gap"><i>${I.globe}</i><span><b>IP WAN</b><small>${firewall.wan_ip ? `IP ${esc(firewall.wan_ip)}` : 'IP pública no disponible'}</small></span></div>
+          <article class="card net-gaps wan-detail-card">
+            <div class="net-card-head"><div><span class="label">Estado de la lectura</span><b>${hasRates ? 'WAN activa' : 'Esperando contadores'}</b></div><i class="dot ${hasRates ? 'ok' : ''}"></i></div>
+            <div class="wan-detail-row"><i>${I.shield}</i><span><b>Interfaz</b><small>${wan ? 'WAN · OPNsense' : 'No disponible'}</small></span></div>
+            <div class="wan-detail-row"><i>${I.globe}</i><span><b>Dirección WAN</b><small>${esc(ipWan)}</small></span></div>
+            <div class="wan-detail-row"><i>${I.clock}</i><span><b>Fuente</b><small>Contadores reales de OPNsense · sondeo cada 5 s</small></span></div>
           </article>
         </section>`;
     },

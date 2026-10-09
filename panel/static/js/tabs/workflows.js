@@ -66,7 +66,7 @@
             <defs><filter id="spider-glow"><feGaussianBlur stdDeviation="2.2" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
             ${links}
           </svg>
-          <div class="spider-node spider-core" style="left:${root.x / width * 100}%;top:${root.y / height * 100}%"><b>HOMELAB</b><small>${allOnline}/${data.nodes.length} nodos en línea</small></div>
+          <div class="spider-node spider-core" style="left:${root.x / width * 100}%;top:${root.y / height * 100}%"><b>HOMELAB</b><small>${data.nodes.length} nodos</small></div>
           ${hubNodes}${guestNodes}
         </div>`;
     },
