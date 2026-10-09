@@ -1374,7 +1374,12 @@ class Handler(SimpleHTTPRequestHandler):
             self.path = "/index.html"
         super().do_GET()
 
-    def send_avatar(self):
+    def do_HEAD(self):
+        if self.path.split("?", 1)[0] == "/api/youtube/avatar":
+            return self.send_avatar(head=True)
+        super().do_HEAD()
+
+    def send_avatar(self, head=False):
         try:
             data = YOUTUBE_AVATAR.read_bytes()
         except OSError:
@@ -1387,7 +1392,8 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("Cache-Control", "public, max-age=86400")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
-        self.wfile.write(data)
+        if not head:
+            self.wfile.write(data)
 
     def handle_task_log(self):
         query = parse_qs(urlsplit(self.path).query)

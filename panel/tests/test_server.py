@@ -462,6 +462,19 @@ class ApiTests(unittest.TestCase):
             with self.assertRaises(Exception):
                 self.get(private)
 
+    def test_youtube_avatar_head_returns_cached_image_headers(self):
+        payload = b"\x89PNG\r\n\x1a\nmock-avatar"
+        with tempfile.TemporaryDirectory() as directory:
+            avatar = Path(directory) / "avatar.png"
+            avatar.write_bytes(payload)
+            with patch.object(server, "YOUTUBE_AVATAR", avatar):
+                request = Request(self.base + "/api/youtube/avatar?v=test", method="HEAD")
+                with urlopen(request, timeout=5) as response:
+                    self.assertEqual(response.status, 200)
+                    self.assertEqual(response.headers.get_content_type(), "image/png")
+                    self.assertEqual(int(response.headers["Content-Length"]), len(payload))
+                    self.assertEqual(response.read(), b"")
+
     def test_check_trigger(self):
         with urlopen(Request(self.base + "/api/check", method="POST"), timeout=5) as r:
             self.assertEqual(r.status, 202)
