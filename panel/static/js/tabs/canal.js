@@ -1,4 +1,5 @@
-/* Pestaña Canal: JordanTechRD en YouTube (suscriptores, vistas, últimos vídeos). */
+/* Pestaña Canal: JordanTechRD en YouTube. Cabecera como la de YouTube: logo del canal (lo sirve el
+   propio panel en /api/youtube/avatar), suscriptores y «Suscríbete»; luego vistas y últimos vídeos. */
 (function () {
   'use strict';
   const { esc, ago, compact, number, setup } = Dash.util;
@@ -28,9 +29,12 @@
       const recentComments = recent.reduce((sum, video) => sum + (Number(video.comments) || 0), 0);
       body.innerHTML = `<div class="yt">
         <div class="card yt-hero">
-          <div><div class="brandline"><b>JordanTechRD</b> · ${esc(y.handle || y.title || '')}</div>
-            <div class="subscriber-line"><span class="label">Suscriptores</span><span class="subscribe-callout" aria-label="Suscríbete"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21.6 7.2a2.8 2.8 0 0 0-2-2C17.8 4.7 12 4.7 12 4.7s-5.8 0-7.6.5a2.8 2.8 0 0 0-2 2A29 29 0 0 0 2 12a29 29 0 0 0 .4 4.8 2.8 2.8 0 0 0 2 2c1.8.5 7.6.5 7.6.5s5.8 0 7.6-.5a2.8 2.8 0 0 0 2-2A29 29 0 0 0 22 12a29 29 0 0 0-.4-4.8ZM10 15.5v-7l6 3.5-6 3.5Z"/></svg><b>SUSCRÍBETE</b></span></div>
-            <span class="big">${number(y.subscribers)}</span></div>
+          <div class="yt-channel">
+            ${y.avatar ? `<img class="yt-avatar" src="${esc(y.avatar)}" alt="">` : `<span class="yt-avatar yt-avatar-initial">${esc((y.title || 'J').slice(0, 1))}</span>`}
+            <div><b>${esc(y.title || 'JordanTechRD')}</b><small>${esc(y.handle || '@JordanTechRD')}${y.videos ? ` · ${number(y.videos)} vídeos` : ''}</small></div>
+          </div>
+          <div class="yt-subs"><span class="big">${number(y.subscribers)}</span><span class="yt-subs-label">suscriptores</span></div>
+          <div class="yt-subscribe" aria-label="Suscríbete"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21.6 7.2a2.8 2.8 0 0 0-2-2C17.8 4.7 12 4.7 12 4.7s-5.8 0-7.6.5a2.8 2.8 0 0 0-2 2A29 29 0 0 0 2 12a29 29 0 0 0 .4 4.8 2.8 2.8 0 0 0 2 2c1.8.5 7.6.5 7.6.5s5.8 0 7.6-.5a2.8 2.8 0 0 0 2-2A29 29 0 0 0 22 12a29 29 0 0 0-.4-4.8ZM10 15.5v-7l6 3.5-6 3.5Z"/></svg><b>Suscríbete</b></div>
           <div class="yt-stats">
             <div><span class="label">Vistas</span><b>${compact(y.views)}</b></div>
             <div><span class="label">Me gusta</span><b>${compact(recentLikes)}</b></div>

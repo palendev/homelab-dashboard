@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import base64
+import hashlib
 import hmac
 import ipaddress
 import os
@@ -1093,10 +1094,46 @@ class GitHub(Integration):
         return {"repos": result}
 
 
+YOUTUBE_AVATAR = DATA_DIR / "youtube-avatar"
+
+
+def image_type(data):
+    """Tipo MIME por la firma del archivo (no por la extensión ni por lo que diga el servidor remoto)."""
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
 class YouTube(Integration):
     # Mantén las métricas del canal frescas sin sondear en cada petición del navegador.
     # channels.list + playlistItems.list + videos.list son tres lecturas por ciclo.
     key, interval = "youtube", 60
+
+    def __init__(self):
+        super().__init__()
+        self.avatar_url = None
+
+    def cache_avatar(self, url):
+        """Descarga el logo del canal una vez (y cuando cambie) a DATA_DIR. La pantalla lo pide a
+        /api/youtube/avatar: el visor nunca carga imágenes de Internet."""
+        host = urlsplit(url).hostname or ""
+        if not url.startswith("https://") or not (host.endswith(".ggpht.com") or host.endswith(".googleusercontent.com")):
+            return None
+        if url != self.avatar_url or not YOUTUBE_AVATAR.exists():
+            try:
+                code, body, _ = http(url, timeout=8)
+            except (URLError, OSError, TimeoutError):
+                return None
+            if code != 200 or not image_type(body) or len(body) > 500_000:
+                return None
+            DATA_DIR.mkdir(parents=True, exist_ok=True)
+            YOUTUBE_AVATAR.write_bytes(body)
+            self.avatar_url = url
+        return "/api/youtube/avatar?v=" + hashlib.sha256(url.encode()).hexdigest()[:10]
 
     def fetch(self, cfg):
         (key,) = require(cfg, "api_key")
@@ -1132,7 +1169,10 @@ class YouTube(Integration):
                                    "views": int(s.get("viewCount", 0)), "likes": int(s.get("likeCount", 0)),
                                    "comments": int(s.get("commentCount", 0))})
                 videos.sort(key=lambda v: v["published_at"] or "", reverse=True)
+        thumbs = ch.get("snippet", {}).get("thumbnails", {})
+        thumb = next((thumbs[k]["url"] for k in ("high", "medium", "default") if isinstance(thumbs.get(k), dict) and thumbs[k].get("url")), "")
         return {"title": ch.get("snippet", {}).get("title"), "handle": ch.get("snippet", {}).get("customUrl"),
+                "avatar": self.cache_avatar(thumb) if thumb else None,
                 "subscribers": int(stats.get("subscriberCount", 0)), "views": int(stats.get("viewCount", 0)),
                 "videos": int(stats.get("videoCount", 0)), "latest": videos}
 
@@ -1328,9 +1368,26 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json({"settings": {k: v for k, v in read_settings().items() if not k.startswith("_")}})
         if path == "/api/proxmox/task-log":
             return self.handle_task_log()
+        if path == "/api/youtube/avatar":
+            return self.send_avatar()
         if path == "/":
             self.path = "/index.html"
         super().do_GET()
+
+    def send_avatar(self):
+        try:
+            data = YOUTUBE_AVATAR.read_bytes()
+        except OSError:
+            return self.send_error(404)
+        kind = image_type(data)
+        if not kind:
+            return self.send_error(404)
+        self.send_response(200)
+        self.send_header("Content-Type", kind)
+        self.send_header("Cache-Control", "public, max-age=86400")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
 
     def handle_task_log(self):
         query = parse_qs(urlsplit(self.path).query)

@@ -86,6 +86,7 @@ Servidor: `SystemSampler` (2 s), `CheckMonitor` paralelo con latencia alta confi
 | POST | `/api/unlock` | `X-Panel: 1` + `{"pin":"…"}` · sesión de acciones con PIN durante 5 min. |
 | POST | `/api/action` | `X-Panel: 1` + token de sesión · acciones Proxmox sobre guests del último sondeo. |
 | POST | `/api/lock` | `X-Panel: 1` + token · invalida la sesión de acciones. |
+| GET | `/api/youtube/avatar` | Logo del canal guardado en `DATA_DIR/youtube-avatar` (solo se descarga de `*.ggpht.com`/`*.googleusercontent.com` por https; se valida que sea JPEG/PNG/WebP). 404 si aún no hay. |
 | GET | `/api/settings` | Ajustes compartidos entre iPad y mini PC, guardados en `/var/lib/homelab-panel/settings.json`. |
 | POST | `/api/settings` | Actualiza ajustes locales; solicita el PIN actual al cambiar opciones de seguridad. |
 | GET | `/api/proxmox/task-log?node=…&upid=…` | Líneas de una tarea `vzdump` que figura en el sondeo actual; sin acción de escritura. |
@@ -140,7 +141,7 @@ Servidor: `SystemSampler` (2 s), `CheckMonitor` paralelo con latencia alta confi
       "cms": {"suscriptores": {"confirmado": 1, "pendiente": 1, "baja": 0},
               "listas": {"newsletter": {"confirmado": 0, "pendiente": 1, "baja": 0}}},
       "cms_error": null}},   // cms: docs/PALENDEV-CMS.md
-    "youtube": {"enabled": true, …, "data": {"title": "JordanTechRD", "handle": "@…", "subscribers": 0, "views": 0, "videos": 0,
+    "youtube": {"enabled": true, …, "data": {"title": "JordanTechRD", "handle": "@…", "avatar": "/api/youtube/avatar?v=hash|null", "subscribers": 0, "views": 0, "videos": 0,
       "latest": [{"id": "", "title": "", "published_at": "ISO", "views": 0, "likes": 0, "comments": 0}]}}
   },
   "activity": {"today": 0, "by_source": {}, "hours": [0], "events": [], "latest_backup": null},
@@ -378,6 +379,8 @@ Estados: `pendiente` · `en curso` · `bloqueada` · `hecho`. *Sugerido* es solo
 - 2026-10-09 · Codex · T-34 · Confirmé que las dos variables de API sí están en el CT, pero la validación TLS impide todavía comprobar si la pareja es válida. El certificado de OPNsense es autofirmado y solo tiene SAN DNS `OPNsense.internal`; el CT no resuelve ese nombre. Configuré el panel para usar ese hostname con CA aislada y preparé un instalador que muestra la huella, exige compararla con el certificado local de OPNsense y preserva las credenciales actuales. Para extraer el PEM en la PC: `openssl s_client -connect 192.168.1.1:443 -servername opnsense.internal -showcerts </dev/null 2>/dev/null | openssl x509 -out ~/opnsense-internal.crt`; luego ejecutar el instalador solo si la huella coincide. |
 
 Formato: `AAAA-MM-DD · agente · tarea · resumen`. Lo más reciente arriba.
+
+- 2026-10-09 · Jordan · T-42 · Canal con cabecera tipo YouTube: logo del canal en círculo (el servidor lo descarga una vez de la API y lo sirve en `/api/youtube/avatar`, la pantalla no carga nada de Internet; sin logo muestra la inicial), nombre, @ y nº de vídeos, suscriptores en grande y botón rojo «Suscríbete» con brillo; debajo siguen vistas, me gusta y comentarios. Solo cambian `canal.js`, su CSS, `server.py` (logo) y la caché de `index.html`. 33 tests OK.
 
 - 2026-10-09 · Jordan · T-41 · Workflows rehecho sobre `codex/panel-local` (el layout desplegado) con el mapa fiel a las 4 imágenes de Jordan: sunny y lab01 a los lados del círculo «palen.dev HomeLab», VMs/LXC en columnas con etiqueta VM/LXC y punto de estado, cables morados animados (apagadas en gris quieto), leyenda Nodo/VM/LXC y fichas con borde morado (IP grande que se oculta en modo grabación, CPU, memoria usada/asignada, uptime, nodo, tipo, ID; «Ver detalles» abre la VM en Servidores con sus botones). **Solo cambian** `tabs/workflows.js`, el bloque CSS de Workflows (sustituye al de T-40) y la versión de caché en `index.html`; ninguna otra pestaña ni el orden. Capturas `docs/capturas/t41-workflows-*`.
 - 2026-10-09 · Codex · T-33 · Reclamada. Investigar telemetría real de OPNsense/PC/Raspberry, corregir el filtro «caídas», distinguir métricas confirmadas/pendientes del CMS, añadir una llamada «Suscríbete» para grabación, mover navegación al borde superior y evaluar el consumo de sunny sin aplicar cambios de kernel/firmware a ciegas.

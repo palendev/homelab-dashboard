@@ -217,6 +217,15 @@ class CheckTests(unittest.TestCase):
 
 
 class IntegrationTests(unittest.TestCase):
+    def test_youtube_avatar_only_from_google_and_real_images(self):
+        self.assertEqual(server.image_type(b"\xff\xd8\xff\xe0rest"), "image/jpeg")
+        self.assertEqual(server.image_type(b"\x89PNG\r\n\x1a\nrest"), "image/png")
+        self.assertIsNone(server.image_type(b"<html>no</html>"))
+        yt = server.YouTube()
+        # Solo se descarga de los servidores de imágenes de Google y por https.
+        self.assertIsNone(yt.cache_avatar("http://yt3.ggpht.com/a.jpg"))
+        self.assertIsNone(yt.cache_avatar("https://evil.example/a.jpg"))
+
     def test_opnsense_interface_counters_become_real_rates(self):
         integration = server.OPNsense()
         payloads = [
