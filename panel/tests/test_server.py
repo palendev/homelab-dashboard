@@ -340,6 +340,19 @@ class IntegrationTests(unittest.TestCase):
         self.assertIsNone(data["cms"])
         self.assertIn("configura PANEL_TOKEN en el CMS", data["cms_error"])
 
+    def test_palendev_preserves_total_and_newsletter_subscriber_counts(self):
+        os.environ["PANEL_TEST_TOKEN"] = "token-de-prueba"
+        self.addCleanup(os.environ.pop, "PANEL_TEST_TOKEN", None)
+        rss = b'<rss><channel><item><title>Noticia</title><pubDate>Fri, 09 Oct 2026 12:00:00 GMT</pubDate></item></channel></rss>'
+        cms = {"suscriptores": {"confirmado": 1, "pendiente": 1, "baja": 0},
+               "listas": {"newsletter": {"confirmado": 0, "pendiente": 1, "baja": 0}}}
+        with patch.object(server, "http", side_effect=[(200, rss, 1), (404, b"", 1)]), \
+             patch.object(server, "http_json", return_value=(200, cms, 1)):
+            data = server.PalenDev().fetch({"url": "http://palen", "host": "palen.dev", "token": "${PANEL_TEST_TOKEN}"})
+        self.assertEqual(data["cms"]["suscriptores"]["confirmado"], 1)
+        self.assertEqual(data["cms"]["listas"]["newsletter"]["confirmado"], 0)
+        self.assertEqual(data["cms"]["listas"]["newsletter"]["pendiente"], 1)
+
     def test_shared_storage_counted_once(self):
         storage = [{"storage": "truenas", "node": "lab01", "shared": 1, "disk": 1, "maxdisk": 10},
                    {"storage": "truenas", "node": "sunny", "shared": 1, "disk": 1, "maxdisk": 10},

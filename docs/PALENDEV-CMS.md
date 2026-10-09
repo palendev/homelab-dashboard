@@ -15,6 +15,7 @@ Para ver también **borradores, suscriptores, última campaña y cola de correo*
 {
   "noticias":       {"publicadas": 214, "borradores": 6, "hoy": 3},
   "suscriptores":   {"confirmado": 128, "pendiente": 7, "baja": 4},
+  "listas": {"newsletter": {"confirmado": 128, "pendiente": 7, "baja": 4}},
   "ultima_campana": {"asunto": "Lo mejor de la semana · #12", "estado": "borrador|enviando|enviada",
                      "enviada": "2026-10-06T14:00:00Z", "destinatarios": 126},
   "cola":           {"pendiente": 0, "enviado": 512, "fallido": 0},
@@ -22,7 +23,7 @@ Para ver también **borradores, suscriptores, última campaña y cola de correo*
 }
 ```
 
-Todo sale de consultas que ya hace `resumen()` en `cms/cms/app.py`: `Post.published`, `Subscriber.status`, la última `Campaign` por `created_at`, `correo.estado_cola(session)` y `cfg.configured` del correo. `ultima_campana` es `null` si no hay ninguna.
+`suscriptores` refleja el total por estado de la pantalla administrativa (`Subscriber.status`). `listas.newsletter` separa la lista de newsletter con el filtro `Subscriber.newsletter`; así no se confunden suscriptores de cursos con destinatarios de noticias. Los demás campos salen de consultas que ya hace `resumen()` en `cms/cms/app.py`: `Post.published`, la última `Campaign` por `created_at`, `correo.estado_cola(session)` y `cfg.configured` del correo. `ultima_campana` es `null` si no hay ninguna.
 
 ## Token
 

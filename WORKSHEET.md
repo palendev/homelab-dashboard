@@ -137,7 +137,9 @@ Servidor: `SystemSampler` (2 s), `CheckMonitor` paralelo con latencia alta confi
     "palendev": {"enabled": true, …, "data": {"latency": 20, "count": 50, "stale_hours": 24, "last_news": 0, "last_blog": 0,
       "posts": [{"title": "", "ts": 0, "category": "", "type": "news|blog", "path": "/blog/slug/"}],
       "blog_posts": [{"title": "", "ts": null, "category": "Blog", "type": "blog", "path": "/blog/slug/"}], // hasta 2 desde /blog local
-      "cms": null, "cms_error": "Falta PALENDEV_PANEL_TOKEN en secrets.env"}},   // cms: docs/PALENDEV-CMS.md
+      "cms": {"suscriptores": {"confirmado": 1, "pendiente": 1, "baja": 0},
+              "listas": {"newsletter": {"confirmado": 0, "pendiente": 1, "baja": 0}}},
+      "cms_error": null}},   // cms: docs/PALENDEV-CMS.md
     "youtube": {"enabled": true, …, "data": {"title": "JordanTechRD", "handle": "@…", "subscribers": 0, "views": 0, "videos": 0,
       "latest": [{"id": "", "title": "", "published_at": "ISO", "views": 0, "likes": 0, "comments": 0}]}}
   },

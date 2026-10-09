@@ -1094,7 +1094,9 @@ class GitHub(Integration):
 
 
 class YouTube(Integration):
-    key, interval = "youtube", 1800
+    # Mantén las métricas del canal frescas sin sondear en cada petición del navegador.
+    # channels.list + playlistItems.list + videos.list son tres lecturas por ciclo.
+    key, interval = "youtube", 60
 
     def fetch(self, cfg):
         (key,) = require(cfg, "api_key")

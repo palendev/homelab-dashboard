@@ -18,7 +18,7 @@
             'Credenciales → <b>API key</b> → restríngela a YouTube Data API v3.',
             'En <code>/etc/homelab-panel/secrets.env</code>: <code>YOUTUBE_API_KEY=…</code>',
             'En <code>config.json → youtube.channel</code>: el ID <code>UC…</code> o el <code>@usuario</code> del canal.',
-            '<code>systemctl restart homelab-panel</code> (se consulta cada 30 min: cuota de sobra).'],
+            '<code>systemctl restart homelab-panel</code>. Las métricas se consultan periódicamente.'],
         });
         return;
       }

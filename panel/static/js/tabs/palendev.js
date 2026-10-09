@@ -26,7 +26,7 @@
       el.innerHTML = '<div data-k="body" style="height:100%"></div>';
       el.addEventListener('click', e => {
         const go = e.target.closest('[data-go]');
-        if (go) Dash.go(go.dataset.go, go.dataset.open ? { open: go.dataset.open } : { filter: 'palen.dev' });
+        if (go) Dash.go(go.dataset.go, go.dataset.open ? { open: go.dataset.open } : undefined);
       });
     },
 
@@ -47,11 +47,12 @@
         : p.posts || [];
       const newsState = !p.last_news ? 'warn' : stale ? 'warn' : 'ok';
       const sub = cms?.suscriptores || {}, cola = cms?.cola || {}, camp = cms?.ultima_campana;
+      const newsletterSubs = cms?.listas?.newsletter || sub;
       const campTs = camp?.enviada ? Date.parse(camp.enviada) / 1000 : null;
 
       const newsletter = cms ? `
           <div class="pd-stats">
-            <div><span class="label">Confirmados</span><b>${number(sub.confirmado || 0)}</b><small>${number(sub.pendiente || 0)} pendientes de confirmar</small></div>
+            <div><span class="label">Contactos confirmados</span><b>${number(sub.confirmado || 0)}</b><small>${number(sub.pendiente || 0)} pendientes · Newsletter: ${number(newsletterSubs.confirmado || 0)} confirmados / ${number(newsletterSubs.pendiente || 0)} pendientes</small></div>
             <div><span class="label">Borradores</span><b class="${cms.noticias?.borradores ? 't-warn' : ''}">${number(cms.noticias?.borradores || 0)}</b><small>por revisar en el CMS</small></div>
           </div>
           <div class="pd-line"><span>Última campaña</span><b>${camp ? esc(camp.asunto) : 'Ninguna'}</b>
@@ -85,8 +86,12 @@
         <div class="pd-side">
           <section class="card pd-news"><div class="card-head"><h2>Newsletter</h2><span class="label">CMS · actualizado ${ago(it.updated_at)}</span></div>${newsletter}</section>
           <section class="card pd-apps"><div class="card-head"><h2>Apps</h2><span class="label">grupo palen.dev</span></div>
-            <div class="pd-app-grid">${apps.map(c => `<button class="pd-app" data-go="${c.kind === 'api' ? 'apis' : 'paginas'}" data-open="${esc(c.id)}" type="button">
-              <i class="dot ${checkLevel(c.status)}"></i><b>${esc(c.name)}</b><small>${c.latency != null ? c.latency + ' ms' : Dash.util.checkText(c.status)}</small></button>`).join('')}</div>
+            <div class="pd-app-grid">${apps.map(c => {
+              const destination = ({ page: 'paginas', api: 'apis', server: 'proxmox', net: 'red' })[c.kind] || 'paginas';
+              const openable = c.kind === 'page' || c.kind === 'api';
+              return `<button class="pd-app" data-go="${destination}" ${openable ? `data-open="${esc(c.id)}"` : ''} type="button">
+              <i class="dot ${checkLevel(c.status)}"></i><b>${esc(c.name)}</b><small>${c.latency != null ? c.latency + ' ms' : Dash.util.checkText(c.status)}</small></button>`;
+            }).join('')}</div>
           </section>
         </div>
       </div>`;

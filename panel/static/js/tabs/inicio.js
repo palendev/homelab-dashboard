@@ -56,17 +56,17 @@
     mount(el) {
       el.innerHTML = `
         <div class="home">
-          <button class="card hero" data-hero type="button">
+          <section class="card hero" data-hero>
             <div class="tagline brands"><span class="mark">${document.querySelector('.logo.jmts').innerHTML}</span><b>JMTS</b>
               <i class="sep"></i><span class="mark"><img src="img/palendev-mark-light.png" alt=""></span><img class="wordmark" src="img/palendev-wordmark-light.png" alt="palen.dev"></div>
             <div class="hero-state"><div class="sq" data-k="sq"></div>
               <div><h2 data-k="title">Conectando…</h2><p data-k="sub">Esperando datos</p></div></div>
             <div class="mini">
-              <div><span>Servicios</span><b data-k="m1">—</b></div>
-              <div><span>VMs·LXC</span><b data-k="m2">—</b></div>
-              <div><span>Servidores</span><b data-k="m3">—</b></div>
+              <button class="mini-stat" data-go="paginas" aria-label="Abrir Páginas"><span>Páginas</span><b data-k="m1">—</b></button>
+              <button class="mini-stat" data-go="proxmox" aria-label="Abrir VMs y LXC"><span>VMs·LXC</span><b data-k="m2">—</b></button>
+              <button class="mini-stat" data-go="proxmox" aria-label="Abrir Servidores"><span>Servidores</span><b data-k="m3">—</b></button>
             </div>
-          </button>
+          </section>
           <section class="tiles">${TILES.map(([k, go, label, icon]) => `
             <button class="card tile" data-go="${go}" type="button">
               <div class="tt"><div class="n"><div class="ic p" data-k="${k}-ic">${I[icon]}</div><span data-k="${k}-label">${label}</span></div><span class="chev">›</span></div>
@@ -88,12 +88,12 @@
         if (act === 'recording') return Promise.resolve(Dash.saveSettings({ recording: !Dash.settings.recording })).catch(err => Dash.toast(err.message, 'error'));
         const row = e.target.closest('[data-issue]');
         if (row) { const [tab, params] = JSON.parse(row.dataset.issue); return Dash.go(tab, params); }
+        const go = e.target.closest('[data-go]');
+        if (go) return Dash.go(go.dataset.go);
         if (e.target.closest('[data-hero]')) {
           const first = Dash.data && Dash.overall(Dash.data).list[0];
           return first ? Dash.go(...first.go) : Dash.go('paginas');
         }
-        const go = e.target.closest('[data-go]');
-        if (go) Dash.go(go.dataset.go);
       });
     },
 
@@ -106,7 +106,8 @@
       k('sub').textContent = o.errors ? `${o.warns ? `y ${o.warns} aviso${o.warns > 1 ? 's' : ''} · ` : ''}toca para ver`
         : o.warns ? 'Todo lo crítico en línea · toca para ver' : 'Páginas, APIs y servidores en línea';
       const pve = d.integrations.proxmox?.data;
-      k('m1').innerHTML = `${d.checks.filter(c => c.status === 'up').length}<small>/${d.checks.length}</small>`;
+      const pages = d.checks.filter(c => c.kind === 'page');
+      k('m1').innerHTML = `${pages.filter(c => c.status === 'up').length}<small>/${pages.length}</small>`;
       k('m2').innerHTML = pve ? `${pve.guests.filter(g => g.status === 'running').length}<small>/${pve.guests.length}</small>` : '—';
       const srv = d.checks.filter(c => c.kind === 'server'), nodes = pve?.nodes || [];
       const total = nodes.length + srv.length, srvUp = nodes.filter(n => n.status === 'online').length + srv.filter(c => c.status === 'up').length;
