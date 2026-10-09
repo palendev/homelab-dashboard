@@ -120,7 +120,7 @@
             cms: alert ? null : { noticias: { publicadas: 214, borradores: 6, hoy: 3 }, suscriptores: { confirmado: 128, pendiente: 7, baja: 4 },
               ultima_campana: { asunto: 'Lo mejor de la semana · #12', estado: 'enviada', enviada: iso(86400 * 2), destinatarios: 126 },
               cola: { pendiente: 0, enviado: 512, fallido: 0 }, correo_activo: true },
-            cms_error: alert ? 'Falta PALENDEV_PANEL_TOKEN en secrets.env' : null }),
+            cms_error: alert ? 'CMS: endpoint apagado; configura PANEL_TOKEN en el CMS' : null }),
           github: { ...(offline ? { configured: true, ok: false, error: 'Sin conexión: Name or service not known', hint: null, updated_at: t0, data: null } : integ({ repos })), enabled: false },
           youtube: { ...(offline ? { configured: true, ok: false, error: 'Sin conexión: Name or service not known', hint: null, updated_at: t0, data: null } : integ({ title: 'JordanTechRD', handle: '@jordantechrd', subscribers: 12840, views: 1934000, videos: 186, latest: [
             { id: 'a', title: 'Monté un homelab en un rack de 10 pulgadas', published_at: iso(86400 * 2), views: 8420, likes: 611, comments: 94 },

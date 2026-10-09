@@ -61,7 +61,7 @@
             <b class="${cola.fallido ? 't-error' : ''}">${number(cola.pendiente || 0)} pendientes · ${number(cola.fallido || 0)} fallidos</b>
             <small>${cms.correo_activo ? 'SMTP activo' : '<span class="t-warn">SMTP sin configurar: los correos esperan en cola</span>'}</small></div>`
         : `<div class="note">${esc(p.cms_error || 'Sin datos del CMS')}</div>
-          <p class="sub" style="white-space:normal">Falta el token de solo lectura del CMS (<code>PALENDEV_PANEL_TOKEN</code>) para ver borradores, suscriptores y la cola de correo.</p>`;
+          <p class="sub" style="white-space:normal">El panel ya tiene su token. Para activar newsletter y borradores, configura el mismo valor como <code>PANEL_TOKEN</code> en <code>/opt/palen-dev/.env</code> y reinicia el servicio <code>news-cms</code>.</p>`;
 
       body.innerHTML = `<div class="pd">
         <section class="card pd-hero">

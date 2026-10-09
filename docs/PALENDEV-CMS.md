@@ -29,3 +29,9 @@ Todo sale de consultas que ya hace `resumen()` en `cms/cms/app.py`: `Post.publis
 1. Genera uno: `openssl rand -hex 24`.
 2. VM palen: `PANEL_TOKEN=…` en `/opt/palen-dev/.env` y `docker compose up -d news-cms`.
 3. CT 111 del panel: el mismo valor como `PALENDEV_PANEL_TOKEN=…` en `/etc/homelab-panel/secrets.env` y `systemctl restart homelab-panel`.
+
+En la instalación actual, el endpoint ya está activo en el CMS de VM palen y el panel ya tiene
+`PALENDEV_PANEL_TOKEN`. Falta copiar el mismo valor a `PANEL_TOKEN` en `/opt/palen-dev/.env`
+y recrear solo `news-cms` con `docker compose up -d --no-build --no-deps --force-recreate news-cms`.
+No pegues el valor en el chat ni lo pongas en la línea de comandos; usa una transferencia por
+stdin desde una sesión local autenticada.

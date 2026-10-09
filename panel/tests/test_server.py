@@ -6,6 +6,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib import error
@@ -176,6 +177,16 @@ class IntegrationTests(unittest.TestCase):
         self.assertGreater(data["last_news"], data["last_blog"])
         self.assertIsNone(data["cms"])
         self.assertIn("PALENDEV_PANEL_TOKEN", data["cms_error"])
+
+    def test_palendev_reports_cms_token_not_configured(self):
+        httpd, base = start(Fake)
+        self.addCleanup(httpd.shutdown)
+        os.environ["PANEL_TEST_TOKEN"] = "token-de-prueba"
+        self.addCleanup(os.environ.pop, "PANEL_TEST_TOKEN", None)
+        with patch.object(server, "http_json", return_value=(404, {}, 1)):
+            data = server.PalenDev().fetch({"url": base, "host": "palen.dev", "token": "${PANEL_TEST_TOKEN}"})
+        self.assertIsNone(data["cms"])
+        self.assertIn("configura PANEL_TOKEN en el CMS", data["cms_error"])
 
     def test_shared_storage_counted_once(self):
         storage = [{"storage": "truenas", "node": "lab01", "shared": 1, "disk": 1, "maxdisk": 10},

@@ -976,7 +976,12 @@ class PalenDev(Integration):
             try:
                 ccode, data, _ = http_json(f"{base}/api/panel/estado", {"Host": host, "X-Panel-Token": token},
                                            cfg.get("verify_tls", True) is not False, timeout=8)
-                cms, cms_error = (data, None) if ccode == 200 and isinstance(data, dict) else (None, f"CMS: {auth_message(ccode)}")
+                if ccode == 200 and isinstance(data, dict):
+                    cms, cms_error = data, None
+                elif ccode == 404:
+                    cms, cms_error = None, "CMS: endpoint apagado; configura PANEL_TOKEN en el CMS"
+                else:
+                    cms, cms_error = None, f"CMS: {auth_message(ccode)}"
             except (URLError, OSError, TimeoutError) as error:
                 cms_error = f"CMS sin conexión: {getattr(error, 'reason', error)}"
         last = lambda kind: next((p["ts"] for p in posts if p["type"] == kind and p["ts"]), None)
