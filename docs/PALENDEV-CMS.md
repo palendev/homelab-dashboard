@@ -35,3 +35,8 @@ En la instalación actual, el endpoint ya está activo en el CMS de VM palen y e
 y recrear solo `news-cms` con `docker compose up -d --no-build --no-deps --force-recreate news-cms`.
 No pegues el valor en el chat ni lo pongas en la línea de comandos; usa una transferencia por
 stdin desde una sesión local autenticada.
+
+Para completar esa sincronización desde el equipo local, ejecuta
+`bash deploy/lxc/sincronizar-token-palendev.sh`. El script pide la autenticación de lectura
+del secreto en el CT, lo transmite por SSH estándar al archivo protegido de la VM, recrea solo
+`news-cms` y comprueba que `/api/status` ya contiene el resumen del CMS. No muestra el token.
