@@ -51,13 +51,13 @@
       const trafficRows = devices.map(x => {
         const n = x.network, known = n && Number.isFinite(n.rx_rate) && Number.isFinite(n.tx_rate);
         const rx = known ? Math.max(0, n.rx_rate) : null, tx = known ? Math.max(0, n.tx_rate) : null;
-        const source = n?.source || (x.id.startsWith('guest-') && x.status !== 'running' ? 'VM/LXC apagado' : x.id.startsWith('guest-') || x.id.startsWith('node-') ? 'Sin contador disponible' : x.id === 'opnsense' ? 'Sin contadores autenticados de interfaz' : 'ARP identifica el equipo, no mide bytes');
+        const source = n?.source || (x.id.startsWith('guest-') && x.status !== 'running' ? 'VM/LXC apagado' : x.id.startsWith('guest-') || x.id.startsWith('node-') ? 'Sin contador disponible' : x.id === 'opnsense' ? 'Sin contadores autenticados de interfaz' : x.id === 'jordan-pc' ? 'El CT no alcanza el agente local en TCP/9123; revisa UFW' : 'ARP identifica el equipo, no mide bytes');
         const dot = x.status === 'running' || x.status === 'online' || x.status === 'up' ? 'ok' : x.status === 'unknown' ? '' : 'error';
         return `<div class="traffic-row" title="${esc(source)}">
           <span class="traffic-device"><i class="dot ${dot}"></i><b>${esc(x.name)}</b><small>${esc(x.detail)}</small></span>
           ${known ? `<span class="traffic-meter"><i class="rx" style="width:${Math.min(100, rx / maxRate * 100)}%"></i><i class="tx" style="width:${Math.min(100, tx / maxRate * 100)}%"></i></span>
             <span class="traffic-values"><b>↓ ${rate(rx)}</b><b>↑ ${rate(tx)}</b></span>`
-            : `<span class="traffic-missing">${x.status === 'running' || x.status === 'online' || x.status === 'up' ? 'Sin lectura de tráfico' : 'Sin equipo en línea'}</span>`}
+            : `<span class="traffic-missing">${x.id === 'jordan-pc' ? 'Acceso pendiente · TCP/9123' : x.status === 'running' || x.status === 'online' || x.status === 'up' ? 'Sin lectura de tráfico' : 'Sin equipo en línea'}</span>`}
         </div>`;
       }).join('');
       const covered = devices.filter(x => x.network?.source).length;
