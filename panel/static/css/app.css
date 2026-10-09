@@ -477,6 +477,7 @@ body.mid .activity-page{grid-template-columns:330px minmax(0,1fr) 290px}
 .spider-check-count{align-self:center;min-width:22px;padding:3px 5px;color:#c6a9ff;background:#292036;border:1px solid #56456e;border-radius:7px;font:600 14px var(--mono);text-align:center;white-space:nowrap}
 @keyframes spider-link-flow{to{stroke-dashoffset:-32}}
 @media(prefers-reduced-motion:reduce){.spider-link.is-live{animation:none;stroke-dasharray:none}}
+.workflow-detail-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 .workflow-detail-grid .workflow-ip{grid-column:span 2}
 .workflow-detail-grid .workflow-ip b{white-space:normal;overflow-wrap:anywhere}
 .workflow-detail-brand{display:flex;align-items:center;gap:14px}
