@@ -102,9 +102,6 @@
     Dash.sheet.open(details(e, d, e.source === 'backup' ? null : undefined), owner);
     if (e.source !== 'backup') return;
     const task = (d.integrations?.proxmox?.data?.backups || []).find(x => x.upid === e.id);
-    if (Dash.demo) {
-      return Dash.sheet.update(details(e, d, { lines: ['INFO: creando snapshot de la VM', 'INFO: transfiriendo bloques al almacenamiento', 'INFO: finalizó la tarea de demostración'] }), owner);
-    }
     if (!task?.node || !task?.upid) {
       return Dash.sheet.update(details(e, d, { error: 'Esta tarea ya no aparece en el sondeo actual de Proxmox; el panel solo consulta logs de tareas vigentes.' }), owner);
     }

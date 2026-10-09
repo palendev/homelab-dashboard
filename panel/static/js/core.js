@@ -12,8 +12,6 @@
     tabs,
     data: null,          // último /api/status
     current: null,       // id de la pestaña visible
-    demo: /[?&]demo\b/.test(location.search),
-
     /* def: {id, label, icon, order, title?, rail?: false, badge?(d), mount(el), render(d, el), onShow?(el, params)} */
     registerTab(def) {
       if (!def.id || !def.mount || !def.render) throw new Error('Pestaña incompleta: ' + def.id);
@@ -236,7 +234,6 @@
   Dash.saveSettings = async (patch, currentPin) => {
     Object.assign(settings, patch);
     Dash.emit('settings', settings);
-    if (Dash.demo) return;
     const response = await fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Panel': '1' }, body: JSON.stringify({ settings: patch, currentPin }) });
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || `HTTP ${response.status}`);
@@ -246,27 +243,19 @@
   /* ---------- API ---------- */
   Dash.api = {
     async status() {
-      if (Dash.demo) return window.DashDemo.status();
       const r = await fetch('/api/status', { cache: 'no-store' });
       if (!r.ok) throw new Error('HTTP ' + r.status);
       return r.json();
     },
     async check() {
-      if (Dash.demo) return window.DashDemo.check();
       await fetch('/api/check', { method: 'POST' });
     },
     async settings() {
-      if (Dash.demo) return Dash.settings;
       const r = await fetch('/api/settings', { cache: 'no-store' });
       if (!r.ok) throw new Error('HTTP ' + r.status);
       return (await r.json()).settings;
     },
     async post(path, payload) {
-      if (Dash.demo) {
-        if (path === '/api/unlock' && payload.pin === '1234') return { token: 'demo-panel-token', expires_in: 300 };
-        if (path === '/api/action' && payload.token === 'demo-panel-token') return { ok: true, message: 'Acción simulada' };
-        throw new Error('PIN incorrecto');
-      }
       const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Panel': '1' }, body: JSON.stringify(payload) });
       const data = await r.json();
       if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);

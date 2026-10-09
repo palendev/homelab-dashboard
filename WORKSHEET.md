@@ -21,7 +21,7 @@ Principios:
 2. **Cada cosa, su pestaña.** Páginas, APIs/permisos, workflows, Proxmox, canal…
 3. **Táctil de verdad.** Nada depende de hover. Deslizar cambia de pestaña. Tocar profundiza.
 4. **Sin dependencias.** Servidor con la biblioteca estándar de Python; frontend sin build ni frameworks.
-5. **Datos reales o nada.** El modo demo existe solo para diseñar.
+5. **Datos reales o nada.** El panel no incluye modo demo; para desarrollo se usa el estado real de la API.
 6. **Secretos fuera de git.** Siempre como `${VARIABLE}` en `config.json` y su valor en `secrets.env`.
 7. **100 % local, sin Internet.** Todo vive en la LAN y se comprueba por IP local. Los dominios se prueban contra NPM (`192.168.1.221`) con cabecera `Host`, sin DNS. No se siguen redirecciones. Nada del repo depende ni habla de servicios en la nube. GitHub y YouTube son opcionales y vienen apagados (`"enabled": false`).
 8. **Interactivo y con control total.** Botones para revisar, filtrar y abrir detalle, y **encender, apagar y reiniciar VMs y LXC** (T-11). Cada VM/LXC muestra su **IP** (T-13).
@@ -67,7 +67,6 @@ panel/
     ├── fonts/                # Geist y Geist Mono (OFL), sin Internet
     └── js/
         ├── core.js           # Dash: registro, utilidades, iconos, Dash.issues/overall, ajustes, API, hoja
-        ├── demo.js           # datos simulados (?demo, ?demo=alert, ?demo=vacio)
         ├── lib/checks.js     # fábrica de pestañas de checks (Páginas y APIs)
         ├── app.js            # arranque: rail, sondeo, badges, gestos, inactividad
         └── tabs/*.js         # una pestaña por archivo
@@ -77,7 +76,7 @@ Servidor: `SystemSampler` (2 s), `CheckMonitor` paralelo con latencia alta confi
 
 ## 4. Contrato de la API
 
-> Si cambias la forma de estos datos, actualiza en el mismo commit **esta sección, `demo.js` y `tests/test_server.py`**.
+> Si cambias la forma de estos datos, actualiza en el mismo commit **esta sección y `tests/test_server.py`**.
 
 | Método | Ruta | Respuesta |
 |---|---|---|
@@ -184,7 +183,7 @@ Cada integración incluye `enabled`, que refleja su ajuste en `config.json`; si 
 
 Luego: `<script>` en `index.html`, estilos en un bloque propio de `app.css`, y si debe sumar problemas a Inicio, añádelo en `Dash.issues` (`core.js`).
 
-**Integración nueva** (`server.py`): subclase de `Integration` con `key`, `interval` y `fetch(cfg)`. Lee secretos con `require(cfg, "campo")`. Lanza `IntegrationError(mensaje, pista)` para errores que entiende una persona. Llama a `record_event(...)` si hay cambios de estado. Regístrala en `INTEGRATIONS`, añade su bloque a `config.lab.json` y `secrets.env.example`, y actualiza §4, `demo.js` y los tests.
+**Integración nueva** (`server.py`): subclase de `Integration` con `key`, `interval` y `fetch(cfg)`. Lee secretos con `require(cfg, "campo")`. Lanza `IntegrationError(mensaje, pista)` para errores que entiende una persona. Llama a `record_event(...)` si hay cambios de estado. Regístrala en `INTEGRATIONS`, añade su bloque a `config.lab.json` y `secrets.env.example`, y actualiza §4 y los tests.
 
 **Página o API nueva**: solo `config.json`, sin código.
 
@@ -195,7 +194,7 @@ cd panel
 python3 -m unittest discover tests
 for f in static/js/*.js static/js/lib/*.js static/js/tabs/*.js; do node --check "$f"; done
 sh -n ../deploy/instalar.sh ../deploy/visor/kiosco.sh && bash -n ../deploy/lxc/*.sh
-python3 server.py   # y abre ?demo · ?demo=alert · ?demo=vacio · &tab=<id>
+python3 server.py   # abre http://localhost:8080/ o ?tab=<id>; se conecta al estado real configurado
 ```
 
 Revisa visualmente a **1280×400** (DevTools con touch activado). Si cambiaste el layout, actualiza la captura de `docs/capturas/`.
@@ -234,7 +233,7 @@ Estados: `pendiente` · `en curso` · `bloqueada` · `hecho`. *Sugerido* es solo
 | T-13 | **IPs y modo grabación**: IP de cada VM/LXC en Proxmox y un interruptor "Modo grabación" que oculta todas las IPs | Codex | Codex | en curso | 14/15 guests muestran IP detectada y el modo de grabación oculta IP/MAC en nodos de texto; QEMU 110 no tiene IP reportada por agente ni `ipconfig0`. |
 | T-14 | **Rediseño según los mockups aprobados**: `docs/diseno/` (especificación completa en `docs/diseno/README.md`) | Codex → Jordan | Jordan | hecho | Primera versión de Codex no era fiel; Jordan rehízo la capa visual a escala exacta del mockup (lienzo de 667 px escalado con `zoom`). Capturas `docs/capturas/t14-*`. **Pendiente: desplegar en el CT 111 (Codex).** |
 | T-15 | **Probar en el iPad**: Safari en horizontal y vertical, por IP. Añadir `apple-mobile-web-app-capable` e icono para "Añadir a pantalla de inicio" | Codex | Codex | bloqueada | Meta e icono listos; captura desktop a 1280×400. Falta el iPad real para validar Safari en ambas orientaciones. |
-| T-16 | **Ocultar pestañas apagadas**: si `github` o `youtube` tienen `"enabled": false`, Workflows y Canal no salen en el rail | Codex | Codex | hecho | `integrations.*.enabled` expuesto; Workflows/Canal se ocultan cuando la integración está apagada. |
+| T-16 | **Ocultar pestañas apagadas**: si `github` o `youtube` tienen `"enabled": false`, Workflows y Canal no salen en el rail | Codex | Codex | hecho | Comportamiento reemplazado por T-31: todas las pestañas permanecen visibles y muestran instrucciones cuando su integración está apagada. |
 | T-17 | **Ajustes en el servidor**: `GET` y `POST /api/settings`, en `/var/lib/homelab-panel/settings.json` (con `StateDirectory`), editables desde la pantalla Ajustes del mockup, con PIN para Seguridad | Codex | Codex | hecho | La mini PC y el iPad comparten los ajustes locales. |
 | T-18 | **Latencia alta** (`slow_ms` por check, por defecto 500): latencia en rojo y aviso "Latencia alta" | Codex | Codex | hecho | Los checks lentos pasan a `degraded` y muestran latencia y umbral. |
 | T-20 | **Ronda de Jordan (v3.2)**: «Proxmox» → «Servidores» con servidores sueltos por TCP; APIs de Infraestructura ocultas; Páginas por categoría sin duplicados «directo»; IP real en cada tarjeta; logos JMTS + palen.dev; Inicio sin «lab01» ni «Revisado hace…»; almacenamiento sin contar dos veces el compartido; PIN siempre pedido al cambiar seguridad; Notificaciones más pequeña y sonido de alertas | Jordan | Jordan | hecho | Ver bitácora. |
@@ -246,9 +245,9 @@ Estados: `pendiente` · `en curso` · `bloqueada` · `hecho`. *Sugerido* es solo
 | T-26 | **Apps de operación y datos dinámicos**: noticias/blog y newsletter desde el CMS, accesos rápidos con selección de guests, regreso a Inicio tras 1 min, LAN real de OPNsense y descubrimiento de hosts/nodos | Codex | Codex | en curso | RSS/blog y CMS en vivo; Inicio vuelve a los 60 s; Red usa gateway `192.168.1.1` y omite switch/VLAN. Proxmox descubre nodos/guests automáticamente; IPs dependen del agente/ARP. Pendiente construir un ejecutor local autenticado para actualizaciones de guests, reinicio de red y despliegue; no hay botones falsos. Captura `docs/capturas/real-t26-palendev-token-estado.png`. |
 | T-27 | **Actividad con detalle emergente + tráfico real por dispositivo** | Codex | Codex | bloqueada | Desplegada en CT 111, revisión `d5f74c7`. Detalles de eventos y registro real de backups `vzdump` funcionan. En producción hay tasa RRD para lab01, sunny y 15 guests. PC `192.168.1.188` y Raspberry `192.168.1.45` aparecen por ARP, sin tasa individual. P-18: habilitar NetFlow/Insight de solo lectura en OPNsense antes de mostrarlas como tráfico medido. |
 | T-28 | **Estabilizar memoria y CPU del panel en LAB01**: encontrar crecimiento acumulado, limitar sondeos/concurrencia y aislar el servicio para que no presione al nodo | Codex | Codex | hecho | `a4bff18` desplegado en CT 111. Cierra cuerpos HTTP/SQLite, limita RRD a 60 s y reintentos de IP, y pone cuota systemd: MemoryHigh 320 MiB, MemoryMax 384 MiB, swap 64 MiB, CPU 70 %, 64 tareas y 256 descriptores. Validado en vivo: health 200, Proxmox 2 nodos/15 guests OK, 0 reinicios, 63 MiB actuales/68 MiB pico. 27 tests OK. |
-| T-29 | **Alerta visual de saturación**: iluminar el borde global del panel cuando un nodo real supere el umbral de CPU, memoria o disco | Codex | Codex | hecho | Borde rojo con brillo suave al ≥90 % en nodos en línea; ignora métricas ausentes. Probado con umbral, CPU/RAM/disco, telemetría incompleta y `?demo=alert`. Desplegado en CT 111; revisión anotada en bitácora. |
+| T-29 | **Alerta visual de saturación**: iluminar el borde global del panel cuando un nodo real supere el umbral de CPU, memoria o disco | Codex | Codex | hecho | Borde rojo con brillo suave al ≥90 % en nodos en línea; ignora métricas ausentes. Probado con umbral, CPU/RAM/disco y telemetría incompleta. Desplegado en CT 111; desde T-31 también se enciende ante cualquier alerta activa. |
 | T-30 | **Alertas confiables y explicativas**: distinguir claramente el modo demo, quitar fallos simulados que contradicen servicios reales, enriquecer el detalle de eventos e identificar la Raspberry Pi por su nombre de red | Codex | Codex | hecho | `a62ab87` desplegado: demo rotulada, falso fallo de link eliminado, Actividad muestra destino/resultado/latencia/contexto. Raspberry identificada como Pi 3 Model B Rev 1.2 · AdGuard, 1 GB RAM, con check SSH real. Link HTTP 301 sigue arriba; umbral de latencia elevado de 500 ms a 1 s. |
-| T-31 | **Panel operativo completo**: retirar el modo demo, mantener visibles todas las pestañas aunque las integraciones estén apagadas, iluminar el marco con cualquier alerta activa y revisar consumo RAM del host solicitado | Codex | Codex | en curso | Hallazgos: CT 111 sirve `a62ab87`; GitHub/YouTube están deshabilitados y por eso Workflows/Canal se ocultan. El link abierto `file://` es el HTML local. Métricas reales muestran nodos lab01/sunny; no hay equipo llamado “Azune”, falta confirmar a cuál se refiere Jordan antes de ajustar recursos. |
+| T-31 | **Panel operativo completo**: retirar el modo demo, mantener visibles todas las pestañas aunque las integraciones estén apagadas, iluminar el marco con cualquier alerta activa y revisar consumo RAM del host solicitado | Codex | Codex | en curso | Código listo para desplegar: modo demo eliminado, pestañas siempre visibles y borde global para alertas activas/desconexión. Lectura de Proxmox en `sunny`: RAM 30.7/32.5 GB; TrueNAS 11.7/12.8 GB, ubuntu-docker 8.1/8.6 GB y home-assistant 4.0/4.3 GB. La llave SSH disponible no autentica en sunny ni VM110; falta telemetría interna para distinguir uso de procesos y caché, así que no se cambiaron asignaciones de RAM. |
 | T-19 | **Última copia**: tareas `vzdump` de Proxmox (`/nodes/{n}/tasks?typefilter=vzdump`) para la tarjeta de Actividad | Codex | Codex | hecho | Verificado que Proxmox devuelve tareas `vzdump` correctas; se consulta en ambos nodos. |
 
 ### T-01 · pasos para crear el LXC (Codex)
@@ -299,7 +298,7 @@ Estados: `pendiente` · `en curso` · `bloqueada` · `hecho`. *Sugerido* es solo
 
 ### T-13 · IPs y modo grabación
 
-- **Servidor**: añadir `ips: ["192.168.1.x", …]` a cada guest de Proxmox (cambio de contrato: §4, `demo.js` y tests).
+- **Servidor**: añadir `ips: ["192.168.1.x", …]` a cada guest de Proxmox (cambio de contrato: §4 y tests).
   - LXC: `GET /nodes/{n}/lxc/{vmid}/interfaces` y, como respaldo, el `ip=` de `/lxc/{vmid}/config`.
   - QEMU: `GET /nodes/{n}/qemu/{vmid}/agent/network-get-interfaces` (necesita el agente invitado) y, como respaldo, `ipconfig0` de cloud-init si existe.
   - Refrescar las IPs cada 2 min, no cada 15 s.
@@ -339,7 +338,7 @@ Estados: `pendiente` · `en curso` · `bloqueada` · `hecho`. *Sugerido* es solo
 Formato: `AAAA-MM-DD · agente · tarea · resumen`. Lo más reciente arriba.
 
 - 2026-10-09 · Codex · T-30 · Jordan confirmó la Raspberry Pi 3 Model B Rev 1.2, 1 GB RAM; la etiqueta del check de Servidores y el nombre en Red/demo ya incluyen el modelo y el rol AdGuard. Revisé las latencias HTTP 301 del enlace: 204, 427, 514 y 481 ms. Elevé solo su umbral de aviso a 1 s; en el último sondeo real quedó arriba (301, 481 ms), y la Raspberry quedó arriba (TCP/22, 65 ms). Revisión `a62ab87` desplegada; health 3.3.0/`a62ab87`. T-30 completada; P-19 respondida.
-- 2026-10-09 · Codex · T-31 · Reclamada. El usuario ve `file:///.../static/index.html` y el CT 111 informa rev `a62ab87`. Las pestañas Workflows y Canal existen en el código pero se filtran cuando GitHub/YouTube están deshabilitados; cambiar para que muestren su panel de conexión. Retirar `demo.js` y sus bypasses, usar `Dash.overall().list` + presión de nodos para el borde global. Revisar métricas de RAM; pendiente aclarar si “Azune” es sunny u otra máquina.
+- 2026-10-09 · Codex · T-31 · Reclamada. El CT 111 informa rev `a62ab87`; la vista `file://` es el HTML local y no consulta el LXC. Jordan confirmó que “Azune” se refiere a sunny. GitHub/YouTube están deshabilitados; Workflows/Canal deben seguir visibles con instrucciones. Retirar el modo demo y activar el borde con alertas generales además de presión de nodos. Revisar RAM de sunny sin alterar límites a ciegas.
 - 2026-10-09 · Codex · T-29 · Commit `06f127d` desplegado por SSH al CT 111; `/api/health` confirma v3.3.0/revisión `06f127d`. `/api/status` aporta métricas válidas: lab01 CPU 4.2 %, RAM 69.2 %, disco 7.7 %; sunny CPU 24.9 %, RAM 93.5 %, disco 34.4 %. Como sunny supera 90 % de RAM, el borde global se activa con datos actuales. Verificación: 27 tests Python y comprobaciones JS/shell sin errores.
 - 2026-10-09 · Codex · T-30 · Revisión `7377948` desplegada al CT 111; health 3.3.0/`7377948`. En vivo: `link.jordanpalen.com` HTTP 301 y 427 ms (arriba); la Raspberry responde TCP/22 en 4 ms, estado arriba y nombre `Raspberry Pi · AdGuard`; ARP la identifica como `raspi-adguard.local`, `192.168.1.45`. `?demo=alert` ya indica simulación, no marca link ni Raspberry caídos y conserva ejemplos explícitos. Actividad ahora detalla destino, respuesta, latencia, umbral y contexto asociado de check/VM/workflow/backup. 27 tests Python, sintaxis JS/shell y JSON validado. El modelo de hardware sigue sin confirmación porque SSH deniega las llaves disponibles (P-19).
 - 2026-10-09 · Codex · T-30 · Cambios listos localmente: rótulo persistente “SIMULACIÓN”, eliminado el falso fallo demo de `link.jordanpalen.com`, renombrada la Pi como `Raspberry Pi · AdGuard`, añadido check TCP local de SSH y enriquecidos detalles de Actividad con destino/respuesta/latencia y contexto de Proxmox/workflows. El modelo exacto sigue pendiente (P-19). Link confirmado activo con HTTP 301 en NPM.

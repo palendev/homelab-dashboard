@@ -27,9 +27,9 @@ svg{display:block}
 /* ================= estructura ================= */
 .app{position:relative;width:calc(var(--canvas-w,2000) * 1px);height:calc(var(--canvas-h,667) * 1px);overflow:hidden;filter:brightness(var(--screen-brightness))}
 .app::after{content:"";position:absolute;inset:4px;z-index:1000;border:3px solid transparent;border-radius:18px;pointer-events:none;transition:border-color .35s ease,box-shadow .35s ease}
-.app.node-saturated::after{border-color:var(--red);box-shadow:inset 0 0 16px #ff453a40,0 0 18px #ff453a99;animation:node-alert-glow 2.4s ease-in-out infinite}
-@keyframes node-alert-glow{50%{box-shadow:inset 0 0 22px #ff453a66,0 0 25px #ff453acc}}
-@media(prefers-reduced-motion:reduce){.app::after{transition:none}.app.node-saturated::after{animation:none}}
+.app.alert-active::after{border-color:var(--red);box-shadow:inset 0 0 16px #ff453a40,0 0 18px #ff453a99;animation:alert-frame-glow 2.4s ease-in-out infinite}
+@keyframes alert-frame-glow{50%{box-shadow:inset 0 0 22px #ff453a66,0 0 25px #ff453acc}}
+@media(prefers-reduced-motion:reduce){.app::after{transition:none}.app.alert-active::after{animation:none}}
 .topbar{position:absolute;left:0;top:0;right:0;height:var(--top);display:flex;align-items:center;gap:16px;padding:0 28px 0 26px;
   background:radial-gradient(ellipse 34% 170% at 50% -45%,#3a1f8a 0,#1a1046 45%,transparent 75%),#000;border-bottom:1px solid #1c1c22}
 .logos{display:flex;align-items:center;gap:18px;flex:none}
@@ -52,7 +52,6 @@ svg{display:block}
 @keyframes spin{to{transform:rotate(360deg)}}
 .recording-label{font:600 15px var(--mono);color:var(--amber);letter-spacing:1px;text-transform:uppercase;white-space:nowrap;display:flex;align-items:center;gap:8px}
 .recording-label:before{content:'';width:10px;height:10px;border-radius:50%;background:var(--red);animation:pulse 1.4s infinite}
-.demo-label{flex:none;padding:8px 12px;border:1px solid #7a5a16;border-radius:9px;background:#1f1708;color:var(--amber);font:700 15px var(--mono);letter-spacing:.6px;white-space:nowrap}
 .clock{margin-left:22px;text-align:right;flex:none}
 .clock b{display:block;font:500 34px var(--mono);letter-spacing:-1px;line-height:1.05}
 .clock b small{font-size:18px;letter-spacing:0;margin-left:6px;color:var(--soft)}
@@ -390,7 +389,7 @@ button.card:active{border-color:var(--brand)}
 .setup .err{font:500 18px var(--mono);color:var(--amber);margin-top:10px;line-height:1.5}
 .setup .big{display:block;font:500 34px var(--sans);margin:10px 0}
 
-/* Workflows y Canal (solo visibles si su integración está encendida) */
+/* Pestañas de integraciones siempre visibles; si falta configuración muestran instrucciones. */
 .stack{display:flex;flex-direction:column;gap:14px;height:100%}
 .stack>.scroll{flex:1;min-height:0}
 .grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-content:start}

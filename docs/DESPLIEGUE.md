@@ -97,6 +97,6 @@ Si SSH no está disponible, despliega desde la consola de LAB01 con el mecanismo
 
 Hace `git pull`, copia al CT y reinstala. **`config.lab.json` del repo se instala como `/etc/homelab-panel/config.json`** (la anterior queda en `config.json.anterior`): las páginas, APIs y servidores se cambian en el repo, no en el CT. `secrets.env` nunca se toca. La pantalla recoge la versión nueva sola en el siguiente sondeo o al recargar.
 
-## Probar sin nada configurado
+## Abrir el panel
 
-Desde cualquier navegador: `http://IP-DEL-CT:8080/?demo` (todo bien), `?demo=alert` (con fallos) o `?demo=vacio` (integraciones sin configurar).
+Desde cualquier navegador de la LAN: `http://IP-DEL-CT:8080/`. Las pestañas `?tab=workflows` y `?tab=canal` también se pueden abrir directamente; si falta una credencial, muestran los pasos de configuración. El HTML abierto como `file://` no consulta el estado local del servidor.

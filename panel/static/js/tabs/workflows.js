@@ -30,7 +30,6 @@
 
   Dash.registerTab({
     id: 'workflows', label: 'Workflows', icon: Dash.icons.workflow, order: 40, title: 'GitHub Actions',
-    visibleWhen: d => !!d.integrations?.github?.enabled,
 
     badge(d) {
       const list = flatten(d);

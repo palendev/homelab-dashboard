@@ -129,13 +129,14 @@
   /* ---------- datos ---------- */
   function paint(d) {
     Dash.data = d;
-    $('#demo-label').hidden = !Dash.demo;
     const saturated = Dash.saturatedNodes(d);
+    const overall = Dash.overall(d);
     const app = $('#app');
-    app.classList.toggle('node-saturated', saturated.length > 0);
-    const pressure = saturated.map(n => `${n.node}: ${n.resources.join(', ')}`).join(' · ');
-    app.dataset.nodePressure = pressure;
-    app.title = pressure ? `Nodo saturado · ${pressure}` : '';
+    const pressure = saturated.map(n => `${n.node}: ${n.resources.join(', ')}`);
+    const alerts = overall.list.map(a => `${a.name}: ${a.text}`);
+    app.classList.toggle('alert-active', saturated.length > 0 || alerts.length > 0);
+    app.dataset.alertCount = String(alerts.length + saturated.length);
+    app.title = [...alerts, ...pressure].join(' · ');
     Dash.applySettings(d.settings);
     const tab = Dash.tabs.find(t => t.id === Dash.current);
     if (tab) { tab.render(d, tab.el); heading(tab); }
@@ -150,7 +151,7 @@
       badge.className = `badge ${b?.level === 'warn' ? 'warn' : ''}`;
     });
     if (!visibleTabs().some(t => t.id === Dash.current)) show(visibleTabs()[0]?.id || 'inicio');
-    const o = Dash.overall(d), pill = $('#overall');
+    const o = overall, pill = $('#overall');
     pill.className = `pill ${o.level}`;
     const unread = d.events.filter(e => e.ts > activitySeenAt).length;
     if (o.errors) pill.querySelector('span').textContent = `${o.errors} con fallos`;
@@ -174,6 +175,9 @@
         const b = $('#banner');
         b.hidden = false;
         b.textContent = `Sin conexión con el panel (LXC) · último dato ${Dash.data ? ago(Dash.data.timestamp) : 'nunca'} · reintentando`;
+        $('#app').classList.add('alert-active');
+        $('#app').dataset.alertCount = '1';
+        $('#app').title = 'Sin conexión con el panel (LXC)';
         $('#overall').className = 'pill error';
         $('#overall span').textContent = 'Sin conexión';
       }

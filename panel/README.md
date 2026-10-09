@@ -9,7 +9,7 @@ python3 server.py                     # http://localhost:8080
 python3 -m unittest discover tests    # pruebas
 ```
 
-Sin `config.json`, el panel arranca vacío. Para verlo con datos: `?demo`, `?demo=alert` o `?demo=vacio`. `?tab=proxmox` abre una pestaña concreta.
+Sin `config.json`, el panel muestra las pantallas de conexión disponibles. Para ver datos, ejecútalo con la configuración local instalada y ábrelo por HTTP; abrir `static/index.html` como `file://` no conecta con la API del panel. `?tab=canal` abre una pestaña concreta.
 
 En producción la configuración vive en `/etc/homelab-panel/` (ver [`../docs/DESPLIEGUE.md`](../docs/DESPLIEGUE.md)). En local, pon `config.json` y `secrets.env` en esta carpeta; git los ignora.
 
@@ -80,7 +80,7 @@ Se comprueba todo en paralelo cada 30 s (`PANEL_CHECK_INTERVAL`). Los cambios en
 "youtube": {"api_key": "${YOUTUBE_API_KEY}", "channel": "@JordanTechRD"}
 ```
 
-Cada una se consulta en segundo plano: Proxmox cada 15 s, GitHub cada 2 min y YouTube cada 30 min. Si una falta o tiene `"enabled": false`, su pestaña muestra los pasos para conectarla.
+Cada integración se consulta con su intervalo local. Las pestañas GitHub, YouTube y palen.dev permanecen visibles; si una integración no está habilitada o configurada, su pestaña muestra el estado y los pasos para conectarla sin consultar el servicio externo.
 
 ### secrets.env
 

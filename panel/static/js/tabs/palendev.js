@@ -15,7 +15,6 @@
 
   Dash.registerTab({
     id: 'palendev', label: 'palen.dev', icon: mark, order: 58, title: 'palen.dev',
-    visibleWhen: d => !!d.integrations?.palendev?.enabled,
     subtitle: () => '',
     badge(d) {
       const apps = (d.checks || []).filter(c => c.group === 'palen.dev' && c.status !== 'up').length;
