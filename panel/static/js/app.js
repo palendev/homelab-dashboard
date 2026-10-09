@@ -90,7 +90,11 @@
     const tab = Dash.tabs.find(t => t.id === id && (!t.visibleWhen || !Dash.data || t.visibleWhen(Dash.data))) || visibleTabs()[0] || Dash.tabs[0];
     if (Dash.sheet.isOpen) Dash.sheet.close();
     Dash.current = tab.id;
-    rail.querySelectorAll('.tab-btn').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === tab.id));
+    rail.querySelectorAll('.tab-btn').forEach(b => {
+      const active = b.dataset.tab === tab.id;
+      b.setAttribute('aria-selected', String(active));
+      if (active) b.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+    });
     views.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.dataset.view === tab.id));
     $('#tab-title').textContent = tab.label;
     $('#heading-slot').innerHTML = '';

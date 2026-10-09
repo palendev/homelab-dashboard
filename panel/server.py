@@ -578,8 +578,19 @@ def read_server_metrics(check):
         used = int(data["memory_used"])
         if not (0 <= cpu <= 100 and total > 0 and 0 <= used <= total):
             return None
-        return {"cpu_percent": round(cpu, 1), "memory_total": total, "memory_used": used,
-                "memory_percent": round(used / total * 100, 1), "sampled_at": int(data.get("sampled_at", time.time()))}
+        result = {"cpu_percent": round(cpu, 1), "memory_total": total, "memory_used": used,
+                  "memory_percent": round(used / total * 100, 1), "sampled_at": int(data.get("sampled_at", time.time()))}
+        network = data.get("network")
+        if isinstance(network, dict):
+            try:
+                rx, tx = float(network["rx_rate"]), float(network["tx_rate"])
+                if 0 <= rx <= 1e12 and 0 <= tx <= 1e12:
+                    result["network"] = {"iface": str(network.get("iface") or ""),
+                                         "rx_rate": rx, "tx_rate": tx,
+                                         "source": "Contadores de interfaz del equipo"}
+            except (KeyError, TypeError, ValueError):
+                pass
+        return result
     except (KeyError, TypeError, ValueError, OSError, URLError, TimeoutError):
         return None
 

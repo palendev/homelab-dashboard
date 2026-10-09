@@ -4,8 +4,9 @@
   'use strict';
   const { esc, ago, time } = Dash.util;
   const I = Dash.icons;
-  const SOURCE = { page: ['Página', 'paginas'], api: ['API', 'apis'], workflow: ['Workflow', 'workflows'], proxmox: ['Servidores', 'proxmox'], server: ['Servidor', 'proxmox'], accion: ['Acción', 'proxmox'], backup: ['Copia', 'proxmox'] };
-  const GROUP = { page: 'paginas', api: 'apis', proxmox: 'proxmox', server: 'proxmox', accion: 'proxmox', backup: 'infra', workflow: 'infra' };
+  const SOURCE = { page: ['Página', 'paginas'], api: ['API', 'apis'], net: ['Red', 'red'], workflow: ['Workflow', 'workflows'], proxmox: ['Servidores', 'proxmox'], server: ['Servidor', 'proxmox'], accion: ['Acción', 'proxmox'], backup: ['Copia', 'proxmox'] };
+  const GROUP = { page: 'paginas', api: 'apis', net: 'red', proxmox: 'proxmox', server: 'proxmox', accion: 'proxmox', backup: 'infra', workflow: 'infra' };
+  const isFailure = e => e.level === 'error' || ['down', 'failure', 'failed'].includes(String(e.to || '').toLowerCase());
   const isSettings = e => e.source === 'accion' && e.id === 'settings';
   const ACTION = { start: 'Encendido', reboot: 'Reinicio', shutdown: 'Apagado', stop: 'Apagado forzado' };
   let filter = 'all';
@@ -164,7 +165,7 @@
           <div class="activity-stats">
             <button data-f="infra" type="button"><i>${I.gear}</i><b data-k="changes">0</b><small>cambios</small></button>
             <button data-f="proxmox" type="button"><i>${I.restart}</i><b data-k="restarts">0</b><small>reinicios</small></button>
-            <button data-f="all" type="button"><i>${I.alert}</i><b data-k="failures">0</b><small>caídas</small></button>
+            <button data-f="failures" type="button" aria-pressed="false"><i>${I.alert}</i><b data-k="failures">0</b><small>caídas</small></button>
             <button data-f="infra" type="button"><i>${I.database}</i><b data-k="backups">0</b><small>backups</small></button>
           </div>
           <div class="hourly-head">Actividad por hora<span data-k="peak">0</span></div>
@@ -215,16 +216,17 @@
       const k = n => el.querySelector(`[data-k="${n}"]`);
       const activity = d.activity || {}, list = activity.events || d.events || [];
       const today = list.filter(e => Date.now() / 1000 - e.ts < 86400);
-      const inGroup = (e, f) => f === 'all' || GROUP[e.source] === f || (f === 'infra' && ['accion', 'backup', 'proxmox', 'workflow'].includes(e.source));
+      const inGroup = (e, f) => f === 'all' || (f === 'failures' ? isFailure(e) : GROUP[e.source] === f || (f === 'infra' && ['accion', 'backup', 'proxmox', 'workflow'].includes(e.source)));
 
       // filtros junto al título
       const chip = (id, label, color) => `<button class="chip" data-filter="${id}" aria-pressed="${filter === id}" type="button">${color ? `<i class="cdot" style="background:${color}"></i>` : ''}<span>${label}</span><b>${list.filter(e => inGroup(e, id)).length}</b></button>`;
-      Dash.setHeading('actividad', `<div class="chips">${chip('all', 'Todo')}${chip('infra', 'Infraestructura', 'var(--green)')}${chip('paginas', 'Páginas', 'var(--brand)')}${chip('apis', 'APIs', 'var(--blue)')}${chip('proxmox', 'Servidores', 'var(--amber)')}</div>`);
+      Dash.setHeading('actividad', `<div class="chips">${chip('all', 'Todo')}${chip('failures', 'Caídas', 'var(--red)')}${chip('infra', 'Infraestructura', 'var(--green)')}${chip('paginas', 'Páginas', 'var(--brand)')}${chip('apis', 'APIs', 'var(--blue)')}${chip('red', 'Red', 'var(--amber)')}${chip('proxmox', 'Servidores', 'var(--amber)')}</div>`);
 
       k('today').textContent = `${activity.today ?? today.length} eventos ›`;
       k('changes').textContent = today.filter(e => ['accion', 'proxmox'].includes(e.source)).length;
       k('restarts').textContent = today.filter(e => e.source === 'accion' && e.to === 'reboot').length;
-      k('failures').textContent = today.filter(e => e.level === 'error').length;
+      k('failures').textContent = today.filter(isFailure).length;
+      el.querySelector('[data-f="failures"]')?.setAttribute('aria-pressed', String(filter === 'failures'));
       k('backups').textContent = today.filter(e => e.source === 'backup').length;
       const hours = activity.hours || Array.from({ length: 24 }, (_, h) => today.filter(e => new Date(e.ts * 1000).getHours() === h).length);
       const max = Math.max(1, ...hours), now = new Date().getHours();

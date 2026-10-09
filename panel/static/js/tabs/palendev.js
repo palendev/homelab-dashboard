@@ -51,7 +51,7 @@
 
       const newsletter = cms ? `
           <div class="pd-stats">
-            <div><span class="label">Suscriptores</span><b>${number(sub.confirmado || 0)}</b><small>${number(sub.pendiente || 0)} sin confirmar</small></div>
+            <div><span class="label">Confirmados</span><b>${number(sub.confirmado || 0)}</b><small>${number(sub.pendiente || 0)} pendientes de confirmar</small></div>
             <div><span class="label">Borradores</span><b class="${cms.noticias?.borradores ? 't-warn' : ''}">${number(cms.noticias?.borradores || 0)}</b><small>por revisar en el CMS</small></div>
           </div>
           <div class="pd-line"><span>Última campaña</span><b>${camp ? esc(camp.asunto) : 'Ninguna'}</b>
@@ -83,7 +83,7 @@
               <b>${esc(x.title)}</b><small>${x.ts ? ago(x.ts) : ''}</small></div>`).join('') || '<div class="empty">El RSS está vacío</div>'}</div>
         </section>
         <div class="pd-side">
-          <section class="card pd-news"><div class="card-head"><h2>Newsletter</h2><span class="label">CMS</span></div>${newsletter}</section>
+          <section class="card pd-news"><div class="card-head"><h2>Newsletter</h2><span class="label">CMS · actualizado ${ago(it.updated_at)}</span></div>${newsletter}</section>
           <section class="card pd-apps"><div class="card-head"><h2>Apps</h2><span class="label">grupo palen.dev</span></div>
             <div class="pd-app-grid">${apps.map(c => `<button class="pd-app" data-go="${c.kind === 'api' ? 'apis' : 'paginas'}" data-open="${esc(c.id)}" type="button">
               <i class="dot ${checkLevel(c.status)}"></i><b>${esc(c.name)}</b><small>${c.latency != null ? c.latency + ' ms' : Dash.util.checkText(c.status)}</small></button>`).join('')}</div>

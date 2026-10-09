@@ -26,13 +26,13 @@
       body.innerHTML = `<div class="yt">
         <div class="card yt-hero">
           <div><div class="brandline"><b>JordanTechRD</b> · ${esc(y.handle || y.title || '')}</div>
-            <span class="label" style="display:block;margin-top:14px">Suscriptores</span>
+            <div class="subscriber-line"><span class="label">Suscriptores</span><span class="subscribe-callout" aria-label="Suscríbete"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21.6 7.2a2.8 2.8 0 0 0-2-2C17.8 4.7 12 4.7 12 4.7s-5.8 0-7.6.5a2.8 2.8 0 0 0-2 2A29 29 0 0 0 2 12a29 29 0 0 0 .4 4.8 2.8 2.8 0 0 0 2 2c1.8.5 7.6.5 7.6.5s5.8 0 7.6-.5a2.8 2.8 0 0 0 2-2A29 29 0 0 0 22 12a29 29 0 0 0-.4-4.8ZM10 15.5v-7l6 3.5-6 3.5Z"/></svg><b>SUSCRÍBETE</b></span></div>
             <span class="big">${number(y.subscribers)}</span></div>
           <div class="yt-stats">
             <div><span class="label">Vistas</span><b>${compact(y.views)}</b></div>
             <div><span class="label">Vídeos</span><b>${number(y.videos)}</b></div>
           </div>
-          <div class="sub">Actualizado ${ago(it.updated_at)} · cada 30 min</div>
+          <div class="sub">Datos reales de YouTube · actualizado ${ago(it.updated_at)} · consulta cada 30 min</div>
         </div>
         <div class="card" style="display:flex;flex-direction:column">
           <div class="card-head"><h2>Últimos vídeos</h2><span class="label">vistas · me gusta · comentarios</span></div>
