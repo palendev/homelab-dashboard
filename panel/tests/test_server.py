@@ -1,11 +1,15 @@
 """Pruebas del servidor. Ejecutar desde panel/: python3 -m unittest discover tests"""
 
 import json
+import io
 import os
+import sqlite3
 import sys
 import tempfile
 import threading
+import time
 import unittest
+from unittest.mock import Mock, patch
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib import error
@@ -34,6 +38,18 @@ class Fake(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
+        if self.path in ("/blog", "/blog/"):
+            body = b'<a href="/blog/c/">Blog C</a><a href="/blog/d/">Blog D</a>'
+            self.send_response(200 if self.headers.get("Host") == "palen.dev" else 404)
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if self.path in ("/blog/c/", "/blog/d/"):
+            body = b'<html><h1>Entrada C</h1></html>' if self.path.endswith("c/") else b'<html><h1>Entrada D</h1></html>'
+            self.send_response(200 if self.headers.get("Host") == "palen.dev" else 404)
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if self.path == "/host":
             code = 200 if self.headers.get("Host") == "sitio.jmts.lan" else 404
         elif self.path == "/secreto":
@@ -52,6 +68,28 @@ def start(handler):
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), handler)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     return httpd, f"http://127.0.0.1:{httpd.server_address[1]}"
+
+
+class ResourceTests(unittest.TestCase):
+    def test_http_error_body_is_closed(self):
+        body = io.BytesIO(b"error body")
+        response = error.HTTPError("http://local", 403, "Forbidden", {}, body)
+        client = Mock()
+        client.open.side_effect = response
+        with patch.object(server, "opener", return_value=client):
+            code, contents, _ = server.http("http://local")
+        self.assertEqual((code, contents), (403, b"error body"))
+        self.assertTrue(body.closed)
+
+    def test_database_connection_closes_after_use(self):
+        with tempfile.NamedTemporaryFile(suffix=".sqlite3") as fh:
+            connection = sqlite3.connect(fh.name)
+            with patch.object(server, "DATABASE_FILE", Path(fh.name)), patch.object(
+                    server.sqlite3, "connect", return_value=connection):
+                with server.database() as db:
+                    self.assertEqual(db.execute("SELECT 1").fetchone(), (1,))
+            with self.assertRaises(sqlite3.ProgrammingError):
+                connection.execute("SELECT 1")
 
 
 class ConfigTests(unittest.TestCase):
@@ -81,13 +119,14 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(len({c["id"] for c in checks}), len(checks), "ids repetidos")
         for key in ("proxmox", "github", "youtube"):
             self.assertIn(key, config)
-        # Todo lo que no es "Externas (Internet)" se comprueba por la LAN o con un ${SECRETO}.
+        # Cada check real se consulta por la LAN; la pestaña Red no prueba endpoints externos.
         for c in checks:
-            if "internet" not in c["group"].lower() and c["id"] != "internet":
-                self.assertRegex(c["url"], r"^(https?://192\.168\.1\.|tcp://192\.168\.|\$\{)", c["id"])
+            self.assertRegex(c["url"], r"^(https?://192\.168\.1\.|tcp://192\.168\.|\$\{)", c["id"])
         # Las de infraestructura de las APIs van en la pestaña «Ocultas».
         self.assertTrue(all(c["hidden"] for c in checks if c["kind"] == "api" and c["group"] == "Infraestructura"))
         self.assertFalse(any("directo" in c["name"].lower() for c in checks), "sin duplicados «directo»")
+        raspberry = next(c for c in checks if c["id"] == "raspi-adguard")
+        self.assertEqual(raspberry["metrics_url"], "http://192.168.1.45:9123/metrics")
 
     def test_hidden_ip_and_server_kind(self):
         checks = self.load({"checks": [{"url": "tcp://192.168.1.60:22", "kind": "server", "os": "Debian 12", "ip": "192.168.1.60"},
@@ -96,6 +135,32 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(self.load({"checks": [{"url": "tcp://192.168.1.1:443", "kind": "net"}]})[0]["kind"], "net")
         self.assertEqual((checks[0]["os"], checks[0]["ip"]), ("Debian 12", "192.168.1.60"))
         self.assertEqual([c["hidden"] for c in checks], [False, True])
+
+    def test_server_metrics_are_lan_only_and_validated(self):
+        payload = {"cpu_percent": 37.2, "memory_total": 1024, "memory_used": 512, "sampled_at": 123,
+                   "network": {"iface": "eth0", "rx_rate": 1200, "tx_rate": 450}}
+        with patch.object(server, "http_json", return_value=(200, payload, 5)) as request:
+            result = server.read_server_metrics({"kind": "server", "metrics_url": "http://192.168.1.45:9123/metrics"})
+        self.assertEqual(result, {"cpu_percent": 37.2, "memory_total": 1024, "memory_used": 512,
+                                  "memory_percent": 50.0, "sampled_at": 123,
+                                  "network": {"iface": "eth0", "rx_rate": 1200.0, "tx_rate": 450.0,
+                                              "source": "Contadores de interfaz del equipo"}})
+        request.assert_called_once()
+        with patch.object(server, "http_json") as request:
+            self.assertIsNone(server.read_server_metrics({"kind": "server", "metrics_url": "http://example.com/metrics"}))
+        request.assert_not_called()
+
+
+class YouTubeErrorTests(unittest.TestCase):
+    def test_upstream_google_error_is_actionable_and_does_not_echo_key(self):
+        key = "private-api-key"
+        body = {"error": {"message": "API key not valid. Please pass a valid API key.",
+                           "errors": [{"reason": "keyInvalid"}]}}
+        with patch.object(server, "http_json", return_value=(400, body, 1)):
+            with self.assertRaises(server.IntegrationError) as caught:
+                server.YouTube().fetch({"api_key": key, "channel": "@JordanTechRD"})
+        self.assertIn("keyInvalid", str(caught.exception))
+        self.assertNotIn(key, str(caught.exception))
 
     def test_expand_reports_missing(self):
         os.environ["PANEL_TEST_OK"] = "x"
@@ -113,6 +178,7 @@ class CheckTests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.httpd.shutdown()
+        cls.httpd.server_close()
 
     def run_check(self, **item):
         return server.run_check(server.read_checks({"checks": [item]})[0])
@@ -151,6 +217,102 @@ class CheckTests(unittest.TestCase):
 
 
 class IntegrationTests(unittest.TestCase):
+    def test_opnsense_interface_counters_become_real_rates(self):
+        integration = server.OPNsense()
+        payloads = [
+            {"interfaces": {"wan": {"bytes received": "1000", "bytes transmitted": "500", "name": "WAN"}}},
+            {"interfaces": {"wan": {"bytes received": "6000", "bytes transmitted": "1500", "name": "WAN"}}},
+        ]
+        with patch.object(server, "http_json", side_effect=[(200, payloads[0], 2), (200, payloads[1], 2)]) as request, \
+             patch.object(server.time, "monotonic", side_effect=[10.0, 15.0]):
+            first = integration.fetch({"url": "https://192.168.1.1", "key": "read-key", "secret": "read-secret"})
+            second = integration.fetch({"url": "https://192.168.1.1", "key": "read-key", "secret": "read-secret"})
+        self.assertIsNone(first["interfaces"][0]["rx_rate"])
+        self.assertEqual((second["interfaces"][0]["rx_rate"], second["interfaces"][0]["tx_rate"]), (1000, 200))
+        self.assertEqual(request.call_args.args[0], "https://192.168.1.1/api/diagnostics/traffic/interface")
+        self.assertEqual(request.call_args.args[1]["Authorization"], "Basic cmVhZC1rZXk6cmVhZC1zZWNyZXQ=")
+
+    def test_opnsense_sse_counter_names_remain_supported(self):
+        integration = server.OPNsense()
+        with patch.object(server, "http_json", return_value=(200, {
+            "interfaces": {"lan": {"inbytes": 1234, "outbytes": 567, "name": "LAN"}}
+        }, 2)), patch.object(server.time, "monotonic", return_value=10.0):
+            result = integration.fetch({"url": "https://192.168.1.1", "key": "read-key", "secret": "read-secret"})
+        self.assertEqual(result["interfaces"][0]["id"], "lan")
+        self.assertEqual(result["interfaces"][0]["name"], "LAN")
+
+    def test_proxmox_rrd_and_missing_ip_queries_are_rate_limited(self):
+        pve = server.Proxmox()
+        resources = [
+            {"type": "node", "node": "lab01", "status": "online"},
+            {"type": "node", "node": "sunny", "status": "online"},
+            {"type": "qemu", "vmid": 110, "node": "lab01", "status": "running", "uptime": 900},
+        ]
+        calls = {"rrd": 0, "ip": 0}
+
+        def fake_http_json(url, *args, **kwargs):
+            if url.endswith("/cluster/resources"):
+                return 200, {"data": resources}, 1
+            if "rrddata?" in url:
+                calls["rrd"] += 1
+                return 200, {"data": []}, 1
+            if "/agent/network-get-interfaces" in url or url.endswith("/config"):
+                calls["ip"] += 1
+                return 200, {"data": {}}, 1
+            return 200, {"data": []}, 1
+
+        pve.ips_refreshed_at = time.time()
+        pve.guest_status["lab01/110"] = "running"
+        pve.guest_ip_attempts["lab01/110"] = time.time()
+        with patch.object(server, "http_json", side_effect=fake_http_json):
+            pve.fetch({"url": "https://pve.local:8006", "token": "panel@pve!read=secret"})
+            first_rrd_count = calls["rrd"]
+            self.assertEqual(first_rrd_count, 3)  # 2 nodos y 1 VM
+            pve.fetch({"url": "https://pve.local:8006", "token": "panel@pve!read=secret"})
+
+        self.assertEqual(calls["rrd"], first_rrd_count)
+        self.assertEqual(calls["ip"], 0)
+
+    def test_network_counter_delta_is_rate_and_ignores_reset(self):
+        rates = server.counter_rates(1800, 900, (10.0, 1000, 600), now=12.0)
+        self.assertEqual(rates["rx_rate"], 400)
+        self.assertEqual(rates["tx_rate"], 150)
+        self.assertIsNone(server.counter_rates(100, 900, (10.0, 1000, 600), now=12.0))
+        self.assertIsNone(server.counter_rates(1800, 900, (0.0, 1000, 600), now=60.0))
+
+    def test_network_map_resolves_named_devices_from_arp(self):
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as fh:
+            json.dump({"network": {"isp": {"name": "Internet"}, "devices": [
+                {"id": "pi", "name": "Raspberry Pi", "mac": "aa:bb:cc:dd:ee:ff"}] }}, fh)
+        self.addCleanup(os.unlink, fh.name)
+        old_config = server.CONFIG
+        self.addCleanup(setattr, server, "CONFIG", old_config)
+        server.CONFIG = Path(fh.name)
+        with patch.object(server, "arp_table", return_value={"aa:bb:cc:dd:ee:ff": "192.168.1.45"}):
+            data = server.network_map()
+        self.assertEqual(data["devices"][0]["ip"], "192.168.1.45")
+        self.assertTrue(data["devices"][0]["observed"])
+        self.assertIsNone(data["devices"][0]["network"])
+
+    def test_proxmox_exposes_guest_counter_rates(self):
+        pve = server.Proxmox()
+        self.assertIsNone(pve._resource_network("lab01/110", {"netin": 1000, "netout": 500}))
+        pve.net_counters["lab01/110"] = (100.0, 1000, 500)
+        with patch.object(server.time, "monotonic", return_value=102.0):
+            value = pve._resource_network("lab01/110", {"netin": 3000, "netout": 1500})
+        self.assertEqual(value["rx_rate"], 1000)
+        self.assertEqual(value["tx_rate"], 500)
+
+    def test_proxmox_task_log_is_limited_to_known_vzdump(self):
+        pve = server.Proxmox()
+        pve.result = {"data": {"backups": [{"node": "sunny", "type": "vzdump", "upid": "UPID:sunny:123"}]}}
+        with patch.object(server, "read_config", return_value={"proxmox": {"url": "https://pve", "token": "test-token", "verify_tls": False}}), \
+             patch.object(server, "http_json", return_value=(200, {"data": [{"t": "INFO: starting backup"}, {"t": "TASK OK"}]}, 1)) as request:
+            self.assertEqual(pve.task_log("sunny", "UPID:sunny:123"), ["INFO: starting backup", "TASK OK"])
+            self.assertIn("tasks/UPID%3Asunny%3A123/log", request.call_args.args[0])
+        with self.assertRaises(server.IntegrationError):
+            pve.task_log("lab01", "UPID:sunny:123")
+
     def test_proxmox_ips_exclude_loopback_and_link_local(self):
         self.assertEqual(server.Proxmox._ip_values({"data": [
             {"ip-addresses": [{"ip-address": "192.168.1.30"}, {"ip-address": "127.0.0.1"}, {"ip-address": "169.254.2.1"}]}
@@ -158,13 +320,38 @@ class IntegrationTests(unittest.TestCase):
 
     def test_palendev_rss_without_cms_token(self):
         httpd, base = start(Fake)
+        self.addCleanup(httpd.server_close)
         self.addCleanup(httpd.shutdown)
         data = server.PalenDev().fetch({"url": base, "host": "palen.dev", "token": "${PANEL_TEST_SIN_TOKEN}"})
-        self.assertEqual([p["title"] for p in data["posts"]], ["Nueva", "Post", "Vieja"])
-        self.assertEqual(data["posts"][1]["type"], "blog")
+        self.assertEqual([p["title"] for p in data["posts"]], ["Nueva", "Vieja", "Entrada C", "Entrada D"])
+        self.assertEqual([p["title"] for p in data["blog_posts"]], ["Entrada C", "Entrada D"])
         self.assertGreater(data["last_news"], data["last_blog"])
         self.assertIsNone(data["cms"])
         self.assertIn("PALENDEV_PANEL_TOKEN", data["cms_error"])
+
+    def test_palendev_reports_cms_token_not_configured(self):
+        httpd, base = start(Fake)
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+        os.environ["PANEL_TEST_TOKEN"] = "token-de-prueba"
+        self.addCleanup(os.environ.pop, "PANEL_TEST_TOKEN", None)
+        with patch.object(server, "http_json", return_value=(404, {}, 1)):
+            data = server.PalenDev().fetch({"url": base, "host": "palen.dev", "token": "${PANEL_TEST_TOKEN}"})
+        self.assertIsNone(data["cms"])
+        self.assertIn("configura PANEL_TOKEN en el CMS", data["cms_error"])
+
+    def test_palendev_preserves_total_and_newsletter_subscriber_counts(self):
+        os.environ["PANEL_TEST_TOKEN"] = "token-de-prueba"
+        self.addCleanup(os.environ.pop, "PANEL_TEST_TOKEN", None)
+        rss = b'<rss><channel><item><title>Noticia</title><pubDate>Fri, 09 Oct 2026 12:00:00 GMT</pubDate></item></channel></rss>'
+        cms = {"suscriptores": {"confirmado": 1, "pendiente": 1, "baja": 0},
+               "listas": {"newsletter": {"confirmado": 0, "pendiente": 1, "baja": 0}}}
+        with patch.object(server, "http", side_effect=[(200, rss, 1), (404, b"", 1)]), \
+             patch.object(server, "http_json", return_value=(200, cms, 1)):
+            data = server.PalenDev().fetch({"url": "http://palen", "host": "palen.dev", "token": "${PANEL_TEST_TOKEN}"})
+        self.assertEqual(data["cms"]["suscriptores"]["confirmado"], 1)
+        self.assertEqual(data["cms"]["listas"]["newsletter"]["confirmado"], 0)
+        self.assertEqual(data["cms"]["listas"]["newsletter"]["pendiente"], 1)
 
     def test_shared_storage_counted_once(self):
         storage = [{"storage": "truenas", "node": "lab01", "shared": 1, "disk": 1, "maxdisk": 10},
@@ -207,14 +394,17 @@ class ActionEndpointTests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.httpd.shutdown()
+        cls.httpd.server_close()
 
     def post(self, payload, header=True):
         req = Request(self.base + "/api/unlock", data=json.dumps(payload).encode(), method="POST",
                                      headers={"Content-Type": "application/json", **({"X-Panel": "1"} if header else {})})
         try:
-            return urlopen(req, timeout=2)
-        except error.HTTPError as response:
-            return response
+            response = urlopen(req, timeout=2)
+        except error.HTTPError as err:
+            response = err
+        self.addCleanup(response.close)
+        return response
 
     def test_unlock_requires_same_origin_header_and_pin(self):
         old = os.environ.get("PANEL_PIN")
@@ -235,10 +425,15 @@ class ApiTests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.httpd.shutdown()
+        cls.httpd.server_close()
 
     def get(self, path):
-        with urlopen(self.base + path, timeout=5) as r:
-            return r.status, r.read()
+        try:
+            with urlopen(self.base + path, timeout=5) as response:
+                return response.status, response.read()
+        except error.HTTPError as err:
+            err.close()
+            raise
 
     def test_status_contract(self):
         status, body = self.get("/api/status")
@@ -248,7 +443,7 @@ class ApiTests(unittest.TestCase):
             self.assertIn(key, data)
         for key in ("page", "api", "server", "net", "last_check", "interval"):
             self.assertIn(key, data["summary"])
-        self.assertEqual(set(data["integrations"]), {"proxmox", "github", "youtube", "palendev"})
+        self.assertEqual(set(data["integrations"]), {"proxmox", "opnsense", "github", "youtube", "palendev"})
         self.assertIn("network", data)
 
     def test_static_and_private_files(self):

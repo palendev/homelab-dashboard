@@ -47,6 +47,8 @@ cat > /etc/systemd/system/homelab-panel.service <<UNIT
 Description=Panel HomeLab JMTS (pantalla del rack)
 After=network-online.target
 Wants=network-online.target
+StartLimitIntervalSec=5min
+StartLimitBurst=4
 
 [Service]
 Type=simple
@@ -61,7 +63,15 @@ Environment=PYTHONUNBUFFERED=1
 EnvironmentFile=-$ETC/secrets.env
 ExecStart=/usr/bin/python3 $APP/server.py
 Restart=always
-RestartSec=3
+RestartSec=10
+# El proceso base usa ~80 MiB. Estos límites contienen una regresión o fuga antes de
+# que el CT consuma toda su RAM/swap o compita con las VMs del nodo.
+MemoryHigh=320M
+MemoryMax=384M
+MemorySwapMax=64M
+CPUQuota=70%
+TasksMax=64
+LimitNOFILE=256
 StateDirectory=homelab-panel
 StateDirectoryMode=0750
 NoNewPrivileges=true
@@ -75,6 +85,15 @@ UNIT
 systemctl daemon-reload
 systemctl enable homelab-panel >/dev/null 2>&1
 systemctl restart homelab-panel
+
+if id jordan >/dev/null 2>&1; then
+  echo "» Actualización remota por SSH (usuario jordan)"
+  install -o root -g root -m 755 "$REPO/deploy/lxc/ct-update.sh" /usr/local/sbin/homelab-panel-ct-update
+  install -o root -g root -m 644 "$REPO/deploy/lxc/homelab-panel-deploy.service" /etc/systemd/system/homelab-panel-deploy.service
+  install -o root -g root -m 644 "$REPO/deploy/lxc/homelab-panel-deploy.path" /etc/systemd/system/homelab-panel-deploy.path
+  systemctl daemon-reload
+  systemctl enable --now homelab-panel-deploy.path >/dev/null
+fi
 
 echo "» Comprobando"
 i=0

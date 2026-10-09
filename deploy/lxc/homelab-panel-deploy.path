@@ -1,0 +1,9 @@
+[Unit]
+Description=Detectar un bundle SSH del Panel HomeLab
+
+[Path]
+PathExists=/home/usuario/panel-update.tar.gz
+Unit=homelab-panel-deploy.service
+
+[Install]
+WantedBy=multi-user.target

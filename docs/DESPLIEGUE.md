@@ -15,7 +15,7 @@
                                                      (táctil + alimentación)
 ```
 
-**Todo es local.** El LXC comprueba los servicios por la LAN (NPM LXC 108 `192.168.1.221` con cabecera `Host`, y las VMs por IP). La mini PC solo habla con el LXC. No necesita Internet. GitHub y YouTube son opcionales y vienen apagados.
+**El homelab es local.** El LXC comprueba los servicios por la LAN (NPM LXC 108 `192.168.1.221` con cabecera `Host`, y las VMs por IP). La mini PC solo habla con el LXC. YouTube está habilitado a solicitud de Jordan y necesita salida del LXC a Google APIs; GitHub sigue apagado.
 
 El panel (servidor y datos) vive en el **LXC**: se puede probar desde cualquier navegador de la red antes de que llegue la mini PC. La mini PC solo abre el navegador a pantalla completa.
 
@@ -53,14 +53,17 @@ journalctl -u homelab-panel -f           # registro en vivo
 | Secreto | De dónde sale | Lo usa |
 |---|---|---|
 | `PROXMOX_URL`, `PROXMOX_TOKEN` | Los pone `crear-lxc.sh` (`https://192.168.1.250:8006`) | Pestaña Servidores, check oculto "Proxmox API" |
+| `OPNSENSE_API_KEY`, `OPNSENSE_API_SECRET` | Llave de solo lectura del usuario OPNsense, Diagnostics → Traffic | Pestaña Red, tasas por interfaz |
 | `API_WEB_TOKEN` | `.env` del Sistema en la VM 105 (`~/jmts/sistema-jmts/.env`) | API "Sistema · API web" |
 | `AGENTE_TOKEN` | Mismo `.env` | API "Sistema · agente de impresión" |
-| `GITHUB_TOKEN` (opcional, necesita Internet) | GitHub → token de grano fino, repos del panel, **Actions: Read-only** + Metadata | Pestaña Workflows, check "GitHub API" |
-| `YOUTUBE_API_KEY` | Opcional (necesita Internet, apagado por defecto). API key de Google para **YouTube Data API v3** | Pestaña Canal, check "YouTube Data API" |
+| `GITHUB_TOKEN` (opcional, necesita Internet) | GitHub → token de grano fino, repos privados y **Actions: Read-only** + Metadata | Integración auxiliar apagada; Workflows representa la topología del HomeLab |
+| `YOUTUBE_API_KEY` | API key de Google para **YouTube Data API v3** (necesita salida a Internet desde el LXC) | Pestaña Canal · JordanTechRD |
 
 La VM 105 solo acepta el puerto 3000 desde `192.168.1.0/24` (ufw). El CT está en esa red, así que las APIs del Sistema se pueden comprobar por IP local.
 
 La **pantalla Ajustes → Conexiones** del panel dice qué integración funciona, cuál falta y por qué (token rechazado, sin permiso, falta el secreto…).
+
+Para cargar la API de OPNsense desde tu PC, en la raíz del repositorio ejecuta `bash deploy/lxc/configurar-opnsense.sh`. Solicita la key y el secret sin mostrarlos, la ruta al certificado CA local (opcional) y el sudo de `jordan` en el CT. Los valores viajan cifrados por SSH en stdin, quedan en `/etc/homelab-panel/secrets.env` con permisos 600 y se reinicia el panel. No pegues credenciales en el chat. La API oficial de interfaces entrega contadores agregados por interfaz; las tasas se calculan al comparar sondeos sucesivos.
 
 ## 3. Preparar la mini PC (cuando llegue)
 
@@ -83,21 +86,20 @@ Arranca sola en el panel a pantalla completa. Si Chromium se cierra, vuelve a ab
 
 ## 4. Actualizar
 
-Lo hace Codex. LAB01 no tiene credenciales de GitHub, así que el código llega como *bundle* de git:
+Con la llave SSH autorizada para el usuario `jordan` del CT, el despliegue directo desde este equipo empaqueta el commit actual y espera a que `/api/health` confirme la revisión:
 
 ```bash
-# En el equipo de Codex
-git bundle create panel.bundle origin/rama/eloquent-hawking-9n1dfi
-scp panel.bundle root@192.168.1.250:/tmp/
-# En LAB01
-rm -rf /root/panel-deploy && git clone -b rama/eloquent-hawking-9n1dfi /tmp/panel.bundle /root/panel-deploy
-SIN_PULL=1 bash /root/panel-deploy/deploy/lxc/actualizar.sh 111
+bash deploy/lxc/desplegar-ct111.sh
 ```
 
-Comprobar: `http://192.168.1.30:8080/api/health` → `version` 3.2.0 y `revision` = commit desplegado.
+La llave privada queda en `~/.ssh/codex_homelab_panel_ct111` y nunca entra al repo. El CT observa `/home/usuario/panel-update.tar.gz`; al recibir un bundle por SSH, instala `config.lab.json` como `/etc/homelab-panel/config.json`, conserva la anterior y reinicia el servicio. `secrets.env` y los datos SQLite quedan fuera del paquete. El servicio local registra el resultado en `journalctl -u homelab-panel-deploy`.
+
+El despliegue requiere un commit limpio. Para otra IP, usuario o ubicación de llave se admiten `PANEL_HOST`, `PANEL_USER` y `PANEL_SSH_KEY`. El bundle se limita al código de la aplicación y los scripts de instalación; la autenticación SSH queda protegida por la clave pública de `jordan`.
+
+Si SSH no está disponible, despliega desde la consola de LAB01 con el mecanismo de bundle local indicado por el operador. Comprobar: `http://192.168.1.30:8080/api/health` → versión y revisión del commit desplegado.
 
 Hace `git pull`, copia al CT y reinstala. **`config.lab.json` del repo se instala como `/etc/homelab-panel/config.json`** (la anterior queda en `config.json.anterior`): las páginas, APIs y servidores se cambian en el repo, no en el CT. `secrets.env` nunca se toca. La pantalla recoge la versión nueva sola en el siguiente sondeo o al recargar.
 
-## Probar sin nada configurado
+## Abrir el panel
 
-Desde cualquier navegador: `http://IP-DEL-CT:8080/?demo` (todo bien), `?demo=alert` (con fallos) o `?demo=vacio` (integraciones sin configurar).
+Desde cualquier navegador de la LAN: `http://IP-DEL-CT:8080/`. Las pestañas `?tab=workflows` y `?tab=canal` también se pueden abrir directamente; si falta una credencial, muestran los pasos de configuración. El HTML abierto como `file://` no consulta el estado local del servidor.

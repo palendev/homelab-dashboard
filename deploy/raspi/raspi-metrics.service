@@ -1,0 +1,29 @@
+[Unit]
+Description=Read-only local CPU and memory metrics for HomeLab dashboard
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=nobody
+Group=nogroup
+Environment=RASPI_METRICS_BIND=192.168.1.45
+Environment=RASPI_METRICS_PANEL_IP=192.168.1.30
+Environment=RASPI_METRICS_PORT=9123
+ExecStart=/usr/bin/python3 /opt/raspi-metrics/metrics-agent.py
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_UNIX
+CapabilityBoundingSet=
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

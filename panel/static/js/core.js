@@ -12,8 +12,7 @@
     tabs,
     data: null,          // último /api/status
     current: null,       // id de la pestaña visible
-    demo: /[?&]demo\b/.test(location.search),
-
+    memoryThresholds: Object.freeze({ warning: 70, critical: 95 }),
     /* def: {id, label, icon, order, title?, rail?: false, badge?(d), mount(el), render(d, el), onShow?(el, params)} */
     registerTab(def) {
       if (!def.id || !def.mount || !def.render) throw new Error('Pestaña incompleta: ' + def.id);
@@ -64,6 +63,26 @@
   const time = ts => clock12(new Date(toEpoch(ts) * 1000)).join(' ');
   const level = (v, warn = 70, crit = 85) => v == null ? 'dim' : v >= crit ? 'error' : v >= warn ? 'warn' : 'ok';
   const levelColor = l => ({ ok: 'var(--accent)', warn: 'var(--amber)', error: 'var(--red)', dim: 'var(--dim)' }[l]);
+
+  /* Alerta global con telemetría válida de nodos en línea. RAM crítica al 95 %;
+     CPU y disco mantienen 90 %. Un máximo ausente no genera falsos positivos. */
+  function saturatedNodes(data, threshold = 0.9) {
+    const nodes = data?.integrations?.proxmox?.data?.nodes || [];
+    const ratio = (used, max) => {
+      const n = Number(used), m = Number(max);
+      return Number.isFinite(n) && Number.isFinite(m) && m > 0 ? n / m : null;
+    };
+    return nodes.filter(node => node.status === 'online').map(node => {
+      const resources = [];
+      const cpu = ratio(node.cpu, 1);
+      const memory = ratio(node.mem, node.maxmem);
+      const disk = ratio(node.disk, node.maxdisk);
+      if (cpu != null && cpu >= threshold) resources.push('CPU');
+      if (memory != null && memory >= Dash.memoryThresholds.critical / 100) resources.push('memoria');
+      if (disk != null && disk >= threshold) resources.push('disco');
+      return resources.length ? { node: node.node, resources } : null;
+    }).filter(Boolean);
+  }
 
   /* Estados → texto y nivel (ok · warn · error · run) */
   const CHECK = {
@@ -196,16 +215,11 @@
     speaker: p('<path d="M11 5 6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/>'),
     trash: p('<path d="M3 6h18M8 6V4h8v2M6 6l1 15h10l1-15M10 11v6M14 11v6"/>'),
     save: p('<path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/>'),
-    layers: p('<path d="m12 2.5 9 4.8-9 4.8-9-4.8z"/><path d="m3 12 9 4.8 9-4.8"/><path d="m3 16.7 9 4.8 9-4.8"/>'),
-    box: p('<path d="m12 3 8 4.5v9L12 21l-8-4.5v-9z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/>'),
-    hash: p('<path d="M5 9h14M5 15h14M10 3 8 21M16 3l-2 18"/>'),
-    external: p('<path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>'),
-    pin: p('<path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>'),
     users: p('<path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M10 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM20 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/>'),
   };
 
   /* ---------- ajustes de esta pantalla ---------- */
-  const settings = { autoHome: true, autoHomeMinutes: 2, nightDim: true, nightFrom: 22, nightTo: 7, pollSeconds: 5, recording: false };
+  const settings = { autoHome: true, autoHomeMinutes: 5, nightDim: true, nightFrom: 22, nightTo: 7, pollSeconds: 5, recording: false };
   Dash.settings = settings;
   Dash.applySettings = incoming => {
     if (!incoming) return;
@@ -221,7 +235,6 @@
   Dash.saveSettings = async (patch, currentPin) => {
     Object.assign(settings, patch);
     Dash.emit('settings', settings);
-    if (Dash.demo) return;
     const response = await fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Panel': '1' }, body: JSON.stringify({ settings: patch, currentPin }) });
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || `HTTP ${response.status}`);
@@ -231,27 +244,19 @@
   /* ---------- API ---------- */
   Dash.api = {
     async status() {
-      if (Dash.demo) return window.DashDemo.status();
       const r = await fetch('/api/status', { cache: 'no-store' });
       if (!r.ok) throw new Error('HTTP ' + r.status);
       return r.json();
     },
     async check() {
-      if (Dash.demo) return window.DashDemo.check();
       await fetch('/api/check', { method: 'POST' });
     },
     async settings() {
-      if (Dash.demo) return Dash.settings;
       const r = await fetch('/api/settings', { cache: 'no-store' });
       if (!r.ok) throw new Error('HTTP ' + r.status);
       return (await r.json()).settings;
     },
     async post(path, payload) {
-      if (Dash.demo) {
-        if (path === '/api/unlock' && payload.pin === '1234') return { token: 'demo-panel-token', expires_in: 300 };
-        if (path === '/api/action' && payload.token === 'demo-panel-token') return { ok: true, message: 'Acción simulada' };
-        throw new Error('PIN incorrecto');
-      }
       const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Panel': '1' }, body: JSON.stringify(payload) });
       const data = await r.json();
       if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
@@ -281,6 +286,7 @@
     clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 4000);
   };
 
+  Dash.saturatedNodes = saturatedNodes;
   Dash.util = { $, esc, clamp, bytes, rate, compact, number, duration, ago, time, clock12, toEpoch, level, levelColor, sparkline,
     checkText, checkLevel, runLevel, runText, setup };
   window.Dash = Dash;

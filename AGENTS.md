@@ -13,7 +13,7 @@ Reglas que no se negocian:
 - El panel corre en un LXC de Proxmox (LAB01); la mini PC solo es el visor. Ver `docs/DESPLIEGUE.md`.
 - Sin dependencias: Python 3 (biblioteca estándar) en el servidor; HTML/CSS/JS sin build en el frontend.
 - Interfaz en español.
-- Si cambias la forma de `/api/status`, actualiza en el mismo commit `WORKSHEET.md` §4, `panel/static/js/demo.js` y `panel/tests/test_server.py`.
+- Si cambias la forma de `/api/status`, actualiza en el mismo commit `WORKSHEET.md` §4 y `panel/tests/test_server.py`.
 - Nunca subas credenciales: van como `${VARIABLE}` en `config.json` y su valor en `secrets.env` (ignorado por git; documentado en `secrets.env.example`).
 
 Verificación mínima antes de cada commit:

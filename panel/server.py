@@ -16,7 +16,9 @@ del entorno o de secrets.env. El contrato de la API está en WORKSHEET.md §4.
 from __future__ import annotations
 
 import json
+import base64
 import hmac
+import ipaddress
 import os
 import re
 import secrets
@@ -27,12 +29,14 @@ import ssl
 import threading
 import time
 from collections import deque
+from contextlib import contextmanager
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+from html.parser import HTMLParser
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode
+from urllib.parse import parse_qs, quote, urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 
 VERSION = "3.3.0"
@@ -49,6 +53,7 @@ CONFIG = Path(env("CONFIG", ROOT / "config.json"))
 SECRETS = Path(env("SECRETS", CONFIG.parent / "secrets.env"))
 CHECK_INTERVAL = max(5, int(env("CHECK_INTERVAL", "30")))
 CHECK_TIMEOUT = float(env("CHECK_TIMEOUT", "6"))
+PROXMOX_RRD_INTERVAL = max(60, int(env("PROXMOX_RRD_INTERVAL", "60")))
 DISKS = [p.strip() for p in env("DISKS", "/").split(",") if p.strip()]
 SAMPLE_INTERVAL = 2
 HISTORY_POINTS = 150   # 5 min de muestras de sistema
@@ -123,7 +128,7 @@ DEFAULT_SETTINGS = {
     "checkInterval": 15, "manualRefreshSeconds": 5, "requestPin": True,
     "brightness": 78, "nightMode": True, "theme": "dark", "hideIPs": False, "recording": False,
     "retentionDays": 30, "alertSound": False, "notificationChannel": "screen", "autoHome": True,
-    "autoHomeMinutes": 2, "nightDim": True, "nightFrom": 22, "nightTo": 7, "pollSeconds": 5,
+    "autoHomeMinutes": 5, "nightDim": True, "nightFrom": 22, "nightTo": 7, "pollSeconds": 5,
     "confirmRestart": True, "confirmShutdown": True,
 }
 
@@ -184,6 +189,7 @@ def read_checks(config=None):
             "hidden": bool(item.get("hidden", False)),
             "os": str(item.get("os") or ""),
             "ip": str(item.get("ip") or ""),   # IP:puerto del servicio real (se muestra; la URL puede ir por NPM)
+            "metrics_url": str(item.get("metrics_url") or "").strip(),
         })
     return checks
 
@@ -198,29 +204,33 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def opener(verify_tls):
+def opener(verify_tls, ca_file=None):
     # Proxmox, TrueNAS, NPM… suelen usar certificados autofirmados en la LAN.
-    context = None if verify_tls else ssl._create_unverified_context()
+    context = (ssl.create_default_context(cafile=ca_file) if ca_file else ssl.create_default_context()) if verify_tls else ssl._create_unverified_context()
     return build_opener(NoRedirect(), HTTPSHandler(context=context))
 
 
-def http(url, headers=None, verify_tls=True, timeout=CHECK_TIMEOUT, method="GET"):
+def http(url, headers=None, verify_tls=True, timeout=CHECK_TIMEOUT, method="GET", ca_file=None):
     """Devuelve (código, cuerpo_bytes, ms). Lanza URLError/OSError si no hay respuesta.
 
     Una cabecera "Host" permite probar un dominio por la IP local de NPM sin DNS ni Internet."""
     req = Request(url, headers={"User-Agent": USER_AGENT, **(headers or {})}, method=method)
     start = time.monotonic()
     try:
-        with opener(verify_tls).open(req, timeout=timeout) as response:
+        with opener(verify_tls, ca_file).open(req, timeout=timeout) as response:
             body = response.read(512 * 1024)
             code = response.status
     except HTTPError as error:
-        code, body = error.code, error.read(64 * 1024) if error.fp else b""
+        code = error.code
+        try:
+            body = error.read(64 * 1024) if error.fp else b""
+        finally:
+            error.close()
     return code, body, round((time.monotonic() - start) * 1000)
 
 
-def http_json(url, headers=None, verify_tls=True, timeout=10):
-    code, body, ms = http(url, headers, verify_tls, timeout)
+def http_json(url, headers=None, verify_tls=True, timeout=10, ca_file=None):
+    code, body, ms = http(url, headers, verify_tls, timeout, ca_file=ca_file)
     try:
         data = json.loads(body or b"null")
     except ValueError:
@@ -238,11 +248,22 @@ EVENTS = deque(maxlen=MAX_EVENTS)
 EVENTS_LOCK = threading.Lock()
 
 
+@contextmanager
+def database():
+    """Abre una conexión local y la cierra siempre al terminar la operación."""
+    connection = sqlite3.connect(DATABASE_FILE)
+    try:
+        with connection:
+            yield connection
+    finally:
+        connection.close()
+
+
 class PanelStore:
     """Historial local durable de eventos y checks. SQLite forma parte de Python."""
     def __init__(self):
         DATA_DIR.mkdir(parents=True, exist_ok=True)
-        with sqlite3.connect(DATABASE_FILE) as db:
+        with database() as db:
             db.execute("CREATE TABLE IF NOT EXISTS events (ts REAL NOT NULL, source TEXT, ref TEXT, service TEXT, before TEXT, after TEXT, level TEXT, detail TEXT)")
             db.execute("CREATE INDEX IF NOT EXISTS events_ts ON events(ts DESC)")
             db.execute("CREATE TABLE IF NOT EXISTS check_samples (ts REAL NOT NULL, id TEXT NOT NULL, status TEXT NOT NULL, latency INTEGER)")
@@ -252,14 +273,14 @@ class PanelStore:
             db.execute("DELETE FROM check_samples WHERE ts < ?", (cutoff,))
 
     def load_events(self):
-        with sqlite3.connect(DATABASE_FILE) as db:
+        with database() as db:
             return [{"ts": ts, "source": source, "id": ref, "service": service,
                      "from": before, "to": after, "level": level, "detail": detail}
                     for ts, source, ref, service, before, after, level, detail in
                     db.execute("SELECT ts, source, ref, service, before, after, level, detail FROM events WHERE ts>=? ORDER BY ts DESC LIMIT ?", (time.time()-int(read_settings().get("retentionDays",30))*86400, MAX_EVENTS))]
 
     def event(self, item):
-        with sqlite3.connect(DATABASE_FILE) as db:
+        with database() as db:
             db.execute("INSERT INTO events VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                        (item["ts"], item["source"], item["id"], item["service"], item["from"], item["to"], item["level"], item["detail"]))
             cutoff = time.time() - int(read_settings().get("retentionDays", 30)) * 86400
@@ -267,12 +288,12 @@ class PanelStore:
             db.execute("DELETE FROM check_samples WHERE ts < ?", (cutoff,))
 
     def sample(self, ts, cid, status, latency):
-        with sqlite3.connect(DATABASE_FILE) as db:
+        with database() as db:
             db.execute("INSERT INTO check_samples VALUES (?, ?, ?, ?)", (ts, cid, status, latency))
 
     def check_history(self):
         cutoff = time.time() - int(read_settings().get("retentionDays", 30)) * 86400
-        with sqlite3.connect(DATABASE_FILE) as db:
+        with database() as db:
             rows = db.execute("SELECT id, status, latency FROM (SELECT id, status, latency, ts FROM check_samples WHERE ts >= ? ORDER BY ts DESC LIMIT ?) ORDER BY ts", (cutoff, CHECK_POINTS)).fetchall()
         history = {}
         for cid, status, latency in reversed(rows):
@@ -281,14 +302,14 @@ class PanelStore:
 
     def uptime(self, cid, seconds):
         cutoff = time.time() - seconds
-        with sqlite3.connect(DATABASE_FILE) as db:
+        with database() as db:
             total, up = db.execute("SELECT COUNT(*), SUM(CASE WHEN status='up' THEN 1 ELSE 0 END) FROM check_samples WHERE id=? AND ts>=?", (cid, cutoff)).fetchone()
         return round(up / total * 100, 1) if total else None
 
     def activity(self):
         today = datetime.now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
         retained = time.time() - int(read_settings().get("retentionDays", 30)) * 86400
-        with sqlite3.connect(DATABASE_FILE) as db:
+        with database() as db:
             rows = db.execute("SELECT source, level, COUNT(*) FROM events WHERE ts>=? GROUP BY source, level", (today,)).fetchall()
             hours = db.execute("SELECT CAST(strftime('%H', ts, 'unixepoch', 'localtime') AS INTEGER), COUNT(*) FROM events WHERE ts>=? GROUP BY 1", (today,)).fetchall()
             recent = db.execute("SELECT ts, source, ref, service, before, after, level, detail FROM events WHERE ts>=? ORDER BY ts DESC LIMIT ?", (retained, MAX_EVENTS)).fetchall()
@@ -423,6 +444,23 @@ def arp_lookup(macs):
     return found
 
 
+def counter_rates(rx, tx, previous, now=None, max_age=45):
+    """Deriva B/s desde contadores acumulados. Sin muestra previa/fresca o tras un reset: sin dato."""
+    now = time.monotonic() if now is None else now
+    try:
+        rx, tx = int(rx), int(tx)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if rx < 0 or tx < 0 or not previous:
+        return None
+    at, old_rx, old_tx = previous
+    elapsed = now - at
+    if elapsed <= 0 or elapsed > max_age or rx < old_rx or tx < old_tx:
+        return None
+    return {"rx_rate": round((rx - old_rx) / elapsed), "tx_rate": round((tx - old_tx) / elapsed),
+            "sampled_at": time.time(), "source": "Proxmox · contadores del guest"}
+
+
 def boot_time():
     try:
         return time.time() - float(read_file("/proc/uptime").split()[0])
@@ -522,6 +560,47 @@ def run_check(check):
     return ("up" if code < 500 else "down"), ms, code, "" if code < 500 else f"HTTP {code}"
 
 
+def read_server_metrics(check):
+    """Lee métricas opcionales solo de un endpoint HTTP dentro de la LAN 192.168.1.0/24."""
+    url = check.get("metrics_url")
+    if not url or check.get("kind") != "server":
+        return None
+    try:
+        parts = urlsplit(url)
+        address = ipaddress.ip_address(parts.hostname or "")
+        if (parts.scheme != "http" or address not in ipaddress.ip_network("192.168.1.0/24")
+                or parts.username or parts.password):
+            return None
+        code, data, _ = http_json(url, timeout=2)
+        if code != 200 or not isinstance(data, dict):
+            return None
+        cpu = float(data["cpu_percent"])
+        total = int(data["memory_total"])
+        used = int(data["memory_used"])
+        if not (0 <= cpu <= 100 and total > 0 and 0 <= used <= total):
+            return None
+        result = {"cpu_percent": round(cpu, 1), "memory_total": total, "memory_used": used,
+                  "memory_percent": round(used / total * 100, 1), "sampled_at": int(data.get("sampled_at", time.time()))}
+        network = data.get("network")
+        if isinstance(network, dict):
+            try:
+                rx, tx = float(network["rx_rate"]), float(network["tx_rate"])
+                if 0 <= rx <= 1e12 and 0 <= tx <= 1e12:
+                    result["network"] = {"iface": str(network.get("iface") or ""),
+                                         "rx_rate": rx, "tx_rate": tx,
+                                         "source": "Contadores de interfaz del equipo"}
+            except (KeyError, TypeError, ValueError):
+                pass
+        return result
+    except (KeyError, TypeError, ValueError, OSError, URLError, TimeoutError):
+        return None
+
+
+def run_check_bundle(check):
+    """Comprueba disponibilidad y, opcionalmente, recoge telemetría de un servidor LAN."""
+    return run_check(check), read_server_metrics(check)
+
+
 class CheckMonitor(threading.Thread):
     def __init__(self):
         super().__init__(daemon=True, name="checks")
@@ -535,11 +614,11 @@ class CheckMonitor(threading.Thread):
         with self.lock:
             self.running = True
         with ThreadPoolExecutor(max_workers=max(1, min(16, len(checks)))) as pool:
-            results = list(pool.map(run_check, checks)) if checks else []
+            results = list(pool.map(run_check_bundle, checks)) if checks else []
         ts = time.time()
         with self.lock:
             known = set()
-            for check, (status, latency, code, detail) in zip(checks, results):
+            for check, ((status, latency, code, detail), metrics) in zip(checks, results):
                 cid = check["id"]
                 known.add(cid)
                 previous = self.state.get(cid, {})
@@ -554,10 +633,10 @@ class CheckMonitor(threading.Thread):
                     STORE.sample(ts, cid, status, latency)
                 except (OSError, sqlite3.Error) as error:
                     print(f"persistencia checks: {error}")
-                public = {k: v for k, v in check.items() if k not in ("headers", "method")}
+                public = {k: v for k, v in check.items() if k not in ("headers", "method", "metrics_url")}
                 public["host"] = str(check["headers"].get("Host", ""))  # el dominio no es secreto; los tokens sí
                 self.state[cid] = {**public, "status": status, "latency": latency, "code": code, "detail": detail,
-                                   "authenticated": bool(check["headers"]), "checked_at": ts, "changed_at": changed_at}
+                                   "metrics": metrics, "authenticated": bool(check["headers"]), "checked_at": ts, "changed_at": changed_at}
             for cid in list(self.state):
                 if cid not in known:
                     self.state.pop(cid)
@@ -668,8 +747,48 @@ class Proxmox(Integration):
         super().__init__()
         self.guest_status = {}
         self.guest_ips = {}
+        self.guest_ip_attempts = {}
+        self.net_counters = {}
+        self.rrd_network_cache = {}
+        self.rrd_network_refreshed_at = 0.0
         self.ips_refreshed_at = 0
         self.last_backup_id = None
+
+    def _resource_network(self, key, row, running=True):
+        if not running:
+            self.net_counters.pop(key, None)
+            return None
+        rx, tx = row.get("netin"), row.get("netout")
+        if rx is None or tx is None:
+            return None
+        now = time.monotonic()
+        previous = self.net_counters.get(key)
+        try:
+            self.net_counters[key] = (now, int(rx), int(tx))
+        except (TypeError, ValueError, OverflowError):
+            self.net_counters.pop(key, None)
+            return None
+        return counter_rates(rx, tx, previous, now)
+
+    @staticmethod
+    def _rrd_network(base, token, path, verify_tls):
+        """RRD de Proxmox entrega promedio real por minuto; muestra solo una muestra reciente."""
+        query = urlencode({"timeframe": "hour", "cf": "AVERAGE"})
+        url = f"{base.rstrip('/')}/api2/json/{path}/rrddata?{query}"
+        try:
+            code, data, _ = http_json(url, {"Authorization": f"PVEAPIToken={token}"}, verify_tls, timeout=4)
+            rows = (data or {}).get("data") or []
+            samples = [r for r in rows if isinstance(r, dict) and r.get("netin") is not None and r.get("netout") is not None]
+            if code != 200 or not samples:
+                return None
+            sample = max(samples, key=lambda r: r.get("time") or 0)
+            sampled_at = float(sample.get("time") or 0)
+            if sampled_at <= 0 or time.time() - sampled_at > 150:
+                return None
+            return {"rx_rate": max(0, round(float(sample["netin"]))), "tx_rate": max(0, round(float(sample["netout"]))),
+                    "sampled_at": sampled_at, "source": "Proxmox RRD · promedio de 1 min"}
+        except (URLError, OSError, TimeoutError, TypeError, ValueError):
+            return None
 
     @staticmethod
     def unique_storage(storage):
@@ -745,11 +864,34 @@ class Proxmox(Integration):
         for r in rows:
             t = r.get("type")
             if t == "node":
-                nodes.append({k: r.get(k) for k in ("node", "status", "cpu", "maxcpu", "mem", "maxmem", "disk", "maxdisk", "uptime")} | {"ip": node_ips.get(r.get("node"))})
+                nodes.append({k: r.get(k) for k in ("node", "status", "cpu", "maxcpu", "mem", "maxmem", "disk", "maxdisk", "uptime")} | {
+                    "ip": node_ips.get(r.get("node")), "network": self._resource_network(f"node/{r.get('node')}", r, r.get("status") == "online")})
             elif t in ("qemu", "lxc") and not r.get("template"):
-                guests.append({k: r.get(k) for k in ("vmid", "name", "node", "status", "cpu", "maxcpu", "mem", "maxmem", "uptime", "tags")} | {"type": t})
+                guests.append({k: r.get(k) for k in ("vmid", "name", "node", "status", "cpu", "maxcpu", "mem", "maxmem", "uptime", "tags")} | {
+                    "type": t, "network": self._resource_network(f"guest/{r.get('node')}/{r.get('vmid')}", r, r.get("status") == "running")})
             elif t == "storage" and r.get("status") == "available":
                 storage.append({k: r.get(k) for k in ("storage", "node", "disk", "maxdisk", "shared", "plugintype")})
+        # Proxmox RRD entrega promedios por minuto; consultarlo en cada sondeo (15 s)
+        # repetía las mismas respuestas cuatro veces y abría decenas de conexiones.
+        rrd_targets = {}
+        for node in nodes:
+            if node.get("status") == "online" and not node.get("network"):
+                rrd_targets[f"nodes/{node['node']}"] = node
+        for guest in guests:
+            if guest.get("status") == "running" and not guest.get("network"):
+                rrd_targets[f"nodes/{guest['node']}/{guest['type']}/{guest['vmid']}"] = guest
+        active_rrd = set(rrd_targets)
+        self.rrd_network_cache = {key: value for key, value in self.rrd_network_cache.items() if key in active_rrd}
+        now_mono = time.monotonic()
+        if rrd_targets and now_mono - self.rrd_network_refreshed_at >= PROXMOX_RRD_INTERVAL:
+            targets = list(rrd_targets)
+            with ThreadPoolExecutor(max_workers=min(4, len(targets))) as pool:
+                readings = pool.map(lambda path: (path, self._rrd_network(base, token, path,
+                    cfg.get("verify_tls", True) is not False)), targets)
+                self.rrd_network_cache.update(readings)
+            self.rrd_network_refreshed_at = now_mono
+        for path, item in rrd_targets.items():
+            item["network"] = self.rrd_network_cache.get(path)
         storage = self.unique_storage(storage)
         guests.sort(key=lambda g: (g["status"] != "running", g.get("vmid") or 0))
         nodes.sort(key=lambda n: n.get("node") or "")
@@ -757,10 +899,31 @@ class Proxmox(Integration):
         # cambiaron de estado, en cada vuelta (15 s): tras reiniciar una VM su IP vuelve enseguida.
         full = time.time() - self.ips_refreshed_at >= 120
         ref = lambda g: f"{g['node']}/{g['vmid']}"
-        pending = [g for g in guests if full or (g["status"] == "running" and (not self.guest_ips.get(ref(g))
-                   or (g.get("uptime") or 0) < 300 or self.guest_status.get(ref(g)) != "running"))]
+        now_wall = time.time()
+        active_guests = {ref(g) for g in guests}
+        self.guest_ips = {key: value for key, value in self.guest_ips.items() if key in active_guests}
+        self.guest_status = {key: value for key, value in self.guest_status.items() if key in active_guests}
+        self.guest_ip_attempts = {key: value for key, value in self.guest_ip_attempts.items() if key in active_guests}
+        active_counters = {f"node/{node.get('node')}" for node in nodes}
+        active_counters.update(f"guest/{guest.get('node')}/{guest.get('vmid')}" for guest in guests)
+        self.net_counters = {key: value for key, value in self.net_counters.items() if key in active_counters}
+        pending = []
+        for guest in guests:
+            key = ref(guest)
+            if full:
+                pending.append(guest)
+                continue
+            if guest["status"] != "running":
+                continue
+            quick_retry = (guest.get("uptime") or 0) < 300 or self.guest_status.get(key) != "running"
+            min_interval = 15 if quick_retry else 120
+            if now_wall - self.guest_ip_attempts.get(key, 0) >= min_interval:
+                if quick_retry or not self.guest_ips.get(key):
+                    pending.append(guest)
         if pending:
-            with ThreadPoolExecutor(max_workers=8) as pool:
+            for guest in pending:
+                self.guest_ip_attempts[ref(guest)] = now_wall
+            with ThreadPoolExecutor(max_workers=min(4, len(pending))) as pool:
                 values = list(pool.map(lambda g: (ref(g), self._guest_ips(base, token, g)), pending))
             for key, ips in values:
                 if ips:   # sin respuesta (VM apagada, agente arrancando): se conserva la última conocida
@@ -800,6 +963,85 @@ class Proxmox(Integration):
         protected = sorted({int(v) for v in (cfg.get("protected") or []) if str(v).isdigit()})
         return {"latency": ms, "nodes": nodes, "guests": guests, "storage": storage,
                 "protected": protected, "backups": backups, "latest_backup": latest_backup}
+
+    def task_log(self, node, upid):
+        """Lee el registro de una tarea vzdump que ya aparece en el sondeo del clúster."""
+        data = self.snapshot().get("data") or {}
+        task = next((x for x in data.get("backups", []) if x.get("node") == node and x.get("upid") == upid), None)
+        if not task or task.get("type") != "vzdump":
+            raise IntegrationError("La tarea de copia no aparece en el sondeo actual", "Actualiza Proxmox y vuelve a abrir el detalle.")
+        cfg = read_config().get("proxmox", {})
+        base, token = require(cfg, "url", "token")
+        path = f"{base.rstrip('/')}/api2/json/nodes/{quote(node, safe='')}/tasks/{quote(upid, safe='')}/log?{urlencode({'start': 0, 'limit': 100})}"
+        try:
+            code, response, _ = http_json(path, {"Authorization": f"PVEAPIToken={token}"}, cfg.get("verify_tls", True) is not False, timeout=5)
+        except (URLError, OSError, TimeoutError) as error:
+            raise IntegrationError(f"No se pudo leer el registro de la copia: {error}") from error
+        if code != 200 or not isinstance(response, dict):
+            raise IntegrationError(f"Proxmox devolvió HTTP {code} al leer el registro")
+        rows = response.get("data") or []
+        return [str(row.get("t", "")) for row in rows if isinstance(row, dict) and row.get("t") is not None][-100:]
+
+
+class OPNsense(Integration):
+    key, interval = "opnsense", 5
+
+    def __init__(self):
+        super().__init__()
+        self.previous = {}
+
+    def settings(self):
+        cfg = super().settings()
+        if not cfg:
+            return None
+        key, missing_key = expand(cfg.get("key", ""))
+        secret, missing_secret = expand(cfg.get("secret", ""))
+        return cfg if key and secret and not missing_key and not missing_secret else None
+
+    def fetch(self, cfg):
+        key, secret = require(cfg, "key", "secret")
+        base = str(cfg.get("url") or "https://192.168.1.1").rstrip("/")
+        ca_file = str(cfg.get("ca_file") or "").strip() or None
+        verify_tls = cfg.get("verify_tls", True) is not False
+        auth = base64.b64encode(f"{key}:{secret}".encode()).decode()
+        try:
+            code, response, _ = http_json(f"{base}/api/diagnostics/traffic/interface",
+                {"Authorization": f"Basic {auth}"}, verify_tls, timeout=5, ca_file=ca_file)
+        except (URLError, OSError, TimeoutError, ssl.SSLError) as error:
+            raise IntegrationError(f"No se pudo consultar OPNsense: {getattr(error, 'reason', error)}",
+                "Compara la huella del certificado local y ejecuta deploy/lxc/confiar-certificado-opnsense.sh; no se omite la validación TLS.") from error
+        if code in (401, 403):
+            raise IntegrationError(f"OPNsense rechazó la API (HTTP {code})", "Comprueba que el usuario de la llave tenga permiso de solo lectura para Diagnostics → Traffic.")
+        if code != 200 or not isinstance(response, dict):
+            raise IntegrationError(f"OPNsense devolvió HTTP {code} o una respuesta no válida")
+        now = time.monotonic()
+        interfaces = response.get("interfaces") if isinstance(response.get("interfaces"), dict) else {}
+        measured = []
+        next_previous = {}
+        for interface_id, item in interfaces.items():
+            if not isinstance(item, dict):
+                continue
+            try:
+                # El endpoint de sondeo normal devuelve contadores acumulados con
+                # nombres descriptivos; el modo SSE usa inbytes/outbytes.
+                rx = int(item.get("inbytes", item.get("bytes received")))
+                tx = int(item.get("outbytes", item.get("bytes transmitted")))
+            except (KeyError, TypeError, ValueError, OverflowError):
+                continue
+            previous = self.previous.get(interface_id)
+            metric = {"id": str(interface_id), "name": str(item.get("name") or interface_id), "rx_rate": None, "tx_rate": None,
+                      "source": "OPNsense API · contadores de interfaz"}
+            if previous:
+                elapsed = now - previous[0]
+                if elapsed > 0 and rx >= previous[1] and tx >= previous[2]:
+                    metric["rx_rate"] = round((rx - previous[1]) / elapsed)
+                    metric["tx_rate"] = round((tx - previous[2]) / elapsed)
+            next_previous[interface_id] = (now, rx, tx)
+            measured.append(metric)
+        self.previous = next_previous
+        if not measured:
+            raise IntegrationError("OPNsense no devolvió contadores de interfaces activas")
+        return {"interfaces": measured, "sampled_at": response.get("time")}
 
 
 class GitHub(Integration):
@@ -852,7 +1094,9 @@ class GitHub(Integration):
 
 
 class YouTube(Integration):
-    key, interval = "youtube", 1800
+    # Mantén las métricas del canal frescas sin sondear en cada petición del navegador.
+    # channels.list + playlistItems.list + videos.list son tres lecturas por ciclo.
+    key, interval = "youtube", 60
 
     def fetch(self, cfg):
         (key,) = require(cfg, "api_key")
@@ -863,7 +1107,13 @@ class YouTube(Integration):
         selector = {"forHandle": channel} if channel.startswith("@") else {"id": channel}
         code, data, _ = http_json(f"{api}/channels?{urlencode({'part': 'snippet,statistics,contentDetails', 'key': key, **selector})}")
         if code != 200:
-            raise IntegrationError(auth_message(code), "API key de Google con YouTube Data API v3 habilitada.")
+            upstream = (data or {}).get("error", {}) if isinstance(data, dict) else {}
+            reasons = [str(item.get("reason")) for item in upstream.get("errors", [])
+                       if isinstance(item, dict) and item.get("reason")]
+            message = str(upstream.get("message") or auth_message(code))
+            reason = ", ".join(reasons)
+            summary = f"Google API {code}" + (f" · {reason}" if reason else "") + f": {message}"
+            raise IntegrationError(summary, "Revisa que YouTube Data API v3 esté habilitada y que las restricciones de la clave permitan llamadas desde este LXC.")
         items = (data or {}).get("items") or []
         if not items:
             raise IntegrationError(f"No se encontró el canal {channel}")
@@ -889,6 +1139,41 @@ class YouTube(Integration):
 
 SAMPLER = SystemSampler()
 CHECKS = CheckMonitor()
+class BlogIndexParser(HTMLParser):
+    """Recoge rutas de artículos del blog desde el HTML local de palen.dev."""
+    def __init__(self):
+        super().__init__()
+        self.paths = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag != "a":
+            return
+        href = dict(attrs).get("href", "")
+        if href.startswith("/blog/") and href.rstrip("/") != "/blog":
+            path = href.split("?", 1)[0].split("#", 1)[0]
+            if path not in self.paths:
+                self.paths.append(path)
+
+
+class BlogTitleParser(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.in_h1 = False
+        self.parts = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "h1":
+            self.in_h1 = True
+
+    def handle_endtag(self, tag):
+        if tag == "h1":
+            self.in_h1 = False
+
+    def handle_data(self, data):
+        if self.in_h1:
+            self.parts.append(data.strip())
+
+
 class PalenDev(Integration):
     """palen.dev: noticias del RSS (público, por la IP local de la VM) y, con token, el estado del CMS
     (borradores, newsletter, cola de correo) en /api/panel/estado."""
@@ -915,6 +1200,23 @@ class PalenDev(Integration):
         except ET.ParseError as error:
             raise IntegrationError(f"rss.xml no es XML válido: {error}")
         posts.sort(key=lambda p: p["ts"] or 0, reverse=True)
+        blog_posts = []
+        try:
+            bcode, blog_html, _ = http(f"{base}/blog/", {"Host": host}, cfg.get("verify_tls", True) is not False, timeout=8)
+            if bcode == 200:
+                listing = BlogIndexParser()
+                listing.feed(blog_html.decode("utf-8", "replace"))
+                for path in listing.paths[:2]:
+                    pcode, article_html, _ = http(f"{base}{path}", {"Host": host}, cfg.get("verify_tls", True) is not False, timeout=8)
+                    if pcode != 200:
+                        continue
+                    title = BlogTitleParser()
+                    title.feed(article_html.decode("utf-8", "replace"))
+                    label = " ".join(part for part in title.parts if part).strip()
+                    if label:
+                        blog_posts.append({"title": label, "ts": None, "category": "Blog", "type": "blog", "path": path})
+        except (URLError, OSError, TimeoutError):
+            blog_posts = []
         cms, cms_error = None, None
         token, missing = expand(cfg.get("token", ""))
         if missing or not token:
@@ -923,15 +1225,23 @@ class PalenDev(Integration):
             try:
                 ccode, data, _ = http_json(f"{base}/api/panel/estado", {"Host": host, "X-Panel-Token": token},
                                            cfg.get("verify_tls", True) is not False, timeout=8)
-                cms, cms_error = (data, None) if ccode == 200 and isinstance(data, dict) else (None, f"CMS: {auth_message(ccode)}")
+                if ccode == 200 and isinstance(data, dict):
+                    cms, cms_error = data, None
+                elif ccode == 404:
+                    cms, cms_error = None, "CMS: endpoint apagado; configura PANEL_TOKEN en el CMS"
+                else:
+                    cms, cms_error = None, f"CMS: {auth_message(ccode)}"
             except (URLError, OSError, TimeoutError) as error:
                 cms_error = f"CMS sin conexión: {getattr(error, 'reason', error)}"
         last = lambda kind: next((p["ts"] for p in posts if p["type"] == kind and p["ts"]), None)
-        return {"latency": ms, "posts": posts[:8], "count": len(posts), "last_news": last("news"), "last_blog": last("blog"),
+        news_posts = [p for p in posts if p["type"] != "blog"]
+        visible_posts = news_posts[:4] + blog_posts
+        visible_posts.sort(key=lambda p: p["ts"] or 0, reverse=True)
+        return {"latency": ms, "posts": visible_posts[:8], "blog_posts": blog_posts, "count": len(posts), "last_news": last("news"), "last_blog": last("blog"),
                 "stale_hours": int(cfg.get("stale_hours", 24)), "cms": cms, "cms_error": cms_error}
 
 
-INTEGRATIONS = [Proxmox(), GitHub(), YouTube(), PalenDev()]
+INTEGRATIONS = [Proxmox(), OPNsense(), GitHub(), YouTube(), PalenDev()]
 BOOT_TIME = boot_time()
 ACTION_LOCK = threading.Lock()
 ACTION_SESSIONS = {}
@@ -960,7 +1270,16 @@ def network_map():
     if not isinstance(net, dict):
         return {}
     clean = lambda d: {k: str(v) for k, v in d.items() if isinstance(v, (str, int, float))} if isinstance(d, dict) else {}
-    return {k: clean(net.get(k)) for k in ("isp", "firewall", "switch")}
+    seen = arp_table()
+    devices = []
+    for dev in net.get("devices", []) if isinstance(net.get("devices"), list) else []:
+        if not isinstance(dev, dict) or not dev.get("id") or not dev.get("name"):
+            continue
+        mac = str(dev.get("mac") or "").lower()
+        devices.append({"id": str(dev["id"]), "name": str(dev["name"]), "mac": mac or None,
+                        "ip": seen.get(mac), "observed": mac in seen, "network": None,
+                        "source": "ARP local · no mide ancho de banda"})
+    return {k: clean(net.get(k)) for k in ("isp", "firewall", "switch")} | {"devices": devices}
 
 
 def snapshot():
@@ -1007,9 +1326,24 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json({"ok": True, "version": VERSION, "revision": deployed_revision()})
         if path == "/api/settings":
             return self.send_json({"settings": {k: v for k, v in read_settings().items() if not k.startswith("_")}})
+        if path == "/api/proxmox/task-log":
+            return self.handle_task_log()
         if path == "/":
             self.path = "/index.html"
         super().do_GET()
+
+    def handle_task_log(self):
+        query = parse_qs(urlsplit(self.path).query)
+        node, upid = (query.get(k, [""])[0] for k in ("node", "upid"))
+        if not re.fullmatch(r"[a-zA-Z0-9_-]{1,32}", node) or not upid.startswith("UPID:") or len(upid) > 256:
+            return self.send_json({"error": "Referencia de tarea inválida"}, 400)
+        proxmox = next((i for i in INTEGRATIONS if i.key == "proxmox"), None)
+        if not proxmox:
+            return self.send_json({"error": "Integración Proxmox no disponible"}, 503)
+        try:
+            return self.send_json({"lines": proxmox.task_log(node, upid)})
+        except IntegrationError as error:
+            return self.send_json({"error": str(error), "hint": error.hint}, 409)
 
     def do_POST(self):
         path = self.path.split("?", 1)[0]

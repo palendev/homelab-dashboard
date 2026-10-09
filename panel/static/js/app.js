@@ -90,7 +90,11 @@
     const tab = Dash.tabs.find(t => t.id === id && (!t.visibleWhen || !Dash.data || t.visibleWhen(Dash.data))) || visibleTabs()[0] || Dash.tabs[0];
     if (Dash.sheet.isOpen) Dash.sheet.close();
     Dash.current = tab.id;
-    rail.querySelectorAll('.tab-btn').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === tab.id));
+    rail.querySelectorAll('.tab-btn').forEach(b => {
+      const active = b.dataset.tab === tab.id;
+      b.setAttribute('aria-selected', String(active));
+      if (active) b.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+    });
     views.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.dataset.view === tab.id));
     $('#tab-title').textContent = tab.label;
     $('#heading-slot').innerHTML = '';
@@ -129,6 +133,14 @@
   /* ---------- datos ---------- */
   function paint(d) {
     Dash.data = d;
+    const saturated = Dash.saturatedNodes(d);
+    const overall = Dash.overall(d);
+    const app = $('#app');
+    const pressure = saturated.map(n => `${n.node}: ${n.resources.join(', ')}`);
+    const alerts = overall.list.map(a => `${a.name}: ${a.text}`);
+    app.classList.toggle('alert-active', saturated.length > 0 || alerts.length > 0);
+    app.dataset.alertCount = String(alerts.length + saturated.length);
+    app.title = [...alerts, ...pressure].join(' · ');
     Dash.applySettings(d.settings);
     const tab = Dash.tabs.find(t => t.id === Dash.current);
     if (tab) { tab.render(d, tab.el); heading(tab); }
@@ -143,7 +155,7 @@
       badge.className = `badge ${b?.level === 'warn' ? 'warn' : ''}`;
     });
     if (!visibleTabs().some(t => t.id === Dash.current)) show(visibleTabs()[0]?.id || 'inicio');
-    const o = Dash.overall(d), pill = $('#overall');
+    const o = overall, pill = $('#overall');
     pill.className = `pill ${o.level}`;
     const unread = d.events.filter(e => e.ts > activitySeenAt).length;
     if (o.errors) pill.querySelector('span').textContent = `${o.errors} con fallos`;
@@ -167,11 +179,17 @@
         const b = $('#banner');
         b.hidden = false;
         b.textContent = `Sin conexión con el panel (LXC) · último dato ${Dash.data ? ago(Dash.data.timestamp) : 'nunca'} · reintentando`;
+        $('#app').classList.add('alert-active');
+        $('#app').dataset.alertCount = '1';
+        $('#app').title = 'Sin conexión con el panel (LXC)';
         $('#overall').className = 'pill error';
         $('#overall span').textContent = 'Sin conexión';
       }
     }
-    pollTimer = setTimeout(poll, Math.max(2, Dash.settings.pollSeconds) * 1000);
+    // La pestaña Red necesita reflejar los contadores muestreados cada 2 s por SystemSampler.
+    // Es solo GET al estado en memoria; los checks de servicios conservan su propio intervalo.
+    const pollSeconds = Dash.current === 'red' ? 2 : Dash.settings.pollSeconds;
+    pollTimer = setTimeout(poll, Math.max(2, pollSeconds) * 1000);
   }
 
   async function checkNow() {
@@ -225,7 +243,8 @@
     const dim = Dash.settings.nightDim && isNight() && idle > 60000;
     dimmer.style.opacity = dim ? 0.85 : 0;
     dimmer.style.pointerEvents = dim ? 'auto' : 'none';
-    if (Dash.settings.autoHome && idle > Dash.settings.autoHomeMinutes * 60000 && Dash.current !== railTabs[0].id) show(railTabs[0].id);
+    const autoHomeAfter = Math.max(1, Number(Dash.settings.autoHomeMinutes) || 5) * 60000;
+    if (Dash.settings.autoHome && idle >= autoHomeAfter && Dash.current !== railTabs[0].id) show(railTabs[0].id);
   }
   // Con la pantalla atenuada, el primer toque solo despierta (no activa nada debajo).
   dimmer.addEventListener('pointerdown', e => { e.preventDefault(); lastTouch = Date.now(); idleTick(); });
