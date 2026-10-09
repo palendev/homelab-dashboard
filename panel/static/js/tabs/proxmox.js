@@ -237,7 +237,6 @@
                 <span class="node-state ${up ? '' : 'off'}"><i class="dot ${up ? 'ok' : 'error'}"></i>${up ? 'En línea' : 'Caído'}</span></div>
               <div class="nbar"><div class="kv"><span>CPU</span><span>${cpu} %</span></div>${bar(cpu)}</div>
               <div class="nbar"><div class="kv"><span>RAM${mem >= 85 ? ' · ALTA' : ''}</span><span>${mem} % · ${bytes(n.mem)} / ${bytes(n.maxmem)}</span></div>${bar(mem, true)}</div>
-              <div class="uptime">${I.clock}<div><span>Tiempo activo</span><b>${up ? duration(n.uptime) : '—'}</b></div></div>
             </div>`;
           }).join('')}
           ${srv.map(serverCard).join('')}

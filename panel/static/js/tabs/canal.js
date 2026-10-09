@@ -33,12 +33,12 @@
             <span class="big">${number(y.subscribers)}</span></div>
           <div class="yt-stats">
             <div><span class="label">Vistas del canal</span><b>${compact(y.views)}</b></div>
-            <div><span class="label">Me gusta · últimos ${recent.length}</span><b>${compact(recentLikes)}</b></div>
-            <div><span class="label">Comentarios · últimos ${recent.length}</span><b>${compact(recentComments)}</b></div>
+            <div><span class="label">Me gusta</span><b>${compact(recentLikes)}</b></div>
+            <div><span class="label">Comentarios</span><b>${compact(recentComments)}</b></div>
           </div>
         </div>
         <div class="card" style="display:flex;flex-direction:column">
-          <div class="card-head"><h2>Videos recientes</h2><span class="label">vistas · me gusta · comentarios</span></div>
+          <div class="card-head"><h2>Videos recientes</h2><span class="label">últimos ${recent.length} · vistas · me gusta · comentarios</span></div>
           <div class="act-list scroll" style="flex:1;min-height:0">${recent.map(v => `
             <div class="row"><div class="row-main"><b>${esc(v.title)}</b><small>${ago(v.published_at)}</small></div>
               <span class="row-end"><b class="t-accent" style="font-size:15px">${compact(v.views)}</b><br>♥ ${compact(v.likes)} · 💬 ${compact(v.comments)}</span></div>`).join('')

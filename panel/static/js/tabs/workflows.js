@@ -31,8 +31,8 @@
         const hosted = guests.filter(g => g.node === node.node);
         const center = narrow
           ? { x: width / 2, y: index === 0 ? 220 : 760 }
-          : { x: index === 0 ? 510 : 1490, y: 220 };
-        const orbit = narrow ? { rx: 335, ry: 118 } : { rx: 340, ry: 164 };
+          : { x: index === 0 ? 450 : 1550, y: 220 };
+        const orbit = narrow ? { rx: 335, ry: 118 } : { rx: 320, ry: 164 };
         const nodeIp = node.ip || nodeIps[node.node] || '';
         const relatedNode = checksFor(nodeIp, checks);
         const satellites = hosted.map((guest, i) => {
@@ -53,12 +53,10 @@
         + h.satellites.map(s => `<line class="spider-link ${live(s.guest.status) ? 'is-live' : 'is-off'}" x1="${h.center.x}" y1="${h.center.y}" x2="${s.pos.x.toFixed(1)}" y2="${s.pos.y.toFixed(1)}"/>`).join('')).join('');
       const hubNodes = hubs.map(h => `<div class="spider-node spider-hub ${live(h.node.status) ? 'is-live' : 'is-off'}" style="left:${h.center.x / width * 100}%;top:${h.center.y / height * 100}%">
           <i class="dot ${dot(h.node.status)}"></i><b>${esc(h.node.node)}</b><small>Proxmox · ${h.hosted.length} guests</small>
-          ${h.nodeIp ? `<em>${esc(h.nodeIp)}</em>` : ''}${h.relatedNode.length ? `<span class="spider-check-count">${h.relatedNode.length} checks</span>` : ''}
         </div>`).join('');
       const guestNodes = hubs.flatMap(h => h.satellites.map(s => `<div class="spider-node spider-guest ${live(s.guest.status) ? 'is-live' : 'is-off'}" style="left:${s.pos.x / width * 100}%;top:${s.pos.y / height * 100}%">
           <i class="dot ${dot(s.guest.status)}"></i><b>${esc(s.guest.name || `Guest ${s.guest.vmid}`)}</b>
-          <small>${esc(s.guest.type === 'lxc' ? 'LXC' : 'VM')} ${esc(s.guest.vmid)}${s.ip ? ` · ${esc(s.ip)}` : ''}</small>
-          ${s.related.length ? `<span class="spider-check-count">${s.related.length} checks</span>` : ''}
+          <small>${esc(s.guest.type === 'lxc' ? 'LXC' : 'VM')} ${esc(s.guest.vmid)}</small>
         </div>`)).join('');
       const allOnline = data.nodes.filter(n => n.status === 'online').length;
       body.innerHTML = `<div class="topology-head"><div><span class="label">Topología observada · en vivo</span><b>${data.nodes.length} nodos · ${guests.length} VMs/LXC · ${checks.length} checks</b></div>
@@ -68,7 +66,7 @@
             <defs><filter id="spider-glow"><feGaussianBlur stdDeviation="2.2" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
             ${links}
           </svg>
-          <div class="spider-node spider-core" style="left:${root.x / width * 100}%;top:${root.y / height * 100}%"><b>HOMELAB</b><small>${data.nodes.length} nodos activos</small></div>
+          <div class="spider-node spider-core" style="left:${root.x / width * 100}%;top:${root.y / height * 100}%"><b>HOMELAB</b><small>${allOnline}/${data.nodes.length} nodos en línea</small></div>
           ${hubNodes}${guestNodes}
         </div>`;
     },

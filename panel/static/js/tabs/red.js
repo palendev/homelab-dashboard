@@ -35,6 +35,7 @@
       const wanInterface = allOpnsenseInterfaces.find(iface => String(iface.id).toLowerCase() === 'wan')
         || allOpnsenseInterfaces.find(iface => /\bwan\b/i.test(String(iface.name || '')));
       const opnsenseInterfaces = wanInterface ? [wanInterface] : [];
+      const wanHasRates = Number.isFinite(wanInterface?.rx_rate) && Number.isFinite(wanInterface?.tx_rate);
       const raspberry = checks.find(c => c.id === 'raspi-adguard')?.metrics?.network || null;
       const jordanPc = checks.find(c => c.id === 'jordan-pc')?.metrics?.network || null;
       const lanIp = firewall.lan_ip || firewall.ip;
@@ -75,8 +76,8 @@
           <article class="card net-hop net-wan">
             <i class="net-icon">${I.globe}</i>
             <div class="net-hop-copy"><span class="label">Salida WAN</span><b>${esc(isp.name || 'Proveedor de Internet')}</b>
-              <small>${firewall.wan_ip ? `IP ${esc(firewall.wan_ip)}` : 'IP WAN · API local pendiente'}</small></div>
-            <span class="net-state ${firewall.wan_status === 'up' ? 'ok' : 'unknown'}"><i class="dot ${firewall.wan_status === 'up' ? 'ok' : ''}"></i>${firewall.wan_status ? esc(firewall.wan_status) : 'Sin telemetría'}</span>
+              <small>${wanHasRates ? `↓ ${rate(wanInterface.rx_rate)} · ↑ ${rate(wanInterface.tx_rate)}` : 'Esperando lectura de tráfico WAN'}</small></div>
+            <span class="net-state ${wanHasRates ? 'ok' : 'unknown'}"><i class="dot ${wanHasRates ? 'ok' : ''}"></i>${wanHasRates ? 'Tráfico medido' : 'Muestreando'}</span>
           </article>
           <div class="net-link"><span>WAN</span><i></i></div>
           <article class="card net-hop net-firewall ${state(firewallCheck)}">
@@ -102,7 +103,7 @@
             <div class="net-card-head"><div><span class="label">Origen y cobertura</span><b>Mediciones reales</b></div><i class="live-mark" title="Frecuencia del sondeo de checks; Proxmox RRD promedia 1 min"><i></i>cada ${Number(d.summary?.interval) || 30} s</i></div>
             <div class="net-gap"><i>${I.server}</i><span><b>VMs, LXC y nodos</b><small>Contadores Proxmox; RRD del nodo promedia 1 min.</small></span></div>
             <div class="net-gap"><i>${I.shield}</i><span><b>OPNsense · WAN</b><small>${opnsense.ok && wanInterface ? 'Interfaz WAN activa; LAN y RED_BASICA ocultas.' : 'Sin lectura de WAN.'}</small></span></div>
-            <div class="net-gap"><i>${I.globe}</i><span><b>WAN</b><small>${firewall.wan_ip ? `IP ${esc(firewall.wan_ip)}` : 'Sin contador WAN disponible'}</small></span></div>
+            <div class="net-gap"><i>${I.globe}</i><span><b>IP WAN</b><small>${firewall.wan_ip ? `IP ${esc(firewall.wan_ip)}` : 'IP pública no disponible'}</small></span></div>
           </article>
         </section>`;
     },
