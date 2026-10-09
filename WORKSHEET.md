@@ -240,7 +240,7 @@ Estados: `pendiente` · `en curso` · `bloqueada` · `hecho`. *Sugerido* es solo
 | T-22 | **Pestaña Red**: flujo animado Internet → OPNsense → Switch → servidores | Jordan | Jordan | hecho | Nombre del proveedor y del switch en `config.lab.json → network`. |
 | T-23 | **Pestaña palen.dev**: noticias al día, newsletter y apps | Jordan | Jordan | hecho | Noticias por RSS (ya funciona). Newsletter espera T-24. |
 | T-24 | **Endpoint `/api/panel/estado` en el CMS de palen.dev** (repo `palendev/web`) + token en ambos lados | Jordan | | pendiente | Contrato en `docs/PALENDEV-CMS.md`. Necesita permiso de Jordan para tocar `palendev/web`. |
-| T-25 | **Workflows = mapa del homelab** según las 4 imágenes de Jordan (09/10) | Jordan | Jordan | hecho | La pestaña de GitHub Actions pasa a llamarse «GitHub» (sigue oculta con GitHub apagado). Rail a 58 px para 9 pestañas. |
+| T-25 | **Workflows = mapa del homelab** según las 4 imágenes de Jordan (09/10) | Jordan | Jordan | hecho | Va justo antes de Ajustes (order 80), como en el diseño: **no se mueve ninguna pestaña existente**. La pestaña de GitHub Actions pasa a llamarse «GitHub» (sigue oculta con GitHub apagado). Rail a 58 px para 9 pestañas. |
 | T-19 | **Última copia**: tareas `vzdump` de Proxmox (`/nodes/{n}/tasks?typefilter=vzdump`) para la tarjeta de Actividad | Codex | Codex | hecho | Verificado que Proxmox devuelve tareas `vzdump` correctas; se consulta en ambos nodos. |
 
 ### T-01 · pasos para crear el LXC (Codex)

@@ -141,7 +141,7 @@
   }
 
   Dash.registerTab({
-    id: 'mapa', label: 'Workflows', icon: I.workflow, order: 45, title: 'Workflows',
+    id: 'mapa', label: 'Workflows', icon: I.workflow, order: 80, title: 'Workflows',   // antes de Ajustes, como en el diseño: no mueve las demás
     subtitle: () => '',
     badge(d) {
       const n = (d.integrations.proxmox?.data?.nodes || []).filter(x => x.status !== 'online').length;
