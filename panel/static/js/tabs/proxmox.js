@@ -127,8 +127,12 @@
 
     badge(d) {
       const nodes = d.integrations.proxmox?.data?.nodes || [];
-      const off = nodes.filter(n => n.status !== 'online').length + servers(d).filter(c => c.status !== 'up').length;
-      return off ? { n: off, level: 'error' } : null;
+      const offline = nodes.filter(n => n.status !== 'online').map(n => n.node);
+      const pressure = nodes.filter(n => n.status === 'online' && (
+        Number(n.cpu) >= 0.9 || (n.maxmem > 0 && n.mem / n.maxmem >= 0.85) || (n.maxdisk > 0 && n.disk / n.maxdisk >= 0.9)
+      )).map(n => n.node);
+      const issues = new Set([...offline, ...pressure]).size + servers(d).filter(c => c.status !== 'up').length;
+      return issues ? { n: issues, level: offline.length ? 'error' : 'warn' } : null;
     },
 
     mount(el) {
@@ -223,16 +227,16 @@
 
       if (openKey && Dash.sheet.owner === OWNER && find(openKey)) Dash.sheet.update(detail(find(openKey)), OWNER);
       const shown = list.filter(g => filter === 'all' || (filter === 'on' ? g.status === 'running' : filter === 'off' ? g.status !== 'running' : g.node === filter));
-      const bar = v => `<div class="meter"><i style="width:${clamp(v)}%"></i></div>`;
+      const bar = (v, memory = false) => `<div class="meter ${memory ? (v >= 85 ? 'error' : v >= 70 ? 'warn' : '') : ''}"><i style="width:${clamp(v)}%"></i></div>`;
       body.innerHTML = `<div class="pve">
         <div class="pve-side scroll">
           ${nodes.map(n => {
             const cpu = Math.round((n.cpu || 0) * 100), mem = pct(n.mem, n.maxmem), up = n.status === 'online';
-            return `<div class="card node">
+            return `<div class="card node ${mem >= 85 ? 'node-memory-high' : ''}">
               <div class="node-head"><h2>${esc(n.node)}${n.ip ? ` <span>· ${esc(n.ip)}</span>` : ''}</h2>
                 <span class="node-state ${up ? '' : 'off'}"><i class="dot ${up ? 'ok' : 'error'}"></i>${up ? 'En línea' : 'Caído'}</span></div>
               <div class="nbar"><div class="kv"><span>CPU</span><span>${cpu} %</span></div>${bar(cpu)}</div>
-              <div class="nbar"><div class="kv"><span>RAM</span><span>${mem} %</span></div>${bar(mem)}</div>
+              <div class="nbar"><div class="kv"><span>RAM${mem >= 85 ? ' · ALTA' : ''}</span><span>${mem} % · ${bytes(n.mem)} / ${bytes(n.maxmem)}</span></div>${bar(mem, true)}</div>
               <div class="uptime">${I.clock}<div><span>Tiempo activo</span><b>${up ? duration(n.uptime) : '—'}</b></div></div>
             </div>`;
           }).join('')}

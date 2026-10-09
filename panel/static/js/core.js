@@ -63,8 +63,8 @@
   const level = (v, warn = 70, crit = 85) => v == null ? 'dim' : v >= crit ? 'error' : v >= warn ? 'warn' : 'ok';
   const levelColor = l => ({ ok: 'var(--accent)', warn: 'var(--amber)', error: 'var(--red)', dim: 'var(--dim)' }[l]);
 
-  /* Alerta global solo con telemetría válida de nodos en línea. CPU de Proxmox es 0..1;
-     memoria y disco son contadores en bytes. Un máximo ausente no genera falsos positivos. */
+  /* Alerta global con telemetría válida de nodos en línea. sunny se vigila desde 85 % RAM;
+     CPU y disco mantienen 90 %. Un máximo ausente no genera falsos positivos. */
   function saturatedNodes(data, threshold = 0.9) {
     const nodes = data?.integrations?.proxmox?.data?.nodes || [];
     const ratio = (used, max) => {
@@ -77,7 +77,7 @@
       const memory = ratio(node.mem, node.maxmem);
       const disk = ratio(node.disk, node.maxdisk);
       if (cpu != null && cpu >= threshold) resources.push('CPU');
-      if (memory != null && memory >= threshold) resources.push('memoria');
+      if (memory != null && memory >= Math.min(threshold, 0.85)) resources.push('memoria');
       if (disk != null && disk >= threshold) resources.push('disco');
       return resources.length ? { node: node.node, resources } : null;
     }).filter(Boolean);
@@ -218,7 +218,7 @@
   };
 
   /* ---------- ajustes de esta pantalla ---------- */
-  const settings = { autoHome: true, autoHomeMinutes: 1, nightDim: true, nightFrom: 22, nightTo: 7, pollSeconds: 5, recording: false };
+  const settings = { autoHome: true, autoHomeMinutes: 5, nightDim: true, nightFrom: 22, nightTo: 7, pollSeconds: 5, recording: false };
   Dash.settings = settings;
   Dash.applySettings = incoming => {
     if (!incoming) return;

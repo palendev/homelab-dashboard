@@ -128,7 +128,7 @@ DEFAULT_SETTINGS = {
     "checkInterval": 15, "manualRefreshSeconds": 5, "requestPin": True,
     "brightness": 78, "nightMode": True, "theme": "dark", "hideIPs": False, "recording": False,
     "retentionDays": 30, "alertSound": False, "notificationChannel": "screen", "autoHome": True,
-    "autoHomeMinutes": 1, "nightDim": True, "nightFrom": 22, "nightTo": 7, "pollSeconds": 5,
+    "autoHomeMinutes": 5, "nightDim": True, "nightFrom": 22, "nightTo": 7, "pollSeconds": 5,
     "confirmRestart": True, "confirmShutdown": True,
 }
 

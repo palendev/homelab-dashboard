@@ -31,7 +31,10 @@
       const guests = pve?.guests || [], nodes = pve?.nodes || [];
       const firewall = network.firewall || {}, isp = network.isp || {};
       const opnsense = d.integrations.opnsense || {};
-      const opnsenseInterfaces = opnsense.data?.interfaces || [];
+      const allOpnsenseInterfaces = opnsense.data?.interfaces || [];
+      const wanInterface = allOpnsenseInterfaces.find(iface => String(iface.id).toLowerCase() === 'wan')
+        || allOpnsenseInterfaces.find(iface => /\bwan\b/i.test(String(iface.name || '')));
+      const opnsenseInterfaces = wanInterface ? [wanInterface] : [];
       const raspberry = checks.find(c => c.id === 'raspi-adguard')?.metrics?.network || null;
       const jordanPc = checks.find(c => c.id === 'jordan-pc')?.metrics?.network || null;
       const lanIp = firewall.lan_ip || firewall.ip;
@@ -40,7 +43,7 @@
 
       const devices = [
         ...(opnsenseInterfaces.length ? opnsenseInterfaces.map(iface => ({
-          id: `opnsense-${iface.id}`, name: `OPNsense · ${iface.name}`, detail: `Interfaz ${iface.id}`,
+          id: `opnsense-${iface.id}`, name: 'OPNsense · WAN', detail: 'Interfaz WAN',
           network: iface.rx_rate == null || iface.tx_rate == null ? null : { ...iface, source: iface.source },
           status: opnsense.ok ? 'online' : 'unknown',
         })) : [{ id: 'opnsense', name: firewall.name || 'OPNsense', detail: firewall.ip || 'Gateway LAN', network: null, status: firewallCheck?.status || 'unknown' }]),
@@ -98,7 +101,7 @@
           <article class="card net-gaps">
             <div class="net-card-head"><div><span class="label">Origen y cobertura</span><b>Mediciones reales</b></div><i class="live-mark" title="Frecuencia del sondeo de checks; Proxmox RRD promedia 1 min"><i></i>cada ${Number(d.summary?.interval) || 30} s</i></div>
             <div class="net-gap"><i>${I.server}</i><span><b>VMs, LXC y nodos</b><small>Contadores Proxmox; RRD del nodo promedia 1 min.</small></span></div>
-            <div class="net-gap"><i>${I.shield}</i><span><b>OPNsense · PC · Raspberry</b><small>${opnsense.ok ? `OPNsense API: ${opnsenseInterfaces.length} interfaces; ` : 'OPNsense API pendiente; '}${[jordanPc && 'PC', raspberry && 'Raspberry'].filter(Boolean).join(' y ') || 'PC y Raspberry'}: tasas del agente local.</small></span></div>
+            <div class="net-gap"><i>${I.shield}</i><span><b>OPNsense · WAN</b><small>${opnsense.ok && wanInterface ? 'Interfaz WAN activa; LAN y RED_BASICA ocultas.' : 'Sin lectura de WAN.'}</small></span></div>
             <div class="net-gap"><i>${I.globe}</i><span><b>WAN</b><small>${firewall.wan_ip ? `IP ${esc(firewall.wan_ip)}` : 'Sin contador WAN disponible'}</small></span></div>
           </article>
         </section>`;

@@ -189,6 +189,8 @@ button.card:active{border-color:var(--brand)}
 .pve{display:grid;grid-template-columns:376px minmax(0,1fr);gap:16px;height:100%}
 .pve-side{display:flex;flex-direction:column;gap:12px;min-height:0}
 .node{padding:20px 20px 18px;flex:none}
+.node-memory-high{border-color:#852923;box-shadow:inset 0 0 14px #ff453a1f}
+.node-memory-high .nbar:last-of-type .kv span:first-child{color:var(--red);font-weight:700}
 .node-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .node-head h2{margin:0;font-size:27px;font-weight:600;white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .node-head h2 span{font:500 19px var(--mono);color:#c7c7cc}
@@ -417,9 +419,10 @@ button.card:active{border-color:var(--brand)}
 @keyframes subscribe-glow{50%{box-shadow:0 0 19px #ff304aaa,0 0 34px #ff304a44}}
 @keyframes subscribe-sheen{0%,40%{transform:translateX(-120%)}75%,100%{transform:translateX(120%)}}
 @media(prefers-reduced-motion:reduce){.subscribe-callout,.subscribe-callout:after{animation:none}}
-.yt-stats{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.yt-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 .yt-stats div{background:var(--sunken);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
 .yt-stats b{display:block;font:500 30px var(--mono)}
+.yt-stats .label{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .brandline{font:600 16px var(--mono);letter-spacing:2px;color:#9b9ba3;text-transform:uppercase}.brandline b{color:var(--accent)}
 .act-list{display:flex;flex-direction:column;gap:10px}
 
@@ -429,33 +432,36 @@ body.mid .cgrid{grid-template-columns:repeat(3,minmax(0,1fr))}
 body.mid .activity-page{grid-template-columns:330px minmax(0,1fr) 290px}
 
 /* ================= RED · telemetría observada, sin animar tráfico inferido ================= */
-.topology{height:100%;min-height:0;display:flex;flex-direction:column;gap:10px;overflow:auto;padding:0 2px 2px}
-.topology-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:var(--card)}
-.topology-head>div{display:flex;flex-direction:column;gap:3px}.topology-head .label{font-size:14px}.topology-head b{font-size:18px}
-.topology-head>small{font:13px var(--mono);color:var(--muted);text-align:right}
-.topology-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-content:start}
-.topology-node{min-width:0;padding:10px;border:1px solid var(--line);border-radius:13px;background:var(--card)}
-.topology-node>header{display:flex;align-items:center;gap:9px;padding:2px 4px 9px;border-bottom:1px solid var(--line)}
-.topology-node>header>.dot{flex:none}.topology-node>header>div{min-width:0;flex:1}.topology-node>header b{display:block;font-size:19px}.topology-node>header small{font:12px var(--mono);color:var(--muted)}
-.topology-count{font:12px var(--mono);color:var(--muted)}
-.topology-guests{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;padding-top:8px}
-.topology-guest{min-width:0;padding:8px;border:1px solid var(--line);border-radius:9px;background:var(--sunken)}
-.topology-guest-head{display:flex;align-items:center;gap:7px;min-width:0}.topology-guest-head .dot{flex:none}
-.topology-guest-head b{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}
-.topology-guest-head span{font:11px var(--mono);color:var(--muted);white-space:nowrap}
-.topology-guest>small{display:block;margin:4px 0 0 15px;font:11px var(--mono);color:var(--muted)}
-.topology-related{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0 0 14px}
-.topology-service{display:flex;align-items:center;gap:7px;padding:6px 5px;border-bottom:1px solid var(--line);font-size:12px}
-.topology-service>span{flex:1;min-width:0}.topology-service b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.topology-service small{display:block;color:var(--muted)}.topology-service em{font:11px var(--mono);color:var(--muted);font-style:normal}
-.topology-service-chip{display:inline-flex;align-items:center;gap:4px;padding:3px 6px;border:1px solid var(--line);border-radius:6px;font-size:10px;color:var(--soft)}
-.topology-service-chip .dot{width:6px;height:6px}.topology-service-chip small{color:var(--muted)}
-.topology-no-guests,.topology-empty{padding:12px;color:var(--muted);font-size:13px}
-.topology-unmatched{padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--card)}
-.topology-unmatched>div{display:flex;flex-wrap:wrap;gap:5px;margin-top:5px}
-.topology-empty h2{font-size:24px}.topology-empty p{color:var(--muted)}
-.topology .dot{animation:none}
-body.narrow .topology-grid{grid-template-columns:1fr}
+.topology{height:100%;min-height:0;display:flex;flex-direction:column;gap:8px;overflow:hidden;padding:0 2px 2px}
+.topology-head{height:42px;flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 14px}
+.topology-head>div{display:flex;align-items:baseline;gap:12px;min-width:0}.topology-head .label{font-size:18px}.topology-head b{font-size:20px;white-space:nowrap}
+.topology-head>small{font:16px var(--mono);color:var(--muted);text-align:right;white-space:nowrap}
+.spider-map{position:relative;flex:1;min-height:0;overflow:hidden;background:radial-gradient(ellipse at center,#17101f60 0,transparent 58%)}
+.spider-lines{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.spider-link{stroke:#686176;stroke-width:2.2;opacity:.72;vector-effect:non-scaling-stroke}
+.spider-link.is-live{stroke:#496f54;opacity:.8}.spider-link.is-off{stroke:var(--red);stroke-dasharray:7 7;opacity:.75}
+.spider-node{position:absolute;z-index:1;transform:translate(-50%,-50%);display:flex;align-items:center;justify-content:center;gap:7px;min-width:0;text-align:center;background:#101012eF;color:var(--text);box-shadow:0 4px 20px #000a}
+.spider-core{width:194px;height:88px;flex-direction:column;gap:4px;border:2px solid var(--brand);border-radius:50%;background:radial-gradient(ellipse,#25163a,#0b0b0d 75%);box-shadow:0 0 25px #8a2be244}
+.spider-core b{font:700 20px var(--mono);letter-spacing:1.5px;color:var(--accent-2)}.spider-core small{font:18px var(--mono);color:var(--muted)}
+.spider-hub{width:208px;height:92px;flex-direction:column;gap:4px;border:2px solid #3c7549;border-radius:50%;background:radial-gradient(ellipse,#14251a,#090b0a 76%)}
+.spider-hub.is-off{border-color:var(--red);background:radial-gradient(ellipse,#301311,#0d0909 76%)}
+.spider-hub>.dot{position:absolute;top:13px;right:28px;width:11px;height:11px}
+.spider-hub>b{font-size:21px;text-transform:uppercase;letter-spacing:.5px}.spider-hub>small{font:18px var(--mono);color:var(--muted)}
+.spider-hub>em{position:absolute;left:16px;top:12px;font:16px var(--mono);color:var(--dim);font-style:normal}
+.spider-check-count{font:16px var(--mono);color:var(--accent);white-space:nowrap}
+.spider-guest{width:204px;height:58px;padding:5px 12px 5px 15px;display:grid;grid-template-columns:11px minmax(0,1fr) auto;grid-template-rows:1fr 1fr;column-gap:7px;row-gap:0;border:1px solid #36343d;border-radius:999px;background:#111115f2}
+.spider-guest.is-off{border-color:#6a332f;background:#1a0f0ff2}
+.spider-guest>.dot{grid-row:1/3;width:9px;height:9px;align-self:center}
+.spider-guest>b{min-width:0;align-self:end;text-align:left;font-size:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.spider-guest>small{min-width:0;align-self:start;text-align:left;font:16px var(--mono);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.spider-guest>.spider-check-count{grid-column:3;grid-row:1/3;align-self:center;font-size:16px}
+.topology-empty{padding:12px;color:var(--muted);font-size:13px}.topology-empty h2{font-size:24px}.topology-empty p{color:var(--muted)}
+body.narrow .topology{overflow-y:auto;overscroll-behavior:contain}
+body.narrow .topology-head{height:auto;min-height:58px;align-items:flex-start;flex-direction:column;gap:4px;padding:7px 4px}
+body.narrow .topology-head>div{align-items:flex-start;flex-direction:column;gap:2px}
+body.narrow .topology-head b{white-space:normal}
+body.narrow .topology-head>small{white-space:normal;text-align:left}
+body.narrow .spider-map{height:980px;min-height:980px;flex:none}
 
 .net-board{height:100%;display:grid;grid-template-rows:136px minmax(0,1fr);gap:12px;min-width:0;min-height:0}
 .net-path{display:grid;grid-template-columns:minmax(0,1fr) 54px minmax(0,1fr) 54px minmax(0,1fr);align-items:stretch;min-width:0}
