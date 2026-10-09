@@ -338,7 +338,7 @@ button.card:active{border-color:var(--brand)}
 .sheet-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:16px 0}
 .sheet-grid div{background:var(--sunken);border:1px solid var(--line);border-radius:12px;padding:12px 14px;min-width:0}
 .sheet-grid b{display:block;font:500 24px var(--mono);margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.activity-detail-grid{grid-template-columns:repeat(4,minmax(0,1fr));max-height:52vh;overflow:auto}
+.activity-detail-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
 .activity-detail-note{padding:12px 14px;border-left:3px solid var(--blue);border-radius:4px 10px 10px 4px;background:#0e1822;color:#d4e4f5;font-size:18px;line-height:1.4;overflow-wrap:anywhere}
 .task-log-wrap{margin-top:14px}.task-log-wrap .sub{margin:6px 0}
 .task-log{max-height:150px;overflow:auto;margin:7px 0 0;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#09090b;color:#c7c7cc;font:14px/1.4 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
@@ -525,7 +525,7 @@ body.narrow .settings-footer{position:sticky;bottom:116px}
 body.narrow .screen-heading{height:auto;min-height:62px;flex-wrap:wrap;padding:8px 0}
 body.narrow .heading-slot{width:100%}
 body.narrow .confirm{grid-template-columns:1fr}
-body.narrow .activity-detail-grid{grid-template-columns:1fr 1fr;max-height:46vh}
+body.narrow .activity-detail-grid{grid-template-columns:1fr 1fr}
 body.narrow .activity-row{grid-template-columns:52px 100px minmax(0,1fr) 24px}
 body.narrow .activity-row .event-state{display:none}
 body.narrow .net-board{height:auto;grid-template-rows:auto auto}
