@@ -1,5 +1,5 @@
 /* Datos simulados con la misma forma que /api/status (WORKSHEET.md §4).
-   ?demo → todo bien · ?demo=alert → caídas, token rechazado y workflow fallido.
+   ?demo → todo bien · ?demo=alert → caídas, token rechazado, workflow fallido y presión de nodo.
    ?demo=vacio → integraciones sin configurar (para ver las pantallas de conexión). */
 (function () {
   'use strict';
@@ -109,8 +109,8 @@
           proxmox: integ({ latency: 38, guests,
             protected: [105, 200],
             latest_backup: { node: 'lab01', status: 'OK', starttime: now - 3600 * 17, upid: 'demo' },
-            nodes: [{ node: 'lab01', ip: '192.168.1.250', status: 'online', cpu: 0.11 + Math.random() * 0.05, maxcpu: 4, mem: 12 * GB, maxmem: 16 * GB, uptime: 86400 * 13 + 3600 * 23, network: { rx_rate: 72000, tx_rate: 33000, sampled_at: t0, source: 'Demo de diseño' } },
-              { node: 'sunny', ip: '192.168.1.200', status: 'online', cpu: 0.2 + Math.random() * 0.05, maxcpu: 4, mem: 28 * GB, maxmem: 30 * GB, uptime: 86400 * 19 + 3600 * 7, network: { rx_rate: 98000, tx_rate: 51000, sampled_at: t0, source: 'Demo de diseño' } }],
+            nodes: [{ node: 'lab01', ip: '192.168.1.250', status: 'online', cpu: alert ? 0.94 : 0.11 + Math.random() * 0.05, maxcpu: 4, mem: 12 * GB, maxmem: 16 * GB, uptime: 86400 * 13 + 3600 * 23, network: { rx_rate: 72000, tx_rate: 33000, sampled_at: t0, source: 'Demo de diseño' } },
+              { node: 'sunny', ip: '192.168.1.200', status: 'online', cpu: 0.2 + Math.random() * 0.05, maxcpu: 4, mem: 24 * GB, maxmem: 30 * GB, uptime: 86400 * 19 + 3600 * 7, network: { rx_rate: 98000, tx_rate: 51000, sampled_at: t0, source: 'Demo de diseño' } }],
             storage: [{ storage: 'truenas-proxmox-share', node: 'lab01', disk: 330 * GB, maxdisk: 940 * GB, shared: 1 }, { storage: 'local-lvm', node: 'sunny', disk: 190 * GB, maxdisk: 350 * GB, shared: 0 },
               { storage: 'local-lvm', node: 'lab01', disk: 70 * GB, maxdisk: 349 * GB, shared: 0 }] }),
           palendev: integ({ latency: 22, count: 50, stale_hours: 24, last_news: now - 3600 * (alert ? 30 : 3), last_blog: now - 86400 * 4,

@@ -65,6 +65,26 @@
   const level = (v, warn = 70, crit = 85) => v == null ? 'dim' : v >= crit ? 'error' : v >= warn ? 'warn' : 'ok';
   const levelColor = l => ({ ok: 'var(--accent)', warn: 'var(--amber)', error: 'var(--red)', dim: 'var(--dim)' }[l]);
 
+  /* Alerta global solo con telemetría válida de nodos en línea. CPU de Proxmox es 0..1;
+     memoria y disco son contadores en bytes. Un máximo ausente no genera falsos positivos. */
+  function saturatedNodes(data, threshold = 0.9) {
+    const nodes = data?.integrations?.proxmox?.data?.nodes || [];
+    const ratio = (used, max) => {
+      const n = Number(used), m = Number(max);
+      return Number.isFinite(n) && Number.isFinite(m) && m > 0 ? n / m : null;
+    };
+    return nodes.filter(node => node.status === 'online').map(node => {
+      const resources = [];
+      const cpu = ratio(node.cpu, 1);
+      const memory = ratio(node.mem, node.maxmem);
+      const disk = ratio(node.disk, node.maxdisk);
+      if (cpu != null && cpu >= threshold) resources.push('CPU');
+      if (memory != null && memory >= threshold) resources.push('memoria');
+      if (disk != null && disk >= threshold) resources.push('disco');
+      return resources.length ? { node: node.node, resources } : null;
+    }).filter(Boolean);
+  }
+
   /* Estados → texto y nivel (ok · warn · error · run) */
   const CHECK = {
     up: ['En línea', 'ok'], down: ['Caído', 'error'], auth: ['Sin permiso', 'warn'],
@@ -276,6 +296,7 @@
     clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 4000);
   };
 
+  Dash.saturatedNodes = saturatedNodes;
   Dash.util = { $, esc, clamp, bytes, rate, compact, number, duration, ago, time, clock12, toEpoch, level, levelColor, sparkline,
     checkText, checkLevel, runLevel, runText, setup };
   window.Dash = Dash;

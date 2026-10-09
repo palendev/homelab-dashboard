@@ -129,6 +129,12 @@
   /* ---------- datos ---------- */
   function paint(d) {
     Dash.data = d;
+    const saturated = Dash.saturatedNodes(d);
+    const app = $('#app');
+    app.classList.toggle('node-saturated', saturated.length > 0);
+    const pressure = saturated.map(n => `${n.node}: ${n.resources.join(', ')}`).join(' · ');
+    app.dataset.nodePressure = pressure;
+    app.title = pressure ? `Nodo saturado · ${pressure}` : '';
     Dash.applySettings(d.settings);
     const tab = Dash.tabs.find(t => t.id === Dash.current);
     if (tab) { tab.render(d, tab.el); heading(tab); }
