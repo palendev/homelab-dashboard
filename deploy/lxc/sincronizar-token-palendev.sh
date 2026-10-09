@@ -13,10 +13,13 @@ CMS_KEY="${PALEN_SSH_KEY:-$HOME/.ssh/palen_news_ed25519}"
 [[ -r "$CT_KEY" ]] || { echo "No encuentro la llave del CT: $CT_KEY" >&2; exit 1; }
 [[ -r "$CMS_KEY" ]] || { echo "No encuentro la llave de palen: $CMS_KEY" >&2; exit 1; }
 
-echo "Se pedirá la contraseña de sudo de jordan en el CT 111; el token no se mostrará."
-TOKEN="$(ssh -tt -i "$CT_KEY" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
-  -o ConnectTimeout=8 "$CT_USER@$CT_HOST" \
-  'sudo awk -F= '\''$1 == "PALENDEV_PANEL_TOKEN" { sub(/^[^=]*=/, ""); print; exit }'\'' /etc/homelab-panel/secrets.env' | tr -d '\r')"
+printf 'Contraseña sudo de jordan en CT 111 (no se mostrará): ' >/dev/tty
+IFS= read -r -s SUDOPASS </dev/tty
+printf '\n' >/dev/tty
+TOKEN="$(printf '%s\n' "$SUDOPASS" | ssh -T -i "$CT_KEY" -o IdentitiesOnly=yes \
+  -o StrictHostKeyChecking=yes -o ConnectTimeout=8 "$CT_USER@$CT_HOST" \
+  'sudo -S -p "" awk -F= '\''$1 == "PALENDEV_PANEL_TOKEN" { sub(/^[^=]*=/, ""); print; exit }'\'' /etc/homelab-panel/secrets.env' | tr -d '\r')"
+unset SUDOPASS
 [[ -n "$TOKEN" && "$TOKEN" != *$'\n'* ]] || { echo "No pude leer PALENDEV_PANEL_TOKEN del CT." >&2; exit 1; }
 
 printf '%s' "$TOKEN" | ssh -i "$CMS_KEY" -o BatchMode=yes -o IdentitiesOnly=yes \
