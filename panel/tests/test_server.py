@@ -217,6 +217,21 @@ class CheckTests(unittest.TestCase):
 
 
 class IntegrationTests(unittest.TestCase):
+    def test_opnsense_interface_counters_become_real_rates(self):
+        integration = server.OPNsense()
+        payloads = [
+            {"interfaces": {"wan": {"inbytes": 1000, "outbytes": 500, "name": "WAN"}}},
+            {"interfaces": {"wan": {"inbytes": 6000, "outbytes": 1500, "name": "WAN"}}},
+        ]
+        with patch.object(server, "http_json", side_effect=[(200, payloads[0], 2), (200, payloads[1], 2)]) as request, \
+             patch.object(server.time, "monotonic", side_effect=[10.0, 15.0]):
+            first = integration.fetch({"url": "https://192.168.1.1", "key": "read-key", "secret": "read-secret"})
+            second = integration.fetch({"url": "https://192.168.1.1", "key": "read-key", "secret": "read-secret"})
+        self.assertIsNone(first["interfaces"][0]["rx_rate"])
+        self.assertEqual((second["interfaces"][0]["rx_rate"], second["interfaces"][0]["tx_rate"]), (1000, 200))
+        self.assertEqual(request.call_args.args[0], "https://192.168.1.1/api/diagnostics/traffic/interface")
+        self.assertEqual(request.call_args.args[1]["Authorization"], "Basic cmVhZC1rZXk6cmVhZC1zZWNyZXQ=")
+
     def test_proxmox_rrd_and_missing_ip_queries_are_rate_limited(self):
         pve = server.Proxmox()
         resources = [
@@ -406,7 +421,7 @@ class ApiTests(unittest.TestCase):
             self.assertIn(key, data)
         for key in ("page", "api", "server", "net", "last_check", "interval"):
             self.assertIn(key, data["summary"])
-        self.assertEqual(set(data["integrations"]), {"proxmox", "github", "youtube", "palendev"})
+        self.assertEqual(set(data["integrations"]), {"proxmox", "opnsense", "github", "youtube", "palendev"})
         self.assertIn("network", data)
 
     def test_static_and_private_files(self):

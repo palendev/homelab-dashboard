@@ -76,11 +76,22 @@ Se comprueba todo en paralelo cada 30 s (`PANEL_CHECK_INTERVAL`). Los cambios en
 
 ```json
 "proxmox": {"url": "${PROXMOX_URL}", "token": "${PROXMOX_TOKEN}", "verify_tls": false},
+"opnsense": {"url": "https://192.168.1.1", "key": "${OPNSENSE_API_KEY}", "secret": "${OPNSENSE_API_SECRET}", "verify_tls": true},
 "github":  {"token": "${GITHUB_TOKEN}", "repos": ["palendev/sistema-jmts", "palendev/jmts-web"]},
 "youtube": {"api_key": "${YOUTUBE_API_KEY}", "channel": "@JordanTechRD"}
 ```
 
 Cada integración se consulta con su intervalo local. Las pestañas GitHub, YouTube y palen.dev permanecen visibles. YouTube está habilitado a solicitud de Jordan y consulta Google cada 30 min; requiere salida a Internet. Las demás integraciones externas apagadas muestran pasos de conexión sin consultar esos servicios.
+
+#### OPNsense (solo LAN)
+
+La pestaña Red lee `GET https://192.168.1.1/api/diagnostics/traffic/interface` cada 5 segundos y calcula RX/TX a partir de dos lecturas consecutivas. Usa Basic Auth con una llave local de solo lectura y verifica TLS. Desde la raíz del repositorio, ejecuta `bash deploy/lxc/configurar-opnsense.sh`: el asistente pide key, secret, certificado CA opcional y la contraseña sudo del usuario `jordan` en el CT. Ningún valor se imprime ni queda en Git. Si OPNsense usa una CA propia, proporciona el certificado PEM exportado desde OPNsense; el script lo instala en el almacén local de confianza del CT. El panel no desactiva la comprobación TLS.
+
+La API de interfaces mide el tráfico agregado de cada interfaz de OPNsense; para conocer el tráfico individual de PC/Raspberry se requiere NetFlow/Insight. PC y Raspberry muestran las tasas de sus agentes LAN.
+
+#### Workflows del HomeLab
+
+La pestaña Workflows presenta la topología actual de Proxmox (nodos y guests) y asocia checks configurados cuando coinciden con una IP observada. Un check cuya URL va por NPM y que tiene una cabecera `Host` se etiqueta como servicio detrás de NPM. Los checks sin IP coincidente quedan en un grupo aparte; no se infieren dependencias que Proxmox/configuración no demuestran.
 
 ### Activar la API del canal
 

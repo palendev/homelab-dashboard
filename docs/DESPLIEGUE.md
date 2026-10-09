@@ -53,14 +53,17 @@ journalctl -u homelab-panel -f           # registro en vivo
 | Secreto | De dónde sale | Lo usa |
 |---|---|---|
 | `PROXMOX_URL`, `PROXMOX_TOKEN` | Los pone `crear-lxc.sh` (`https://192.168.1.250:8006`) | Pestaña Servidores, check oculto "Proxmox API" |
+| `OPNSENSE_API_KEY`, `OPNSENSE_API_SECRET` | Llave de solo lectura del usuario OPNsense, Diagnostics → Traffic | Pestaña Red, tasas por interfaz |
 | `API_WEB_TOKEN` | `.env` del Sistema en la VM 105 (`~/jmts/sistema-jmts/.env`) | API "Sistema · API web" |
 | `AGENTE_TOKEN` | Mismo `.env` | API "Sistema · agente de impresión" |
-| `GITHUB_TOKEN` (opcional, necesita Internet) | GitHub → token de grano fino, repos del panel, **Actions: Read-only** + Metadata | Pestaña Workflows, check "GitHub API" |
+| `GITHUB_TOKEN` (opcional, necesita Internet) | GitHub → token de grano fino, repos privados y **Actions: Read-only** + Metadata | Integración auxiliar apagada; Workflows representa la topología del HomeLab |
 | `YOUTUBE_API_KEY` | API key de Google para **YouTube Data API v3** (necesita salida a Internet desde el LXC) | Pestaña Canal · JordanTechRD |
 
 La VM 105 solo acepta el puerto 3000 desde `192.168.1.0/24` (ufw). El CT está en esa red, así que las APIs del Sistema se pueden comprobar por IP local.
 
 La **pantalla Ajustes → Conexiones** del panel dice qué integración funciona, cuál falta y por qué (token rechazado, sin permiso, falta el secreto…).
+
+Para cargar la API de OPNsense desde tu PC, en la raíz del repositorio ejecuta `bash deploy/lxc/configurar-opnsense.sh`. Solicita la key y el secret sin mostrarlos, la ruta al certificado CA local (opcional) y el sudo de `jordan` en el CT. Los valores viajan cifrados por SSH en stdin, quedan en `/etc/homelab-panel/secrets.env` con permisos 600 y se reinicia el panel. No pegues credenciales en el chat. La API oficial de interfaces entrega contadores agregados por interfaz; las tasas se calculan al comparar sondeos sucesivos.
 
 ## 3. Preparar la mini PC (cuando llegue)
 

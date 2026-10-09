@@ -429,6 +429,34 @@ body.mid .cgrid{grid-template-columns:repeat(3,minmax(0,1fr))}
 body.mid .activity-page{grid-template-columns:330px minmax(0,1fr) 290px}
 
 /* ================= RED · telemetría observada, sin animar tráfico inferido ================= */
+.topology{height:100%;min-height:0;display:flex;flex-direction:column;gap:10px;overflow:auto;padding:0 2px 2px}
+.topology-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+.topology-head>div{display:flex;flex-direction:column;gap:3px}.topology-head .label{font-size:14px}.topology-head b{font-size:18px}
+.topology-head>small{font:13px var(--mono);color:var(--muted);text-align:right}
+.topology-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-content:start}
+.topology-node{min-width:0;padding:10px;border:1px solid var(--line);border-radius:13px;background:var(--card)}
+.topology-node>header{display:flex;align-items:center;gap:9px;padding:2px 4px 9px;border-bottom:1px solid var(--line)}
+.topology-node>header>.dot{flex:none}.topology-node>header>div{min-width:0;flex:1}.topology-node>header b{display:block;font-size:19px}.topology-node>header small{font:12px var(--mono);color:var(--muted)}
+.topology-count{font:12px var(--mono);color:var(--muted)}
+.topology-guests{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;padding-top:8px}
+.topology-guest{min-width:0;padding:8px;border:1px solid var(--line);border-radius:9px;background:var(--sunken)}
+.topology-guest-head{display:flex;align-items:center;gap:7px;min-width:0}.topology-guest-head .dot{flex:none}
+.topology-guest-head b{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}
+.topology-guest-head span{font:11px var(--mono);color:var(--muted);white-space:nowrap}
+.topology-guest>small{display:block;margin:4px 0 0 15px;font:11px var(--mono);color:var(--muted)}
+.topology-related{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0 0 14px}
+.topology-service{display:flex;align-items:center;gap:7px;padding:6px 5px;border-bottom:1px solid var(--line);font-size:12px}
+.topology-service>span{flex:1;min-width:0}.topology-service b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.topology-service small{display:block;color:var(--muted)}.topology-service em{font:11px var(--mono);color:var(--muted);font-style:normal}
+.topology-service-chip{display:inline-flex;align-items:center;gap:4px;padding:3px 6px;border:1px solid var(--line);border-radius:6px;font-size:10px;color:var(--soft)}
+.topology-service-chip .dot{width:6px;height:6px}.topology-service-chip small{color:var(--muted)}
+.topology-no-guests,.topology-empty{padding:12px;color:var(--muted);font-size:13px}
+.topology-unmatched{padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--card)}
+.topology-unmatched>div{display:flex;flex-wrap:wrap;gap:5px;margin-top:5px}
+.topology-empty h2{font-size:24px}.topology-empty p{color:var(--muted)}
+.topology .dot{animation:none}
+body.narrow .topology-grid{grid-template-columns:1fr}
+
 .net-board{height:100%;display:grid;grid-template-rows:136px minmax(0,1fr);gap:12px;min-width:0;min-height:0}
 .net-path{display:grid;grid-template-columns:minmax(0,1fr) 54px minmax(0,1fr) 54px minmax(0,1fr);align-items:stretch;min-width:0}
 .net-hop{display:flex;align-items:center;gap:16px;padding:14px 18px;min-width:0}

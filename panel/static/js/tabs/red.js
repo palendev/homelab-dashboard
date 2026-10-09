@@ -30,15 +30,20 @@
       const pve = d.integrations.proxmox?.data;
       const guests = pve?.guests || [], nodes = pve?.nodes || [];
       const firewall = network.firewall || {}, isp = network.isp || {};
+      const opnsense = d.integrations.opnsense || {};
+      const opnsenseInterfaces = opnsense.data?.interfaces || [];
       const raspberry = checks.find(c => c.id === 'raspi-adguard')?.metrics?.network || null;
       const jordanPc = checks.find(c => c.id === 'jordan-pc')?.metrics?.network || null;
-      const opnsenseTraffic = firewall.network || null;
       const lanIp = firewall.lan_ip || firewall.ip;
       const latency = firewallCheck?.latency == null ? Dash.util.checkText(firewallCheck?.status || 'unknown') : `${firewallCheck.latency} ms`;
       const body = el.querySelector('[data-k="body"]');
 
       const devices = [
-        { id: 'opnsense', name: firewall.name || 'OPNsense', detail: firewall.ip || 'Gateway LAN', network: opnsenseTraffic, status: firewallCheck?.status || 'unknown' },
+        ...(opnsenseInterfaces.length ? opnsenseInterfaces.map(iface => ({
+          id: `opnsense-${iface.id}`, name: `OPNsense · ${iface.name}`, detail: `Interfaz ${iface.id}`,
+          network: iface.rx_rate == null || iface.tx_rate == null ? null : { ...iface, source: iface.source },
+          status: opnsense.ok ? 'online' : 'unknown',
+        })) : [{ id: 'opnsense', name: firewall.name || 'OPNsense', detail: firewall.ip || 'Gateway LAN', network: null, status: firewallCheck?.status || 'unknown' }]),
         ...(network.devices || []).map(dev => ({ id: dev.id, name: dev.name,
           detail: dev.ip ? `Detectado · ${dev.ip}` : 'No visto en la tabla ARP',
           network: dev.network || (dev.id === 'raspberry-pi' ? raspberry : dev.id === 'jordan-pc' ? jordanPc : null), status: dev.observed ? 'online' : 'unknown' })),
@@ -51,13 +56,13 @@
       const trafficRows = devices.map(x => {
         const n = x.network, known = n && Number.isFinite(n.rx_rate) && Number.isFinite(n.tx_rate);
         const rx = known ? Math.max(0, n.rx_rate) : null, tx = known ? Math.max(0, n.tx_rate) : null;
-        const source = n?.source || (x.id.startsWith('guest-') && x.status !== 'running' ? 'VM/LXC apagado' : x.id.startsWith('guest-') || x.id.startsWith('node-') ? 'Sin contador disponible' : x.id === 'opnsense' ? 'Sin contadores autenticados de interfaz' : x.id === 'jordan-pc' ? 'El CT no alcanza el agente local en TCP/9123; revisa UFW' : 'ARP identifica el equipo, no mide bytes');
+        const source = n?.source || (x.id.startsWith('guest-') && x.status !== 'running' ? 'VM/LXC apagado' : x.id.startsWith('guest-') || x.id.startsWith('node-') ? 'Sin contador disponible' : x.id === 'opnsense' ? opnsense.error || 'API de solo lectura pendiente' : x.id === 'jordan-pc' ? 'Agente local · métricas disponibles solo cuando responde TCP/9123' : 'ARP identifica el equipo, no mide bytes');
         const dot = x.status === 'running' || x.status === 'online' || x.status === 'up' ? 'ok' : x.status === 'unknown' ? '' : 'error';
         return `<div class="traffic-row" title="${esc(source)}">
           <span class="traffic-device"><i class="dot ${dot}"></i><b>${esc(x.name)}</b><small>${esc(x.detail)}</small></span>
           ${known ? `<span class="traffic-meter"><i class="rx" style="width:${Math.min(100, rx / maxRate * 100)}%"></i><i class="tx" style="width:${Math.min(100, tx / maxRate * 100)}%"></i></span>
             <span class="traffic-values"><b>↓ ${rate(rx)}</b><b>↑ ${rate(tx)}</b></span>`
-            : `<span class="traffic-missing">${x.id === 'jordan-pc' ? 'Acceso pendiente · TCP/9123' : x.status === 'running' || x.status === 'online' || x.status === 'up' ? 'Sin lectura de tráfico' : 'Sin equipo en línea'}</span>`}
+            : `<span class="traffic-missing">${x.id === 'jordan-pc' && !n ? 'Sin tasa del agente' : x.id === 'opnsense' ? 'Sin lectura de API' : x.status === 'running' || x.status === 'online' || x.status === 'up' ? 'Esperando segunda muestra' : 'Sin equipo en línea'}</span>`}
         </div>`;
       }).join('');
       const covered = devices.filter(x => x.network?.source).length;
@@ -93,7 +98,7 @@
           <article class="card net-gaps">
             <div class="net-card-head"><div><span class="label">Origen y cobertura</span><b>Mediciones reales</b></div><i class="live-mark" title="Frecuencia del sondeo de checks; Proxmox RRD promedia 1 min"><i></i>cada ${Number(d.summary?.interval) || 30} s</i></div>
             <div class="net-gap"><i>${I.server}</i><span><b>VMs, LXC y nodos</b><small>Contadores Proxmox; RRD del nodo promedia 1 min.</small></span></div>
-            <div class="net-gap"><i>${I.shield}</i><span><b>OPNsense · PC · Raspberry</b><small>${[jordanPc && 'PC', raspberry && 'Raspberry'].filter(Boolean).join(' y ') || 'PC y Raspberry'}: contadores de interfaz. OPNsense requiere API de lectura o NetFlow/Insight.</small></span></div>
+            <div class="net-gap"><i>${I.shield}</i><span><b>OPNsense · PC · Raspberry</b><small>${opnsense.ok ? `OPNsense API: ${opnsenseInterfaces.length} interfaces; ` : 'OPNsense API pendiente; '}${[jordanPc && 'PC', raspberry && 'Raspberry'].filter(Boolean).join(' y ') || 'PC y Raspberry'}: tasas del agente local.</small></span></div>
             <div class="net-gap"><i>${I.globe}</i><span><b>WAN</b><small>${firewall.wan_ip ? `IP ${esc(firewall.wan_ip)}` : 'Sin contador WAN disponible'}</small></span></div>
           </article>
         </section>`;

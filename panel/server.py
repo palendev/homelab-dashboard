@@ -16,6 +16,7 @@ del entorno o de secrets.env. El contrato de la API está en WORKSHEET.md §4.
 from __future__ import annotations
 
 import json
+import base64
 import hmac
 import ipaddress
 import os
@@ -203,20 +204,20 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def opener(verify_tls):
+def opener(verify_tls, ca_file=None):
     # Proxmox, TrueNAS, NPM… suelen usar certificados autofirmados en la LAN.
-    context = None if verify_tls else ssl._create_unverified_context()
+    context = (ssl.create_default_context(cafile=ca_file) if ca_file else ssl.create_default_context()) if verify_tls else ssl._create_unverified_context()
     return build_opener(NoRedirect(), HTTPSHandler(context=context))
 
 
-def http(url, headers=None, verify_tls=True, timeout=CHECK_TIMEOUT, method="GET"):
+def http(url, headers=None, verify_tls=True, timeout=CHECK_TIMEOUT, method="GET", ca_file=None):
     """Devuelve (código, cuerpo_bytes, ms). Lanza URLError/OSError si no hay respuesta.
 
     Una cabecera "Host" permite probar un dominio por la IP local de NPM sin DNS ni Internet."""
     req = Request(url, headers={"User-Agent": USER_AGENT, **(headers or {})}, method=method)
     start = time.monotonic()
     try:
-        with opener(verify_tls).open(req, timeout=timeout) as response:
+        with opener(verify_tls, ca_file).open(req, timeout=timeout) as response:
             body = response.read(512 * 1024)
             code = response.status
     except HTTPError as error:
@@ -228,8 +229,8 @@ def http(url, headers=None, verify_tls=True, timeout=CHECK_TIMEOUT, method="GET"
     return code, body, round((time.monotonic() - start) * 1000)
 
 
-def http_json(url, headers=None, verify_tls=True, timeout=10):
-    code, body, ms = http(url, headers, verify_tls, timeout)
+def http_json(url, headers=None, verify_tls=True, timeout=10, ca_file=None):
+    code, body, ms = http(url, headers, verify_tls, timeout, ca_file=ca_file)
     try:
         data = json.loads(body or b"null")
     except ValueError:
@@ -982,6 +983,64 @@ class Proxmox(Integration):
         return [str(row.get("t", "")) for row in rows if isinstance(row, dict) and row.get("t") is not None][-100:]
 
 
+class OPNsense(Integration):
+    key, interval = "opnsense", 5
+
+    def __init__(self):
+        super().__init__()
+        self.previous = {}
+
+    def settings(self):
+        cfg = super().settings()
+        if not cfg:
+            return None
+        key, missing_key = expand(cfg.get("key", ""))
+        secret, missing_secret = expand(cfg.get("secret", ""))
+        return cfg if key and secret and not missing_key and not missing_secret else None
+
+    def fetch(self, cfg):
+        key, secret = require(cfg, "key", "secret")
+        base = str(cfg.get("url") or "https://192.168.1.1").rstrip("/")
+        ca_file = str(cfg.get("ca_file") or "").strip() or None
+        verify_tls = cfg.get("verify_tls", True) is not False
+        auth = base64.b64encode(f"{key}:{secret}".encode()).decode()
+        try:
+            code, response, _ = http_json(f"{base}/api/diagnostics/traffic/interface",
+                {"Authorization": f"Basic {auth}"}, verify_tls, timeout=5, ca_file=ca_file)
+        except (URLError, OSError, TimeoutError, ssl.SSLError) as error:
+            raise IntegrationError(f"No se pudo consultar OPNsense: {getattr(error, 'reason', error)}",
+                "Vuelve a ejecutar deploy/lxc/configurar-opnsense.sh y proporciona el certificado CA local; no se omite la validación TLS.") from error
+        if code in (401, 403):
+            raise IntegrationError(f"OPNsense rechazó la API (HTTP {code})", "Comprueba que el usuario de la llave tenga permiso de solo lectura para Diagnostics → Traffic.")
+        if code != 200 or not isinstance(response, dict):
+            raise IntegrationError(f"OPNsense devolvió HTTP {code} o una respuesta no válida")
+        now = time.monotonic()
+        interfaces = response.get("interfaces") if isinstance(response.get("interfaces"), dict) else {}
+        measured = []
+        next_previous = {}
+        for interface_id, item in interfaces.items():
+            if not isinstance(item, dict):
+                continue
+            try:
+                rx, tx = int(item["inbytes"]), int(item["outbytes"])
+            except (KeyError, TypeError, ValueError, OverflowError):
+                continue
+            previous = self.previous.get(interface_id)
+            metric = {"id": str(interface_id), "name": str(item.get("name") or interface_id), "rx_rate": None, "tx_rate": None,
+                      "source": "OPNsense API · contadores de interfaz"}
+            if previous:
+                elapsed = now - previous[0]
+                if elapsed > 0 and rx >= previous[1] and tx >= previous[2]:
+                    metric["rx_rate"] = round((rx - previous[1]) / elapsed)
+                    metric["tx_rate"] = round((tx - previous[2]) / elapsed)
+            next_previous[interface_id] = (now, rx, tx)
+            measured.append(metric)
+        self.previous = next_previous
+        if not measured:
+            raise IntegrationError("OPNsense no devolvió contadores de interfaces activas")
+        return {"interfaces": measured, "sampled_at": response.get("time")}
+
+
 class GitHub(Integration):
     key, interval = "github", 120
 
@@ -1177,7 +1236,7 @@ class PalenDev(Integration):
                 "stale_hours": int(cfg.get("stale_hours", 24)), "cms": cms, "cms_error": cms_error}
 
 
-INTEGRATIONS = [Proxmox(), GitHub(), YouTube(), PalenDev()]
+INTEGRATIONS = [Proxmox(), OPNsense(), GitHub(), YouTube(), PalenDev()]
 BOOT_TIME = boot_time()
 ACTION_LOCK = threading.Lock()
 ACTION_SESSIONS = {}
