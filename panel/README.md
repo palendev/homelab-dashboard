@@ -51,12 +51,12 @@ En producción la configuración vive en `/etc/homelab-panel/` (ver [`../docs/DE
 
 ### Todo local
 
-El panel funciona sin Internet. Las comprobaciones van por la LAN:
+Las comprobaciones del homelab funcionan sin Internet y van por la LAN. Solo los datos del canal YouTube requieren salida a Google APIs:
 
 - **Dominios** (`jmfideliza.com`, `sistema.jmtranscendsolutions.com`…): a Nginx Proxy Manager LXC 108 `http://192.168.1.221/` con la cabecera `"Host": "dominio"`. Así se prueban NPM y el backend sin DNS.
 - **Backends**: directo por IP y puerto (VM 105 `192.168.1.242`, VM 200 `192.168.1.251`, LAB01 `192.168.1.250`).
 - **Redirecciones**: no se siguen. Un 301/302 hacia el dominio público cuenta como respuesta del servicio local.
-- **Externo**: GitHub y YouTube necesitan Internet. Van en el grupo `Externas (Internet)`. El check `internet` (`http://1.1.1.1/`) detecta si se cae la salida. En ese caso Inicio muestra un único aviso, "Sin Internet", y lo externo queda en pausa sin contar como caída.
+- **YouTube**: la consulta de Google Data API necesita Internet. Si se corta la salida, el resto del panel local sigue funcionando.
 - Fuentes, iconos y logo van dentro del panel: la mini PC no descarga nada de fuera.
 
 Estados:
@@ -80,7 +80,47 @@ Se comprueba todo en paralelo cada 30 s (`PANEL_CHECK_INTERVAL`). Los cambios en
 "youtube": {"api_key": "${YOUTUBE_API_KEY}", "channel": "@JordanTechRD"}
 ```
 
-Cada integración se consulta con su intervalo local. Las pestañas GitHub, YouTube y palen.dev permanecen visibles; si una integración no está habilitada o configurada, su pestaña muestra el estado y los pasos para conectarla sin consultar el servicio externo.
+Cada integración se consulta con su intervalo local. Las pestañas GitHub, YouTube y palen.dev permanecen visibles. YouTube está habilitado a solicitud de Jordan y consulta Google cada 30 min; requiere salida a Internet. Las demás integraciones externas apagadas muestran pasos de conexión sin consultar esos servicios.
+
+### Activar la API del canal
+
+La clave de Google se guarda en `/etc/homelab-panel/secrets.env`. En el LXC, ejecuta el bloque siguiente: `getpass` la pide sin mostrarla ni incluirla en el historial. `config.lab.json` ya habilita YouTube y usa `@JordanTechRD`.
+
+```sh
+sudo python3 - <<'PY'
+from getpass import getpass
+from pathlib import Path
+import grp, os
+
+p = Path('/etc/homelab-panel/secrets.env')
+key = getpass('Pega la API key de YouTube (entrada oculta): ').strip()
+if not key or '\n' in key:
+    raise SystemExit('Clave vacía o no válida; no se cambió el archivo.')
+lines = p.read_text().splitlines() if p.exists() else []
+lines = [line for line in lines if not line.startswith('YOUTUBE_API_KEY=')]
+lines.append('YOUTUBE_API_KEY=' + key)
+tmp = p.with_name('.secrets.env.tmp')
+tmp.write_text('\n'.join(lines) + '\n')
+os.chown(tmp, 0, grp.getgrnam('homelab-panel').gr_gid)
+os.chmod(tmp, 0o640)
+os.replace(tmp, p)
+print('Clave guardada; el valor no se muestra.')
+PY
+sudo systemctl restart homelab-panel
+curl -fsS http://127.0.0.1:8080/api/status | python3 -c 'import json,sys; d=json.load(sys.stdin)["integrations"]["youtube"]; print("YouTube:", "OK" if d.get("ok") else d.get("error") or "consultando", "· canal", (d.get("data") or {}).get("title", "sin datos"))'
+```
+
+### CPU/RAM de la Raspberry Pi
+
+`deploy/raspi/instalar-metricas.sh` instala un agente Python estándar de solo lectura, limitado a responder al LXC `192.168.1.30` en la LAN. Desde el equipo con el repositorio, copia e instálalo (cambia `jordan` por el usuario SSH de la Pi si es distinto):
+
+```sh
+ssh jordan@192.168.1.45 'mkdir -p /tmp/raspi-metrics-install'
+scp deploy/raspi/metrics-agent.py deploy/raspi/raspi-metrics.service deploy/raspi/instalar-metricas.sh jordan@192.168.1.45:/tmp/raspi-metrics-install/
+ssh -t jordan@192.168.1.45 'sudo sh /tmp/raspi-metrics-install/instalar-metricas.sh'
+```
+
+En Servidores se mostrarán CPU y RAM cuando llegue esa telemetría; mientras no esté instalado o responda, aparece «Sin telemetría de CPU/RAM».
 
 ### secrets.env
 

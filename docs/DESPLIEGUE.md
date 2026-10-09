@@ -15,7 +15,7 @@
                                                      (táctil + alimentación)
 ```
 
-**Todo es local.** El LXC comprueba los servicios por la LAN (NPM LXC 108 `192.168.1.221` con cabecera `Host`, y las VMs por IP). La mini PC solo habla con el LXC. No necesita Internet. GitHub y YouTube son opcionales y vienen apagados.
+**El homelab es local.** El LXC comprueba los servicios por la LAN (NPM LXC 108 `192.168.1.221` con cabecera `Host`, y las VMs por IP). La mini PC solo habla con el LXC. YouTube está habilitado a solicitud de Jordan y necesita salida del LXC a Google APIs; GitHub sigue apagado.
 
 El panel (servidor y datos) vive en el **LXC**: se puede probar desde cualquier navegador de la red antes de que llegue la mini PC. La mini PC solo abre el navegador a pantalla completa.
 
@@ -56,7 +56,7 @@ journalctl -u homelab-panel -f           # registro en vivo
 | `API_WEB_TOKEN` | `.env` del Sistema en la VM 105 (`~/jmts/sistema-jmts/.env`) | API "Sistema · API web" |
 | `AGENTE_TOKEN` | Mismo `.env` | API "Sistema · agente de impresión" |
 | `GITHUB_TOKEN` (opcional, necesita Internet) | GitHub → token de grano fino, repos del panel, **Actions: Read-only** + Metadata | Pestaña Workflows, check "GitHub API" |
-| `YOUTUBE_API_KEY` | Opcional (necesita Internet, apagado por defecto). API key de Google para **YouTube Data API v3** | Pestaña Canal, check "YouTube Data API" |
+| `YOUTUBE_API_KEY` | API key de Google para **YouTube Data API v3** (necesita salida a Internet desde el LXC) | Pestaña Canal · JordanTechRD |
 
 La VM 105 solo acepta el puerto 3000 desde `192.168.1.0/24` (ufw). El CT está en esa red, así que las APIs del Sistema se pueden comprobar por IP local.
 

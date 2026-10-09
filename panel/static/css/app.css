@@ -195,6 +195,12 @@ button.card:active{border-color:var(--brand)}
 .node-state.off{color:var(--red)}
 .node.server .kv{margin-top:14px;font-size:17px;color:#c7c7cc}
 .node.server .kv span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.node.server .node-head h2{font-size:21px}
+.node.server .server-check{margin:10px 0 0;display:flex;justify-content:space-between;gap:8px;font-size:14px}
+.node.server .nbar{margin-top:10px}
+.node.server .nbar .kv{display:flex;justify-content:space-between;gap:6px;font-size:16px;margin:0 0 6px;color:#e9e9ee}
+.node.server .nbar .kv span:last-child{white-space:nowrap}
+.metrics-empty{margin-top:12px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;color:var(--soft);font-size:14px}
 .nbar{margin-top:16px}
 .nbar .kv{display:flex;justify-content:space-between;font-size:20px;color:#e9e9ee;margin-bottom:9px}
 .uptime{display:flex;align-items:center;gap:16px;margin-top:18px;padding-top:16px;border-top:1px solid var(--line)}

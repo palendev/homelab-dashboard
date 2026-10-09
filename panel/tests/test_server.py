@@ -134,6 +134,17 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual((checks[0]["os"], checks[0]["ip"]), ("Debian 12", "192.168.1.60"))
         self.assertEqual([c["hidden"] for c in checks], [False, True])
 
+    def test_server_metrics_are_lan_only_and_validated(self):
+        payload = {"cpu_percent": 37.2, "memory_total": 1024, "memory_used": 512, "sampled_at": 123}
+        with patch.object(server, "http_json", return_value=(200, payload, 5)) as request:
+            result = server.read_server_metrics({"kind": "server", "metrics_url": "http://192.168.1.45:9123/metrics"})
+        self.assertEqual(result, {"cpu_percent": 37.2, "memory_total": 1024, "memory_used": 512,
+                                  "memory_percent": 50.0, "sampled_at": 123})
+        request.assert_called_once()
+        with patch.object(server, "http_json") as request:
+            self.assertIsNone(server.read_server_metrics({"kind": "server", "metrics_url": "http://example.com/metrics"}))
+        request.assert_not_called()
+
     def test_expand_reports_missing(self):
         os.environ["PANEL_TEST_OK"] = "x"
         self.assertEqual(server.expand("a${PANEL_TEST_OK}b"), ("axb", []))

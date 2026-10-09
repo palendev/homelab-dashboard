@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import hmac
+import ipaddress
 import os
 import re
 import secrets
@@ -557,6 +558,36 @@ def run_check(check):
     return ("up" if code < 500 else "down"), ms, code, "" if code < 500 else f"HTTP {code}"
 
 
+def read_server_metrics(check):
+    """Lee métricas opcionales solo de un endpoint HTTP dentro de la LAN 192.168.1.0/24."""
+    url = check.get("metrics_url")
+    if not url or check.get("kind") != "server":
+        return None
+    try:
+        parts = urlsplit(url)
+        address = ipaddress.ip_address(parts.hostname or "")
+        if (parts.scheme != "http" or address not in ipaddress.ip_network("192.168.1.0/24")
+                or parts.username or parts.password):
+            return None
+        code, data, _ = http_json(url, timeout=2)
+        if code != 200 or not isinstance(data, dict):
+            return None
+        cpu = float(data["cpu_percent"])
+        total = int(data["memory_total"])
+        used = int(data["memory_used"])
+        if not (0 <= cpu <= 100 and total > 0 and 0 <= used <= total):
+            return None
+        return {"cpu_percent": round(cpu, 1), "memory_total": total, "memory_used": used,
+                "memory_percent": round(used / total * 100, 1), "sampled_at": int(data.get("sampled_at", time.time()))}
+    except (KeyError, TypeError, ValueError, OSError, URLError, TimeoutError):
+        return None
+
+
+def run_check_bundle(check):
+    """Comprueba disponibilidad y, opcionalmente, recoge telemetría de un servidor LAN."""
+    return run_check(check), read_server_metrics(check)
+
+
 class CheckMonitor(threading.Thread):
     def __init__(self):
         super().__init__(daemon=True, name="checks")
@@ -570,11 +601,11 @@ class CheckMonitor(threading.Thread):
         with self.lock:
             self.running = True
         with ThreadPoolExecutor(max_workers=max(1, min(16, len(checks)))) as pool:
-            results = list(pool.map(run_check, checks)) if checks else []
+            results = list(pool.map(run_check_bundle, checks)) if checks else []
         ts = time.time()
         with self.lock:
             known = set()
-            for check, (status, latency, code, detail) in zip(checks, results):
+            for check, ((status, latency, code, detail), metrics) in zip(checks, results):
                 cid = check["id"]
                 known.add(cid)
                 previous = self.state.get(cid, {})
@@ -589,10 +620,10 @@ class CheckMonitor(threading.Thread):
                     STORE.sample(ts, cid, status, latency)
                 except (OSError, sqlite3.Error) as error:
                     print(f"persistencia checks: {error}")
-                public = {k: v for k, v in check.items() if k not in ("headers", "method")}
+                public = {k: v for k, v in check.items() if k not in ("headers", "method", "metrics_url")}
                 public["host"] = str(check["headers"].get("Host", ""))  # el dominio no es secreto; los tokens sí
                 self.state[cid] = {**public, "status": status, "latency": latency, "code": code, "detail": detail,
-                                   "authenticated": bool(check["headers"]), "checked_at": ts, "changed_at": changed_at}
+                                   "metrics": metrics, "authenticated": bool(check["headers"]), "checked_at": ts, "changed_at": changed_at}
             for cid in list(self.state):
                 if cid not in known:
                     self.state.pop(cid)

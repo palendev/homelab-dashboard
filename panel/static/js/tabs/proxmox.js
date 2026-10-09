@@ -14,14 +14,18 @@
 
   const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
   const servers = d => (d.checks || []).filter(c => c.kind === 'server');
-  /* Servidor sin Proxmox: solo sabemos si responde (TCP) y cuánto tarda. */
+  /* Servidores físicos: recursos solo cuando llegan de telemetría real del equipo. */
   const serverCard = c => {
     const lvl = Dash.util.checkLevel(c.status), up = c.status === 'up';
+    const m = c.metrics, cpu = m ? Math.max(0, Math.min(100, m.cpu_percent)) : null;
+    const mem = m ? Math.max(0, Math.min(100, m.memory_percent)) : null;
     return `<button class="card node server" data-server="${esc(c.id)}" type="button">
-      <div class="node-head"><h2>${esc(c.name)}${Dash.target(c) ? ` <span>· ${esc(Dash.target(c))}</span>` : ''}</h2>
+      <div class="node-head"><h2>${esc(c.name)}</h2>
         <span class="node-state ${up ? '' : 'off'}"><i class="dot ${lvl}"></i>${up ? 'En línea' : Dash.util.checkText(c.status)}</span></div>
-      <div class="kv"><span>${esc(c.os || 'Servidor')}${c.description ? ' · ' + esc(c.description) : ''}</span><span>${c.latency != null ? c.latency + ' ms' : '—'}</span></div>
-      <div class="uptime">${I.clock}<div><span>Disponible (24 h)</span><b>${c.uptime != null ? c.uptime + ' %' : '—'}</b></div></div>
+      <div class="kv server-check"><span>${Dash.target(c) ? `IP ${esc(Dash.target(c))} · ` : ''}TCP ${c.latency != null ? c.latency + ' ms' : '—'}</span><span>Disponible 24 h · ${c.uptime != null ? c.uptime + ' %' : '—'}</span></div>
+      ${m ? `<div class="nbar"><div class="kv"><span>CPU</span><span>${cpu.toFixed(1)} %</span></div><div class="meter"><i style="width:${cpu}%"></i></div></div>
+        <div class="nbar"><div class="kv"><span>RAM</span><span>${mem.toFixed(1)} % · ${bytes(m.memory_used)} / ${bytes(m.memory_total)}</span></div><div class="meter"><i style="width:${mem}%"></i></div></div>`
+        : '<div class="metrics-empty">Sin telemetría de CPU/RAM</div>'}
     </button>`;
   };
   const key = g => `${g.node}/${g.vmid}`;
@@ -142,15 +146,20 @@
         const srv = e.target.closest('[data-server]');
         if (srv) {
           const c = servers(Dash.data).find(x => x.id === srv.dataset.server);
-          if (c) Dash.sheet.open(`<div class="label">Servidor · ${esc(c.os || 'sin Proxmox')}</div>
+          if (c) {
+            const m = c.metrics;
+            Dash.sheet.open(`<div class="label">Servidor físico · telemetría local</div>
             <h2><i class="dot ${Dash.util.checkLevel(c.status)}"></i>${esc(c.name)}</h2>
             <div class="sub">${esc(Dash.target(c))}${c.description ? ' · ' + esc(c.description) : ''}</div>
             ${c.detail ? `<div class="note">${esc(c.detail)}</div>` : ''}
             <div class="sheet-grid"><div><span class="label">Estado</span><b>${Dash.util.checkText(c.status)}</b></div>
               <div><span class="label">Latencia</span><b>${c.latency != null ? c.latency + ' ms' : '—'}</b></div>
+              <div><span class="label">CPU</span><b>${m ? `${m.cpu_percent.toFixed(1)} %` : 'Sin telemetría'}</b></div>
+              <div><span class="label">RAM</span><b>${m ? `${m.memory_percent.toFixed(1)} % · ${bytes(m.memory_used)} / ${bytes(m.memory_total)}` : 'Sin telemetría'}</b></div>
               <div><span class="label">Disponible</span><b>${c.uptime != null ? c.uptime + ' %' : '—'}</b></div>
-              <div><span class="label">Comprobación</span><b>TCP</b></div></div>
+              <div><span class="label">Muestra</span><b>${m?.sampled_at ? Dash.util.ago(m.sampled_at) : '—'}</b></div></div>
             <div class="actions"><button class="btn" data-act="close" type="button">Cerrar</button></div>`, OWNER);
+          }
         }
       });
       const sheet = document.getElementById('sheet-body');
