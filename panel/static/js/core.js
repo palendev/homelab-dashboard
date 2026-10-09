@@ -12,6 +12,7 @@
     tabs,
     data: null,          // último /api/status
     current: null,       // id de la pestaña visible
+    memoryThresholds: Object.freeze({ warning: 70, critical: 95 }),
     /* def: {id, label, icon, order, title?, rail?: false, badge?(d), mount(el), render(d, el), onShow?(el, params)} */
     registerTab(def) {
       if (!def.id || !def.mount || !def.render) throw new Error('Pestaña incompleta: ' + def.id);
@@ -63,7 +64,7 @@
   const level = (v, warn = 70, crit = 85) => v == null ? 'dim' : v >= crit ? 'error' : v >= warn ? 'warn' : 'ok';
   const levelColor = l => ({ ok: 'var(--accent)', warn: 'var(--amber)', error: 'var(--red)', dim: 'var(--dim)' }[l]);
 
-  /* Alerta global con telemetría válida de nodos en línea. sunny se vigila desde 85 % RAM;
+  /* Alerta global con telemetría válida de nodos en línea. RAM crítica al 95 %;
      CPU y disco mantienen 90 %. Un máximo ausente no genera falsos positivos. */
   function saturatedNodes(data, threshold = 0.9) {
     const nodes = data?.integrations?.proxmox?.data?.nodes || [];
@@ -77,7 +78,7 @@
       const memory = ratio(node.mem, node.maxmem);
       const disk = ratio(node.disk, node.maxdisk);
       if (cpu != null && cpu >= threshold) resources.push('CPU');
-      if (memory != null && memory >= Math.min(threshold, 0.85)) resources.push('memoria');
+      if (memory != null && memory >= Dash.memoryThresholds.critical / 100) resources.push('memoria');
       if (disk != null && disk >= threshold) resources.push('disco');
       return resources.length ? { node: node.node, resources } : null;
     }).filter(Boolean);

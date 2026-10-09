@@ -21,7 +21,7 @@
       extra: `<div class="strip">${list.map(c => `<i class="${checkLevel(c.status) === 'ok' ? '' : checkLevel(c.status)}"></i>`).join('')}</div>`,
     };
   }
-  const meter = v => `<div class="meter ${v >= 85 ? 'error' : v >= 70 ? 'warn' : ''}"><i style="width:${clamp(v)}%"></i></div>`;
+  const meter = (v, memory = false) => `<div class="meter ${v >= (memory ? Dash.memoryThresholds.critical : 85) ? 'error' : v >= (memory ? Dash.memoryThresholds.warning : 70) ? 'warn' : ''}"><i style="width:${clamp(v)}%"></i></div>`;
 
   function tiles(d) {
     const local = c => !(Dash.offline(d) && Dash.isExternal(c));
@@ -44,7 +44,7 @@
     const memPct = maxmem ? mem / maxmem * 100 : 0, diskPct = maxdisk ? disk / maxdisk * 100 : 0;
     const scope = pve.nodes.length > 1 ? 'clúster' : (pve.nodes[0]?.node || '');
     out.cpu = { value: `${Math.round(cpu)}<small> %</small>`, ic: 'p', desc: `${cores} núcleos · ${scope}`, extra: meter(cpu), label: `CPU · ${scope}` };
-    out.ram = { value: `${Math.round(memPct)}<small> %</small>`, ic: 'p', desc: `${bytes(mem, 0)} de ${bytes(maxmem, 0)}`, extra: meter(memPct), label: `RAM · ${scope}` };
+    out.ram = { value: `${Math.round(memPct)}<small> %</small>`, ic: 'p', desc: `${bytes(mem, 0)} de ${bytes(maxmem, 0)}`, extra: meter(memPct, true), label: `RAM · ${scope}` };
     out.storage = { value: `${Math.round(diskPct)}<small> %</small>`, ic: 'b', desc: `${bytes(maxdisk - disk, 0)} libres de ${bytes(maxdisk, 0)}`, extra: meter(diskPct) };
     return out;
   }
