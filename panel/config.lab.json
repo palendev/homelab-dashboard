@@ -21,6 +21,7 @@
     {"id": "infra-npm", "kind": "page", "name": "Nginx Proxy Manager", "url": "http://192.168.1.221:81/", "group": "Infraestructura", "description": "LXC 108 · panel de NPM", "critical": true},
     {"id": "infra-lab01", "kind": "page", "name": "Proxmox lab01", "url": "https://192.168.1.250:8006/", "group": "Infraestructura", "description": "Interfaz web de Proxmox", "verify_tls": false, "critical": true},
     {"id": "infra-sunny", "kind": "page", "name": "Proxmox sunny", "url": "https://192.168.1.200:8006/", "group": "Infraestructura", "description": "Interfaz web de Proxmox", "verify_tls": false, "critical": true},
+    {"id": "jordan-pc", "kind": "server", "name": "PC de Jordan", "url": "tcp://192.168.1.188:22", "ip": "192.168.1.188", "metrics_url": "http://192.168.1.188:9123/metrics", "group": "Servidores", "description": "PC de Jordan · métricas locales"},
     {"id": "raspi-adguard", "kind": "server", "name": "Raspberry Pi 3 Model B", "url": "tcp://192.168.1.45:22", "ip": "192.168.1.45:22", "metrics_url": "http://192.168.1.45:9123/metrics", "group": "Servidores"},
 
     {"id": "net-opnsense", "kind": "net", "name": "OPNsense", "url": "tcp://192.168.1.1:443", "ip": "192.168.1.1", "group": "Red", "description": "Cortafuegos y puerta de enlace", "critical": true},
