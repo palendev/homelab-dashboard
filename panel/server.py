@@ -1022,7 +1022,10 @@ class OPNsense(Integration):
             if not isinstance(item, dict):
                 continue
             try:
-                rx, tx = int(item["inbytes"]), int(item["outbytes"])
+                # El endpoint de sondeo normal devuelve contadores acumulados con
+                # nombres descriptivos; el modo SSE usa inbytes/outbytes.
+                rx = int(item.get("inbytes", item.get("bytes received")))
+                tx = int(item.get("outbytes", item.get("bytes transmitted")))
             except (KeyError, TypeError, ValueError, OverflowError):
                 continue
             previous = self.previous.get(interface_id)

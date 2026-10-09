@@ -220,8 +220,8 @@ class IntegrationTests(unittest.TestCase):
     def test_opnsense_interface_counters_become_real_rates(self):
         integration = server.OPNsense()
         payloads = [
-            {"interfaces": {"wan": {"inbytes": 1000, "outbytes": 500, "name": "WAN"}}},
-            {"interfaces": {"wan": {"inbytes": 6000, "outbytes": 1500, "name": "WAN"}}},
+            {"interfaces": {"wan": {"bytes received": "1000", "bytes transmitted": "500", "name": "WAN"}}},
+            {"interfaces": {"wan": {"bytes received": "6000", "bytes transmitted": "1500", "name": "WAN"}}},
         ]
         with patch.object(server, "http_json", side_effect=[(200, payloads[0], 2), (200, payloads[1], 2)]) as request, \
              patch.object(server.time, "monotonic", side_effect=[10.0, 15.0]):
@@ -231,6 +231,15 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual((second["interfaces"][0]["rx_rate"], second["interfaces"][0]["tx_rate"]), (1000, 200))
         self.assertEqual(request.call_args.args[0], "https://192.168.1.1/api/diagnostics/traffic/interface")
         self.assertEqual(request.call_args.args[1]["Authorization"], "Basic cmVhZC1rZXk6cmVhZC1zZWNyZXQ=")
+
+    def test_opnsense_sse_counter_names_remain_supported(self):
+        integration = server.OPNsense()
+        with patch.object(server, "http_json", return_value=(200, {
+            "interfaces": {"lan": {"inbytes": 1234, "outbytes": 567, "name": "LAN"}}
+        }, 2)), patch.object(server.time, "monotonic", return_value=10.0):
+            result = integration.fetch({"url": "https://192.168.1.1", "key": "read-key", "secret": "read-secret"})
+        self.assertEqual(result["interfaces"][0]["id"], "lan")
+        self.assertEqual(result["interfaces"][0]["name"], "LAN")
 
     def test_proxmox_rrd_and_missing_ip_queries_are_rate_limited(self):
         pve = server.Proxmox()
