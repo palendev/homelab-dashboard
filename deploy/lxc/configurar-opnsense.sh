@@ -22,6 +22,12 @@ read_tty 'Contraseña sudo de jordan en el CT (no se mostrará): ' SUDO_PASS yes
 CA_B64=''
 if [[ -n "$CA_PATH" ]]; then
   [[ -r "$CA_PATH" ]] || { echo "No puedo leer el certificado: $CA_PATH" >&2; exit 1; }
+  openssl x509 -in "$CA_PATH" -noout -checkhost opnsense.internal >/dev/null || {
+    echo 'El certificado no corresponde a opnsense.internal.' >&2; exit 1;
+  }
+  openssl x509 -in "$CA_PATH" -noout -subject -fingerprint -sha256
+  read_tty 'Compara la huella con el certificado de OPNsense y escribe CONFIRMO si coincide: ' CONFIRM
+  [[ "$CONFIRM" == CONFIRMO ]] || { echo 'No se instalará el certificado.' >&2; exit 1; }
   CA_B64="$(base64 -w0 < "$CA_PATH")"
 fi
 

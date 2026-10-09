@@ -37,11 +37,16 @@ if ca64:
     certificate = base64.b64decode(ca64, validate=True)
     if b"-----BEGIN CERTIFICATE-----" not in certificate:
         raise SystemExit("El archivo indicado no parece un certificado PEM")
-    trusted = pathlib.Path("/usr/local/share/ca-certificates/homelab-opnsense.crt")
+    trusted = pathlib.Path("/etc/homelab-panel/opnsense-ca.pem")
     trusted.parent.mkdir(parents=True, exist_ok=True)
     trusted.write_bytes(certificate)
     os.chmod(trusted, 0o644)
-    subprocess.run(["update-ca-certificates"], check=True, stdout=subprocess.DEVNULL)
+
+hosts = pathlib.Path("/etc/hosts")
+host_lines = [line for line in hosts.read_text().splitlines()
+              if "opnsense.internal" not in line.split("#", 1)[0].split()]
+host_lines.append("192.168.1.1 opnsense.internal")
+hosts.write_text("\n".join(host_lines) + "\n")
 
 subprocess.run(["systemctl", "restart", "homelab-panel"], check=True)
 print("Credenciales guardadas localmente y servicio reiniciado; los valores no se muestran.")

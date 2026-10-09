@@ -48,7 +48,7 @@
 
   "proxmox": {"url": "${PROXMOX_URL}", "token": "${PROXMOX_TOKEN}", "verify_tls": false, "protected": [105, 200], "nodes": {"lab01": "192.168.1.250", "sunny": "192.168.1.200"}},
 
-  "opnsense": {"enabled": true, "url": "https://192.168.1.1", "key": "${OPNSENSE_API_KEY}", "secret": "${OPNSENSE_API_SECRET}", "verify_tls": true},
+  "opnsense": {"enabled": true, "url": "https://opnsense.internal", "key": "${OPNSENSE_API_KEY}", "secret": "${OPNSENSE_API_SECRET}", "verify_tls": true, "ca_file": "/etc/homelab-panel/opnsense-ca.pem"},
 
   "network": {
     "isp": {"name": "Internet", "detail": "Proveedor de Internet"},

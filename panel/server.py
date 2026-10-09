@@ -1009,7 +1009,7 @@ class OPNsense(Integration):
                 {"Authorization": f"Basic {auth}"}, verify_tls, timeout=5, ca_file=ca_file)
         except (URLError, OSError, TimeoutError, ssl.SSLError) as error:
             raise IntegrationError(f"No se pudo consultar OPNsense: {getattr(error, 'reason', error)}",
-                "Vuelve a ejecutar deploy/lxc/configurar-opnsense.sh y proporciona el certificado CA local; no se omite la validación TLS.") from error
+                "Compara la huella del certificado local y ejecuta deploy/lxc/confiar-certificado-opnsense.sh; no se omite la validación TLS.") from error
         if code in (401, 403):
             raise IntegrationError(f"OPNsense rechazó la API (HTTP {code})", "Comprueba que el usuario de la llave tenga permiso de solo lectura para Diagnostics → Traffic.")
         if code != 200 or not isinstance(response, dict):
