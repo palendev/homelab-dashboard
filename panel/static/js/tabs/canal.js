@@ -32,7 +32,7 @@
             <div class="subscriber-line"><span class="label">Suscriptores</span><span class="subscribe-callout" aria-label="Suscríbete"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21.6 7.2a2.8 2.8 0 0 0-2-2C17.8 4.7 12 4.7 12 4.7s-5.8 0-7.6.5a2.8 2.8 0 0 0-2 2A29 29 0 0 0 2 12a29 29 0 0 0 .4 4.8 2.8 2.8 0 0 0 2 2c1.8.5 7.6.5 7.6.5s5.8 0 7.6-.5a2.8 2.8 0 0 0 2-2A29 29 0 0 0 22 12a29 29 0 0 0-.4-4.8ZM10 15.5v-7l6 3.5-6 3.5Z"/></svg><b>SUSCRÍBETE</b></span></div>
             <span class="big">${number(y.subscribers)}</span></div>
           <div class="yt-stats">
-            <div><span class="label">Vistas del canal</span><b>${compact(y.views)}</b></div>
+            <div><span class="label">Vistas</span><b>${compact(y.views)}</b></div>
             <div><span class="label">Me gusta</span><b>${compact(recentLikes)}</b></div>
             <div><span class="label">Comentarios</span><b>${compact(recentComments)}</b></div>
           </div>

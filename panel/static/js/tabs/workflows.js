@@ -60,7 +60,7 @@
         </div>`)).join('');
       const allOnline = data.nodes.filter(n => n.status === 'online').length;
       body.innerHTML = `<div class="topology-head"><div><span class="label">Topología observada · en vivo</span><b>${data.nodes.length} nodos · ${guests.length} VMs/LXC · ${checks.length} checks</b></div>
-          <small>${allOnline}/${data.nodes.length} nodos en línea${unmatched.length ? ` · ${unmatched.length} servicios sin guest asociado por IP` : ''}</small></div>
+          <small>${allOnline}/${data.nodes.length} nodos en línea${unmatched.length ? ` · ${unmatched.length} servicios sin enlace por IP` : ''}</small></div>
         <div class="spider-map" style="--spider-width:${width};--spider-height:${height}">
           <svg class="spider-lines" viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" aria-hidden="true">
             <defs><filter id="spider-glow"><feGaussianBlur stdDeviation="2.2" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
