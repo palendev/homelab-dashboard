@@ -657,6 +657,10 @@ body.mid .activity-page{grid-template-columns:330px minmax(0,1fr) 290px}
 .sn-inbox-row.hot b,.sn-inbox-row.hot svg{color:#ff6961}
 .sn-inbox small{font-size:14px;color:var(--muted)}
 .sn-inbox.wide{grid-column:span 2}
+.sn-inbox-top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.sn-inbox-nets{display:flex;gap:7px;flex:none}
+.sn-inbox-nets .sn-logo{width:30px;height:30px;border-radius:9px}
+.sn-inbox-nets .sn-logo svg{width:17px;height:17px}
 .sn-sheet-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:12px 0;max-height:300px;overflow:auto}
 .sn-sheet-grid .row{padding:8px 0;border-bottom:1px solid var(--line)}
 

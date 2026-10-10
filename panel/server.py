@@ -1398,9 +1398,9 @@ def save_private(path, data):
 
 
 def tiktok_stats(acc_id, client_key, client_secret, now=None):
-    """Seguidores y comentarios de hoy de TikTok (Display API). La API no da los comentarios uno a uno
-    ni los DM: «comentarios hoy» = cuánto subió la suma de comentarios de los 10 últimos vídeos desde
-    el primer sondeo del día. El token dura 24 h y se renueva solo con el refresh token (365 días),
+    """Seguidores y comentarios de TikTok (Display API). La API no da los comentarios uno a uno ni los DM:
+    «comentarios» = la suma de comentarios de los 10 últimos vídeos (acumulado, lo único que da TikTok).
+    El token dura 24 h y se renueva solo con el refresh token (365 días),
     guardado en DATA_DIR/tiktok-<cuenta>.json por tools/redes.py."""
     now = now or time.time()
     path = tiktok_token_file(acc_id)
@@ -1427,17 +1427,12 @@ def tiktok_stats(acc_id, client_key, client_secret, now=None):
     try:
         with opener(True).open(req, timeout=10) as response:
             videos = json.loads(response.read(256 * 1024) or b"null") or {}
-        total = sum(int(v.get("comment_count") or 0) for v in videos.get("data", {}).get("videos", []))
-        today = datetime.fromtimestamp(now).strftime("%Y-%m-%d")
-        if saved.get("baseline_day") != today:
-            saved.update(baseline_day=today, baseline_comments=total)
-            save_private(path, saved)
-        comments = max(0, total - int(saved.get("baseline_comments", total)))
+        comments = sum(int(v.get("comment_count") or 0) for v in videos.get("data", {}).get("videos", []))
     except (HTTPError, URLError, OSError, TimeoutError, ValueError):
         pass
     return {"followers": user.get("follower_count"), "handle": "@" + user["username"] if user.get("username") else None,
             "new_comments": comments, "new_messages": None, "likes": user.get("likes_count"),
-            "note": "TikTok no da acceso a los mensajes directos" + ("" if comments is not None else " ni a los comentarios")}
+            "note": "" if comments is not None else "No se pudieron leer los comentarios esta vez"}
 
 
 class Social(Integration):

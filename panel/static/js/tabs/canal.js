@@ -42,7 +42,7 @@
         <div><b>${esc(a.name)}</b><small>${esc(a.network_name)} · ${esc(a.handle)}</small></div>
         <span class="sn-state ${a.connected ? 'ok' : ''}"><i class="dot ${a.connected ? 'ok' : ''}"></i>${a.connected ? 'Conectada' : a.pending ? 'Por crear' : 'Sin conectar'}</span></div>
       <div class="sn-followers"><span class="big">${count(a.followers)}</span><span>seguidores</span></div>
-      ${a.connected ? `<div class="sn-chips">${chip(bubble, a.new_comments, a.network === 'tiktok' ? 'comentarios hoy' : 'comentarios 24 h')}${a.new_messages == null ? `<span class="sn-chip">${mail}sin acceso a DM</span>` : chip(mail, a.new_messages, 'mensajes')}</div>${a.note ? `<small class="sn-why">${esc(a.note)}</small>` : ''}`
+      ${a.connected ? `<div class="sn-chips">${chip(bubble, a.new_comments, a.network === 'tiktok' ? 'comentarios' : 'comentarios 24 h', a.network !== 'tiktok')}${a.network === 'tiktok' ? '' : (a.new_messages == null ? `<span class="sn-chip">${mail}sin acceso a DM</span>` : chip(mail, a.new_messages, 'mensajes'))}</div>${a.note ? `<small class="sn-why">${esc(a.note)}</small>` : ''}`
         : `<small class="sn-why">${esc(a.error || 'Falta conectar la API')}</small>`}
     </button>`;
   }
@@ -52,9 +52,11 @@
     const sum = k => live.reduce((t, a) => t + (Number(a[k]) || 0), 0);
     const comments = sum('new_comments') + (Number(y?.new_comments) || 0);
     const followers = sum('followers') + (Number(y?.subscribers) || 0);
+    const nets = [...(y ? ['youtube'] : []), ...live.map(a => a.network)].filter((n, i, all) => all.indexOf(n) === i);
+    const logos = nets.map(n => `<i class="sn-logo ${n}">${LOGO[n] || ''}</i>`).join('');
     return `<div class="card sn-inbox ${accounts.length % 3 === 1 ? 'wide' : ''}">
-      <span class="label">Bandeja · todas las redes</span>
-      <div class="sn-inbox-row ${comments ? 'hot' : ''}">${bubble}<b>${number(comments)}</b><span>comentarios nuevos</span></div>
+      <div class="sn-inbox-top"><span class="label">Bandeja · todas las redes</span>${logos ? `<div class="sn-inbox-nets">${logos}</div>` : ''}</div>
+      <div class="sn-inbox-row ${comments ? 'hot' : ''}">${bubble}<b>${number(comments)}</b><span>comentarios</span></div>
       <div class="sn-inbox-row ${sum('new_messages') ? 'hot' : ''}">${mail}<b>${number(sum('new_messages'))}</b><span>mensajes directos</span></div>
       <small>${number(followers)} seguidores en total · ${live.length + (y ? 1 : 0)}/${accounts.filter(a => !a.pending).length + 1} redes conectadas</small>
     </div>`;
