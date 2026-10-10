@@ -65,11 +65,11 @@
   "github": {"enabled": false, "token": "${GITHUB_TOKEN}", "repos": ["palendev/jmfideliza-v2", "palendev/jm-employee", "palendev/jmemployee-core", "palendev/sistema-jmts", "palendev/jmts-web", "palendev/dashboard-homelab-jmts"]},
 
   "social": {"accounts": [
-    {"id": "ig-palendev", "network": "instagram", "name": "palen.dev", "handle": "@palen.dev"},
-    {"id": "ig-jmts", "network": "instagram", "name": "JMTS", "handle": "@jmts.rd"},
-    {"id": "ig-jmfideliza", "network": "instagram", "name": "JM Fideliza", "handle": "@jmfideliza", "pending": true},
-    {"id": "x-palendev", "network": "x", "name": "palen.dev", "handle": "@palendev"},
-    {"id": "tt-palendev", "network": "tiktok", "name": "palen.dev", "handle": "@palen.dev"}
+    {"id": "ig-palendev", "network": "instagram", "name": "palen.dev", "handle": "@palen.dev", "token": "${IG_PALENDEV_TOKEN}"},
+    {"id": "ig-jmts", "network": "instagram", "name": "JMTS", "handle": "@jmts.rd", "token": "${IG_JMTS_TOKEN}"},
+    {"id": "ig-jmfideliza", "network": "instagram", "name": "JM Fideliza", "handle": "@jmfideliza", "pending": true, "token": "${IG_JMFIDELIZA_TOKEN}"},
+    {"id": "tt-palendev", "network": "tiktok", "name": "palen.dev", "handle": "@palen.dev",
+     "client_key": "${TIKTOK_CLIENT_KEY}", "client_secret": "${TIKTOK_CLIENT_SECRET}", "redirect_uri": "https://palen.dev/tiktok/callback/"}
   ]},
 
   "youtube": {"enabled": true, "api_key": "${YOUTUBE_API_KEY}", "channel": "@JordanTechRD"}

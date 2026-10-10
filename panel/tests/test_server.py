@@ -216,15 +216,84 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(self.run_check(url="http://127.0.0.1:1/")[0], "down")
 
 
+class FakeMeta(BaseHTTPRequestHandler):
+    """Graph API mínima: /me (IG), /me/accounts (FB), media, comentarios y conversaciones."""
+    NOW = 1_800_000_000
+
+    def do_GET(self):
+        path, _, query = self.path.partition("?")
+        stamp = lambda ago: time.strftime("%Y-%m-%dT%H:%M:%S+0000", time.gmtime(self.NOW - ago))
+        routes = {
+            "/me": {"username": "palen.dev", "followers_count": 1240, "media_count": 31},
+            "/17841/": {"username": "jmts.rd", "followers_count": 3870, "media_count": 80},
+            "/me/accounts": {"data": [{"id": "page1", "access_token": "PAGE", "instagram_business_account": {"id": "17841", "username": "jmts.rd"}}]},
+            "/me/media": {"data": [{"id": "m1", "comments_count": 3}, {"id": "m2", "comments_count": 0}]},
+            "/17841/media": {"data": [{"id": "m1", "comments_count": 3}]},
+            "/m1/comments": {"data": [{"timestamp": stamp(600)}, {"timestamp": stamp(3600)}, {"timestamp": stamp(3 * 86400)}]},
+            "/me/conversations": {"data": [{"updated_time": stamp(120)}, {"updated_time": stamp(5 * 86400)}]},
+        }
+        key = path if path in routes else path.rstrip("/") + "/"
+        body = routes.get(path) or routes.get(key)
+        if "MALO" in query:
+            code, body = 400, {"error": {"code": 190, "message": "Invalid OAuth access token"}}
+        elif path == "/page1/conversations":
+            code, body = 403, {"error": {"code": 200, "message": "Requires instagram_manage_messages"}}
+        else:
+            code = 200 if body is not None else 404
+        payload = json.dumps(body or {}).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def log_message(self, *args):
+        pass
+
+
+class SocialTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.httpd, cls.base = start(FakeMeta)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.httpd.shutdown()
+
+    def test_instagram_login_token(self):
+        stats = server.instagram_stats("IGQ-bueno", "@palen.dev", api=self.base, now=FakeMeta.NOW)
+        self.assertEqual((stats["followers"], stats["new_comments"], stats["new_messages"]), (1240, 2, 1))
+        self.assertEqual(stats["note"], "")
+
+    def test_facebook_token_finds_linked_page_and_reports_missing_permission(self):
+        stats = server.instagram_stats("EAA-bueno", "@jmts.rd", api=self.base, now=FakeMeta.NOW)
+        self.assertEqual((stats["handle"], stats["followers"], stats["new_comments"]), ("@jmts.rd", 3870, 2))
+        self.assertIsNone(stats["new_messages"])            # sin permiso de mensajes: nada inventado
+        self.assertIn("mensajes", stats["note"])
+        with self.assertRaises(server.IntegrationError):
+            server.instagram_stats("EAA-bueno", "@otra.cuenta", api=self.base)
+
+    def test_expired_token_is_explained(self):
+        with self.assertRaisesRegex(server.IntegrationError, "caducado"):
+            server.instagram_stats("IGQ-MALO", api=self.base)
+
+    def test_tiktok_without_authorization(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            old, server.DATA_DIR = server.DATA_DIR, Path(tmp)
+            self.addCleanup(setattr, server, "DATA_DIR", old)
+            with self.assertRaisesRegex(server.IntegrationError, "autorizar TikTok"):
+                server.tiktok_stats("tt-palendev", "k", "s")
+
+
 class IntegrationTests(unittest.TestCase):
     def test_social_accounts_listed_until_connected(self):
-        data = server.Social().fetch({"accounts": [{"id": "ig", "network": "instagram", "name": "palen.dev", "handle": "@palen.dev"},
-                                                   {"network": "myspace"}, "basura"]})
+        data = server.Social().fetch({"accounts": [{"id": "ig", "network": "instagram", "name": "palen.dev", "handle": "@palen.dev",
+                                                    "token": "${IG_PALENDEV_TOKEN}"},
+                                                   {"network": "x"}, {"network": "myspace"}, "basura"]})
         self.assertEqual([a["id"] for a in data["accounts"]], ["ig"])
         acc = data["accounts"][0]
         self.assertFalse(acc["connected"])
         self.assertIsNone(acc["followers"])        # nunca se inventan cifras
-        self.assertIn("Instagram Graph API", acc["error"])
+        self.assertIn("IG_PALENDEV_TOKEN", acc["error"])
         pending = server.Social().fetch({"accounts": [{"id": "jmf", "network": "instagram", "pending": True}]})["accounts"][0]
         self.assertEqual((pending["pending"], pending["error"]), (True, "Cuenta por crear"))
 

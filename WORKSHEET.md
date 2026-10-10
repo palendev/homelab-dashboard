@@ -141,8 +141,10 @@ Servidor: `SystemSampler` (2 s), `CheckMonitor` paralelo con latencia alta confi
       "cms": {"suscriptores": {"confirmado": 1, "pendiente": 1, "baja": 0},
               "listas": {"newsletter": {"confirmado": 0, "pendiente": 1, "baja": 0}}},
       "cms_error": null}},   // cms: docs/PALENDEV-CMS.md
-    "social": {"enabled": true, …, "data": {"accounts": [{"id": "ig-palendev", "network": "instagram|x|tiktok|facebook", "network_name": "Instagram",
-      "name": "palen.dev", "handle": "@palen.dev", "connected": false, "followers": null, "new_comments": null, "new_messages": null, "error": "Sin conectar · falta …"}]}},
+    "social": {"enabled": true, …, "data": {"accounts": [{"id": "ig-palendev", "network": "instagram|tiktok", "network_name": "Instagram",
+      "name": "palen.dev", "handle": "@palen.dev", "connected": true, "pending": false, "followers": 1240,
+      "new_comments": 5, "new_messages": 2,          // null = la API o el token no da acceso (nunca se inventa)
+      "note": "El token no da acceso a …", "error": null, "updated_at": 0}]}},   // docs/REDES.md
     "youtube": {"enabled": true, …, "data": {"title": "JordanTechRD", "handle": "@…", "new_comments": 2,   // comentarios de las últimas 24 h
       "comments": [{"author": "", "text": "", "published_at": "ISO", "video": ""}], "avatar": "/api/youtube/avatar?v=hash|null", "subscribers": 0, "views": 0, "videos": 0,
       "latest": [{"id": "", "title": "", "published_at": "ISO", "views": 0, "likes": 0, "comments": 0}]}}
@@ -384,6 +386,8 @@ Estados: `pendiente` · `en curso` · `bloqueada` · `hecho`. *Sugerido* es solo
 - 2026-10-09 · Codex · T-34 · Confirmé que las dos variables de API sí están en el CT, pero la validación TLS impide todavía comprobar si la pareja es válida. El certificado de OPNsense es autofirmado y solo tiene SAN DNS `OPNsense.internal`; el CT no resuelve ese nombre. Configuré el panel para usar ese hostname con CA aislada y preparé un instalador que muestra la huella, exige compararla con el certificado local de OPNsense y preserva las credenciales actuales. Para extraer el PEM en la PC: `openssl s_client -connect 192.168.1.1:443 -servername opnsense.internal -showcerts </dev/null 2>/dev/null | openssl x509 -out ~/opnsense-internal.crt`; luego ejecutar el instalador solo si la huella coincide. |
 
 Formato: `AAAA-MM-DD · agente · tarea · resumen`. Lo más reciente arriba.
+
+- 2026-10-10 · Jordan · T-44 · Redes con lectores reales: Instagram (Graph API de Meta, tokens `IG…` con renovación automática cada 7 días o `EAA…` vía la página ligada: seguidores, comentarios de 24 h en las 5 últimas publicaciones y DM con actividad en 24 h si el token tiene el permiso) y TikTok (Display API: seguidores y comentarios de hoy por diferencia; sin DM porque la API no los da; token de 24 h renovado con el refresh token guardado en `DATA_DIR`). **X quitado** (Jordan no pagará su API). `tools/redes.py` (dentro del CT, como usuario del servicio, nunca imprime tokens): `instagram` comprueba qué ve cada token y `tiktok-url`/`tiktok-codigo` autorizan TikTok. Guía: `docs/REDES.md`. Secretos nuevos en `secrets.env.example`. 39 tests OK (Graph API simulada).
 
 - 2026-10-10 · Jordan · T-43 · **Canal → Redes** (vista previa, sin desplegar hasta que Jordan la apruebe): YouTube a la izquierda (logo, suscriptores, «Suscríbete», comentarios de las últimas 24 h y vistas; al tocar, comentarios y vídeos recientes) y tarjetas de Instagram palen.dev/JMTS/JM Fideliza, X palen.dev y TikTok palen.dev con seguidores, comentarios nuevos y DM, más una bandeja con los totales. Integración `social` (config `social.accounts`) sin lectores todavía: cada cuenta sale «Sin conectar» con lo que falta, sin cifras inventadas. YouTube añade `commentThreads` (1 unidad de cuota). Cuentas confirmadas por Jordan: Instagram `@palen.dev`, `@jmts.rd` (JMTS) y `@jmfideliza` (aún por crear → `"pending": true`, sale «Por crear»); TikTok `@palen.dev`; X `@palendev`. Pendiente: tokens de cada API. 35 tests OK.
 

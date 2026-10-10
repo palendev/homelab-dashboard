@@ -1294,16 +1294,197 @@ class PalenDev(Integration):
                 "stale_hours": int(cfg.get("stale_hours", 24)), "cms": cms, "cms_error": cms_error}
 
 
+DAY = 86400
+
+
+def meta_time(value):
+    """Fecha de la Graph API de Meta («2026-10-10T01:10:00+0000») → epoch; None si no se entiende."""
+    try:
+        return datetime.strptime(str(value), "%Y-%m-%dT%H:%M:%S%z").timestamp()
+    except ValueError:
+        return None
+
+
+def meta_error(data, code):
+    err = (data or {}).get("error", {}) if isinstance(data, dict) else {}
+    if err.get("code") == 190:
+        return "Token de Instagram caducado o inválido (código 190)"
+    if err.get("code") in (10, 200) or code == 403:
+        return f"Al token le falta un permiso: {err.get('message') or 'sin detalle'}"
+    return f"Meta API {code}: {err.get('message') or auth_message(code)}"
+
+
+def instagram_stats(token, handle="", user_id="", api=None, now=None):
+    """Seguidores, comentarios de las últimas 24 h (en las 5 publicaciones más recientes) y
+    conversaciones de DM con actividad en las últimas 24 h. Acepta los dos tipos de token de Meta:
+    · «Instagram con inicio de sesión de Instagram» (empieza por IG…) → graph.instagram.com
+    · «Instagram con inicio de sesión de Facebook» (EAA…) → graph.facebook.com, vía la página ligada.
+    Devuelve también los permisos que faltan, para explicarlo en la tarjeta."""
+    now = now or time.time()
+    ig_login = token.startswith("IG")
+    api = (api or ("https://graph.instagram.com/v21.0" if ig_login else "https://graph.facebook.com/v21.0")).rstrip("/")
+    def q(path, tok=token, **params):
+        return http_json(f"{api}/{path}?{urlencode({**params, 'access_token': tok})}", timeout=10)
+    page_id, page_token, target = None, token, "me"
+    if not ig_login:
+        # El token de Facebook ve las páginas; cada página puede tener una cuenta de Instagram ligada.
+        code, pages, _ = q("me/accounts", fields="id,access_token,instagram_business_account{id,username}", limit=50)
+        if code != 200:
+            raise IntegrationError(meta_error(pages, code))
+        wanted = handle.lstrip("@").lower()
+        for page in (pages or {}).get("data", []):
+            ig = page.get("instagram_business_account") or {}
+            if (user_id and ig.get("id") == str(user_id)) or (wanted and str(ig.get("username", "")).lower() == wanted):
+                page_id, page_token, target = page.get("id"), page.get("access_token") or token, ig["id"]
+                break
+        else:
+            raise IntegrationError(f"El token no ve {handle or user_id}: la cuenta debe ser profesional y estar ligada a una página de Facebook")
+    code, me, _ = q(target, page_token, fields="username,followers_count,media_count")
+    if code != 200:
+        raise IntegrationError(meta_error(me, code))
+    new_comments, comments_ok = 0, True
+    code, media, _ = q(f"{target}/media", page_token, fields="id,timestamp,comments_count", limit=5)
+    if code == 200:
+        for m in (media or {}).get("data", []):
+            if not m.get("comments_count"):
+                continue
+            ccode, cm, _ = q(f"{m['id']}/comments", page_token, fields="timestamp", limit=50)
+            if ccode != 200:
+                comments_ok = False
+                break
+            new_comments += sum(1 for c in (cm or {}).get("data", []) if (meta_time(c.get("timestamp")) or 0) >= now - DAY)
+    else:
+        comments_ok = False
+    new_messages = None
+    conv_path = "me/conversations" if ig_login else (f"{page_id}/conversations" if page_id else None)
+    if conv_path:
+        dcode, conv, _ = q(conv_path, page_token, platform="instagram", fields="updated_time", limit=25)
+        if dcode == 200:
+            new_messages = sum(1 for c in (conv or {}).get("data", []) if (meta_time(c.get("updated_time")) or 0) >= now - DAY)
+    missing = ([] if comments_ok else ["comentarios"]) + ([] if new_messages is not None else ["mensajes"])
+    return {"followers": me.get("followers_count"), "handle": "@" + me["username"] if me.get("username") else handle,
+            "new_comments": new_comments if comments_ok else None, "new_messages": new_messages,
+            "posts": me.get("media_count"), "note": f"El token no da acceso a {' ni '.join(missing)}" if missing else ""}
+
+
+TIKTOK_API = "https://open.tiktokapis.com/v2"
+
+
+def tiktok_token_file(acc_id):
+    return DATA_DIR / f"tiktok-{re.sub(r'[^a-z0-9_-]', '', acc_id.lower())}.json"
+
+
+def http_form(url, form, headers=None, timeout=10):
+    """POST application/x-www-form-urlencoded → (código, json)."""
+    req = Request(url, data=urlencode(form).encode(), headers={"User-Agent": USER_AGENT,
+                  "Content-Type": "application/x-www-form-urlencoded", **(headers or {})}, method="POST")
+    try:
+        with opener(True).open(req, timeout=timeout) as response:
+            code, body = response.status, response.read(256 * 1024)
+    except HTTPError as error:
+        code, body = error.code, error.read(64 * 1024) if error.fp else b""
+    try:
+        return code, json.loads(body or b"null")
+    except ValueError:
+        return code, None
+
+
+def save_private(path, data):
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data))
+    os.chmod(tmp, 0o600)
+    tmp.replace(path)
+
+
+def tiktok_stats(acc_id, client_key, client_secret, now=None):
+    """Seguidores y comentarios de hoy de TikTok (Display API). La API no da los comentarios uno a uno
+    ni los DM: «comentarios hoy» = cuánto subió la suma de comentarios de los 10 últimos vídeos desde
+    el primer sondeo del día. El token dura 24 h y se renueva solo con el refresh token (365 días),
+    guardado en DATA_DIR/tiktok-<cuenta>.json por tools/redes.py."""
+    now = now or time.time()
+    path = tiktok_token_file(acc_id)
+    try:
+        saved = json.loads(path.read_text())
+    except (OSError, ValueError):
+        raise IntegrationError("Falta autorizar TikTok: corre tools/redes.py tiktok-url en el CT (docs/REDES.md)")
+    if now >= saved.get("expires_at", 0) - 300:
+        code, tok = http_form(f"{TIKTOK_API}/oauth/token/", {"client_key": client_key, "client_secret": client_secret,
+                              "grant_type": "refresh_token", "refresh_token": saved.get("refresh_token", "")})
+        if code != 200 or not (tok or {}).get("access_token"):
+            raise IntegrationError(f"TikTok no renovó el token ({(tok or {}).get('error_description') or auth_message(code)}): vuelve a autorizar")
+        saved.update(access_token=tok["access_token"], refresh_token=tok.get("refresh_token", saved.get("refresh_token")),
+                     expires_at=now + int(tok.get("expires_in", 86400)))
+        save_private(path, saved)
+    auth = {"Authorization": f"Bearer {saved['access_token']}"}
+    code, info, _ = http_json(f"{TIKTOK_API}/user/info/?fields=display_name,username,follower_count,likes_count,video_count", auth)
+    if code != 200:
+        raise IntegrationError(f"TikTok {code}: {((info or {}).get('error') or {}).get('message') or auth_message(code)}")
+    user = (info or {}).get("data", {}).get("user", {})
+    comments = None
+    req = Request(f"{TIKTOK_API}/video/list/?fields=id,comment_count", data=json.dumps({"max_count": 10}).encode(),
+                  headers={"User-Agent": USER_AGENT, "Content-Type": "application/json", **auth}, method="POST")
+    try:
+        with opener(True).open(req, timeout=10) as response:
+            videos = json.loads(response.read(256 * 1024) or b"null") or {}
+        total = sum(int(v.get("comment_count") or 0) for v in videos.get("data", {}).get("videos", []))
+        today = datetime.fromtimestamp(now).strftime("%Y-%m-%d")
+        if saved.get("baseline_day") != today:
+            saved.update(baseline_day=today, baseline_comments=total)
+            save_private(path, saved)
+        comments = max(0, total - int(saved.get("baseline_comments", total)))
+    except (HTTPError, URLError, OSError, TimeoutError, ValueError):
+        pass
+    return {"followers": user.get("follower_count"), "handle": "@" + user["username"] if user.get("username") else None,
+            "new_comments": comments, "new_messages": None, "likes": user.get("likes_count"),
+            "note": "TikTok no da acceso a los mensajes directos" + ("" if comments is not None else " ni a los comentarios")}
+
+
 class Social(Integration):
-    """Cuentas de redes de la pestaña Redes (config "social.accounts"). Cada una dice su red, nombre y
-    @; seguidores, comentarios nuevos y mensajes directos llegan cuando su API esté conectada.
-    De momento ninguna red tiene lector: se muestran como «Sin conectar» con lo que falta."""
+    """Cuentas de la pestaña Redes (config "social.accounts"): Instagram (Graph API de Meta) y TikTok
+    (Display API). Sin token sale «Sin conectar» con lo que falta; nunca se inventan cifras."""
     key, interval = "social", 300
-    NETWORKS = {"instagram": "Instagram", "x": "X (Twitter)", "tiktok": "TikTok", "facebook": "Facebook"}
-    NEEDS = {"instagram": "cuenta profesional + token de Instagram Graph API",
-             "facebook": "página + token de Facebook Graph API",
-             "x": "token de la API de X (plan de pago para leer métricas)",
-             "tiktok": "app aprobada en TikTok for Developers (Display API)"}
+    NETWORKS = {"instagram": "Instagram", "tiktok": "TikTok"}
+    NEEDS = {"instagram": "token de Instagram en secrets.env (docs/REDES.md)",
+             "tiktok": "app de TikTok for Developers autorizada (docs/REDES.md)"}
+
+    @staticmethod
+    def instagram_token(acc_id, token):
+        """Los tokens IG… de larga duración caducan a los 60 días: cada 7 se renuevan solos y el nuevo se
+        guarda en DATA_DIR (secrets.env no se toca). Si cambias el token en secrets.env, manda el nuevo."""
+        if not token.startswith("IG"):
+            return token   # token de Facebook: el de página que da me/accounts no caduca
+        path = DATA_DIR / f"instagram-{re.sub(r'[^a-z0-9_-]', '', acc_id.lower())}.json"
+        source = hashlib.sha256(token.encode()).hexdigest()
+        try:
+            saved = json.loads(path.read_text())
+        except (OSError, ValueError):
+            saved = {}
+        if saved.get("source") != source:
+            saved = {"source": source, "token": token, "refreshed_at": 0}
+        if time.time() - saved.get("refreshed_at", 0) > 7 * DAY:
+            try:
+                code, data, _ = http_json("https://graph.instagram.com/refresh_access_token?" + urlencode(
+                    {"grant_type": "ig_refresh_token", "access_token": saved["token"]}), timeout=10)
+                if code == 200 and (data or {}).get("access_token"):
+                    saved.update(token=data["access_token"], refreshed_at=time.time())
+                    save_private(path, saved)
+            except (URLError, OSError, TimeoutError):
+                pass
+        return saved["token"]
+
+    def read(self, acc):
+        net = acc["network"]
+        if net == "instagram":
+            token, missing = expand(acc.get("token", ""))
+            if missing or not token:
+                raise IntegrationError(f"Sin conectar · falta {', '.join(missing) or 'token'} en secrets.env")
+            return instagram_stats(self.instagram_token(acc["id"], token), acc.get("handle", ""), str(acc.get("ig_user_id") or ""))
+        key, missing = expand(acc.get("client_key", ""))
+        secret, missing2 = expand(acc.get("client_secret", ""))
+        if missing + missing2 or not key or not secret:
+            raise IntegrationError(f"Sin conectar · falta {', '.join(missing + missing2) or 'client_key/client_secret'} en secrets.env")
+        return tiktok_stats(str(acc.get("id")), key, secret)
 
     def fetch(self, cfg):
         accounts = []
@@ -1312,11 +1493,20 @@ class Social(Integration):
                 continue
             net = acc["network"]
             pending = bool(acc.get("pending"))   # la cuenta aún no existe: se muestra «Por crear»
-            accounts.append({"id": str(acc.get("id") or f"{net}-{i}"), "network": net, "network_name": self.NETWORKS[net],
-                             "name": str(acc.get("name") or ""), "handle": str(acc.get("handle") or ""),
-                             "connected": False, "followers": None, "new_comments": None, "new_messages": None,
-                             "pending": pending,
-                             "error": "Cuenta por crear" if pending else f"Sin conectar · falta {self.NEEDS[net]}"})
+            item = {"id": str(acc.get("id") or f"{net}-{i}"), "network": net, "network_name": self.NETWORKS[net],
+                    "name": str(acc.get("name") or ""), "handle": str(acc.get("handle") or ""),
+                    "connected": False, "followers": None, "new_comments": None, "new_messages": None,
+                    "pending": pending, "error": "Cuenta por crear" if pending else None, "note": ""}
+            if not pending:
+                try:
+                    stats = self.read({**acc, "id": item["id"]})
+                    item.update({k: v for k, v in stats.items() if v is not None or k in ("new_comments", "new_messages")},
+                                connected=True, updated_at=time.time())
+                except IntegrationError as error:
+                    item["error"] = str(error)
+                except (URLError, OSError, TimeoutError) as error:
+                    item["error"] = f"Sin conexión con {self.NETWORKS[net]}: {getattr(error, 'reason', error)}"
+            accounts.append(item)
         return {"accounts": accounts}
 
 
