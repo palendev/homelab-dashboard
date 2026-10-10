@@ -217,6 +217,15 @@ class CheckTests(unittest.TestCase):
 
 
 class IntegrationTests(unittest.TestCase):
+    def test_social_accounts_listed_until_connected(self):
+        data = server.Social().fetch({"accounts": [{"id": "ig", "network": "instagram", "name": "palen.dev", "handle": "@palen.dev"},
+                                                   {"network": "myspace"}, "basura"]})
+        self.assertEqual([a["id"] for a in data["accounts"]], ["ig"])
+        acc = data["accounts"][0]
+        self.assertFalse(acc["connected"])
+        self.assertIsNone(acc["followers"])        # nunca se inventan cifras
+        self.assertIn("Instagram Graph API", acc["error"])
+
     def test_youtube_avatar_only_from_google_and_real_images(self):
         self.assertEqual(server.image_type(b"\xff\xd8\xff\xe0rest"), "image/jpeg")
         self.assertEqual(server.image_type(b"\x89PNG\r\n\x1a\nrest"), "image/png")
@@ -452,7 +461,7 @@ class ApiTests(unittest.TestCase):
             self.assertIn(key, data)
         for key in ("page", "api", "server", "net", "last_check", "interval"):
             self.assertIn(key, data["summary"])
-        self.assertEqual(set(data["integrations"]), {"proxmox", "opnsense", "github", "youtube", "palendev"})
+        self.assertEqual(set(data["integrations"]), {"proxmox", "opnsense", "github", "youtube", "palendev", "social"})
         self.assertIn("network", data)
 
     def test_static_and_private_files(self):

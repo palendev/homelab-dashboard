@@ -1169,10 +1169,23 @@ class YouTube(Integration):
                                    "views": int(s.get("viewCount", 0)), "likes": int(s.get("likeCount", 0)),
                                    "comments": int(s.get("commentCount", 0))})
                 videos.sort(key=lambda v: v["published_at"] or "", reverse=True)
+        # Comentarios de todo el canal, más recientes primero (1 unidad de cuota). «Nuevos» = últimas 24 h.
+        comments = []
+        try:
+            ccode, cd, _ = http_json(f"{api}/commentThreads?{urlencode({'part': 'snippet', 'allThreadsRelatedToChannelId': ch.get('id', ''), 'order': 'time', 'maxResults': 20, 'textFormat': 'plainText', 'key': key})}")
+            for item in (cd or {}).get("items", []) if ccode == 200 else []:
+                top = item.get("snippet", {}).get("topLevelComment", {}).get("snippet", {})
+                titles = {v["id"]: v["title"] for v in videos}
+                comments.append({"author": top.get("authorDisplayName"), "text": (top.get("textDisplay") or "")[:280],
+                                 "published_at": top.get("publishedAt"), "video": titles.get(item.get("snippet", {}).get("videoId"), "")})
+        except (URLError, OSError, TimeoutError):
+            pass
+        day_ago = datetime.now(timezone.utc).timestamp() - 86400
+        fresh = sum(1 for c in comments if c["published_at"] and datetime.fromisoformat(c["published_at"].replace("Z", "+00:00")).timestamp() >= day_ago)
         thumbs = ch.get("snippet", {}).get("thumbnails", {})
         thumb = next((thumbs[k]["url"] for k in ("high", "medium", "default") if isinstance(thumbs.get(k), dict) and thumbs[k].get("url")), "")
         return {"title": ch.get("snippet", {}).get("title"), "handle": ch.get("snippet", {}).get("customUrl"),
-                "avatar": self.cache_avatar(thumb) if thumb else None,
+                "avatar": self.cache_avatar(thumb) if thumb else None, "comments": comments[:8], "new_comments": fresh,
                 "subscribers": int(stats.get("subscriberCount", 0)), "views": int(stats.get("viewCount", 0)),
                 "videos": int(stats.get("videoCount", 0)), "latest": videos}
 
@@ -1281,7 +1294,31 @@ class PalenDev(Integration):
                 "stale_hours": int(cfg.get("stale_hours", 24)), "cms": cms, "cms_error": cms_error}
 
 
-INTEGRATIONS = [Proxmox(), OPNsense(), GitHub(), YouTube(), PalenDev()]
+class Social(Integration):
+    """Cuentas de redes de la pestaña Redes (config "social.accounts"). Cada una dice su red, nombre y
+    @; seguidores, comentarios nuevos y mensajes directos llegan cuando su API esté conectada.
+    De momento ninguna red tiene lector: se muestran como «Sin conectar» con lo que falta."""
+    key, interval = "social", 300
+    NETWORKS = {"instagram": "Instagram", "x": "X (Twitter)", "tiktok": "TikTok", "facebook": "Facebook"}
+    NEEDS = {"instagram": "cuenta profesional + token de Instagram Graph API",
+             "facebook": "página + token de Facebook Graph API",
+             "x": "token de la API de X (plan de pago para leer métricas)",
+             "tiktok": "app aprobada en TikTok for Developers (Display API)"}
+
+    def fetch(self, cfg):
+        accounts = []
+        for i, acc in enumerate(cfg.get("accounts") or []):
+            if not isinstance(acc, dict) or acc.get("network") not in self.NETWORKS:
+                continue
+            net = acc["network"]
+            accounts.append({"id": str(acc.get("id") or f"{net}-{i}"), "network": net, "network_name": self.NETWORKS[net],
+                             "name": str(acc.get("name") or ""), "handle": str(acc.get("handle") or ""),
+                             "connected": False, "followers": None, "new_comments": None, "new_messages": None,
+                             "error": f"Sin conectar · falta {self.NEEDS[net]}"})
+        return {"accounts": accounts}
+
+
+INTEGRATIONS = [Proxmox(), OPNsense(), GitHub(), YouTube(), PalenDev(), Social()]
 BOOT_TIME = boot_time()
 ACTION_LOCK = threading.Lock()
 ACTION_SESSIONS = {}

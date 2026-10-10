@@ -64,5 +64,13 @@
 
   "github": {"enabled": false, "token": "${GITHUB_TOKEN}", "repos": ["palendev/jmfideliza-v2", "palendev/jm-employee", "palendev/jmemployee-core", "palendev/sistema-jmts", "palendev/jmts-web", "palendev/dashboard-homelab-jmts"]},
 
+  "social": {"accounts": [
+    {"id": "ig-palendev", "network": "instagram", "name": "palen.dev", "handle": "@palen.dev"},
+    {"id": "ig-jmts", "network": "instagram", "name": "JMTS", "handle": "@jmtranscendsolutions"},
+    {"id": "ig-jmfideliza", "network": "instagram", "name": "JM Fideliza", "handle": "@jmfideliza"},
+    {"id": "x-palendev", "network": "x", "name": "palen.dev", "handle": "@palendev"},
+    {"id": "tt-palendev", "network": "tiktok", "name": "palen.dev", "handle": "@palen.dev"}
+  ]},
+
   "youtube": {"enabled": true, "api_key": "${YOUTUBE_API_KEY}", "channel": "@JordanTechRD"}
 }

@@ -141,7 +141,10 @@ Servidor: `SystemSampler` (2 s), `CheckMonitor` paralelo con latencia alta confi
       "cms": {"suscriptores": {"confirmado": 1, "pendiente": 1, "baja": 0},
               "listas": {"newsletter": {"confirmado": 0, "pendiente": 1, "baja": 0}}},
       "cms_error": null}},   // cms: docs/PALENDEV-CMS.md
-    "youtube": {"enabled": true, …, "data": {"title": "JordanTechRD", "handle": "@…", "avatar": "/api/youtube/avatar?v=hash|null", "subscribers": 0, "views": 0, "videos": 0,
+    "social": {"enabled": true, …, "data": {"accounts": [{"id": "ig-palendev", "network": "instagram|x|tiktok|facebook", "network_name": "Instagram",
+      "name": "palen.dev", "handle": "@palen.dev", "connected": false, "followers": null, "new_comments": null, "new_messages": null, "error": "Sin conectar · falta …"}]}},
+    "youtube": {"enabled": true, …, "data": {"title": "JordanTechRD", "handle": "@…", "new_comments": 2,   // comentarios de las últimas 24 h
+      "comments": [{"author": "", "text": "", "published_at": "ISO", "video": ""}], "avatar": "/api/youtube/avatar?v=hash|null", "subscribers": 0, "views": 0, "videos": 0,
       "latest": [{"id": "", "title": "", "published_at": "ISO", "views": 0, "likes": 0, "comments": 0}]}}
   },
   "activity": {"today": 0, "by_source": {}, "hours": [0], "events": [], "latest_backup": null},
@@ -381,6 +384,8 @@ Estados: `pendiente` · `en curso` · `bloqueada` · `hecho`. *Sugerido* es solo
 - 2026-10-09 · Codex · T-34 · Confirmé que las dos variables de API sí están en el CT, pero la validación TLS impide todavía comprobar si la pareja es válida. El certificado de OPNsense es autofirmado y solo tiene SAN DNS `OPNsense.internal`; el CT no resuelve ese nombre. Configuré el panel para usar ese hostname con CA aislada y preparé un instalador que muestra la huella, exige compararla con el certificado local de OPNsense y preserva las credenciales actuales. Para extraer el PEM en la PC: `openssl s_client -connect 192.168.1.1:443 -servername opnsense.internal -showcerts </dev/null 2>/dev/null | openssl x509 -out ~/opnsense-internal.crt`; luego ejecutar el instalador solo si la huella coincide. |
 
 Formato: `AAAA-MM-DD · agente · tarea · resumen`. Lo más reciente arriba.
+
+- 2026-10-10 · Jordan · T-43 · **Canal → Redes** (vista previa, sin desplegar hasta que Jordan la apruebe): YouTube a la izquierda (logo, suscriptores, «Suscríbete», comentarios de las últimas 24 h y vistas; al tocar, comentarios y vídeos recientes) y tarjetas de Instagram palen.dev/JMTS/JM Fideliza, X palen.dev y TikTok palen.dev con seguidores, comentarios nuevos y DM, más una bandeja con los totales. Integración `social` (config `social.accounts`) sin lectores todavía: cada cuenta sale «Sin conectar» con lo que falta, sin cifras inventadas. YouTube añade `commentThreads` (1 unidad de cuota). Pendiente: confirmar redes y @ de JMTS y JM Fideliza, y conseguir los tokens. 35 tests OK.
 
 - 2026-10-09 · Jordan · T-42 · Canal con cabecera tipo YouTube: logo del canal en círculo (el servidor lo descarga una vez de la API y lo sirve en `/api/youtube/avatar`, la pantalla no carga nada de Internet; sin logo muestra la inicial), nombre, @ y nº de vídeos, suscriptores en grande y botón rojo «Suscríbete» con brillo; debajo siguen vistas, me gusta y comentarios. Solo cambian `canal.js`, su CSS, `server.py` (logo) y la caché de `index.html`. 33 tests OK.
 

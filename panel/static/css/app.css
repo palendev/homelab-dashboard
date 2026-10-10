@@ -618,6 +618,47 @@ body.mid .activity-page{grid-template-columns:330px minmax(0,1fr) 290px}
 .pd-app small{grid-column:2;font:500 14px var(--mono);color:var(--muted)}
 .pd-app:active{border-color:var(--brand)}
 
+/* ================= Redes (YouTube + Instagram, X, TikTok) ================= */
+.sn{height:100%;display:grid;grid-template-columns:440px minmax(0,1fr);gap:14px;min-height:0}
+.sn .card{color:inherit;text-align:left}
+.sn-yt{padding:18px 22px;display:flex;flex-direction:column;justify-content:space-between;gap:10px;background:radial-gradient(ellipse 90% 70% at 0% 0%,#3a0c16 0,transparent 70%),var(--card)}
+.sn-yt.off{justify-content:flex-start;opacity:.7}
+.sn-yt .big{font:600 64px var(--mono);letter-spacing:-3px;line-height:1}
+.sn-yt .yt-avatar{width:72px;height:72px}
+.sn-yt .yt-subscribe{height:58px}
+.sn-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr));gap:12px;min-height:0}
+.sn-card{padding:14px 16px;display:flex;flex-direction:column;justify-content:space-between;gap:8px;min-height:0}
+.sn-card.off .sn-followers .big{color:var(--dim)}
+.sn-head{display:flex;align-items:center;gap:12px;min-width:0}
+.sn-head>div{flex:1;min-width:0}
+.sn-head b{display:block;font-size:21px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sn-head small{display:block;font:500 14px var(--mono);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sn-logo{width:46px;height:46px;border-radius:13px;display:grid;place-items:center;flex:none;color:#fff}
+.sn-logo svg{width:26px;height:26px}
+.sn-logo.instagram{background:radial-gradient(circle at 30% 107%,#fdf497 0,#fd5949 45%,#d6249f 60%,#285aeb 90%)}
+.sn-logo.x{background:#000;border:1px solid #3a3a42}
+.sn-logo.tiktok{background:#000;border:1px solid #3a3a42;color:#fff;filter:drop-shadow(1.5px 1px 0 #fe2c55) drop-shadow(-1.5px -1px 0 #25f4ee)}
+.sn-logo.facebook{background:#1877f2}
+.sn-state{display:flex;align-items:center;gap:7px;font:600 13px var(--mono);letter-spacing:.5px;text-transform:uppercase;color:var(--muted);white-space:nowrap}
+.sn-state.ok{color:var(--green)}
+.sn-followers{display:flex;align-items:baseline;gap:10px}
+.sn-followers .big{font:600 40px var(--mono);letter-spacing:-1.5px;line-height:1}
+.sn-followers span:last-child{font-size:17px;color:var(--soft)}
+.sn-chips{display:flex;gap:8px;flex-wrap:wrap}
+.sn-chip{display:inline-flex;align-items:center;gap:7px;height:36px;padding:0 12px;border-radius:10px;background:var(--sunken);border:1px solid var(--line);font-size:15px;color:var(--soft);white-space:nowrap}
+.sn-chip svg{width:18px;height:18px}
+.sn-chip b{font:600 17px var(--mono);color:var(--text)}
+.sn-chip.hot{border-color:#7a2a24;background:#230c0b;color:#ffb3ad}.sn-chip.hot b{color:#ff6961}
+.sn-why{font-size:14px;color:var(--muted);line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.sn-inbox{padding:14px 16px;display:flex;flex-direction:column;justify-content:space-between;gap:8px;background:radial-gradient(ellipse 90% 80% at 100% 0%,#22143d 0,transparent 70%),var(--card)}
+.sn-inbox-row{display:flex;align-items:center;gap:12px;color:var(--soft)}
+.sn-inbox-row svg{width:24px;height:24px;flex:none}
+.sn-inbox-row b{font:600 32px var(--mono);color:var(--text);letter-spacing:-1px}
+.sn-inbox-row.hot b,.sn-inbox-row.hot svg{color:#ff6961}
+.sn-inbox small{font-size:14px;color:var(--muted)}
+.sn-sheet-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:12px 0;max-height:300px;overflow:auto}
+.sn-sheet-grid .row{padding:8px 0;border-bottom:1px solid var(--line)}
+
 /* ================= iPad vertical / móvil (lienzo estrecho) ================= */
 body.narrow{overflow-y:auto}
 body.narrow .app{height:auto;min-height:calc(var(--canvas-h,667) * 1px);overflow:visible;padding:calc(var(--top) + var(--nav) + 1px) 0 24px;filter:none}
@@ -662,3 +703,5 @@ body.narrow .pd{grid-template-columns:1fr;height:auto}
 .pd-news{gap:8px}
 .pd-app{grid-template-columns:auto minmax(0,1fr) auto;padding:7px 12px}
 .pd-app small{grid-column:auto}
+
+body.narrow .sn{grid-template-columns:1fr;height:auto}body.narrow .sn-grid{grid-template-columns:1fr 1fr;grid-template-rows:none}
