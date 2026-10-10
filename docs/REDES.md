@@ -50,7 +50,7 @@ Las dos cuentas deben ser **profesionales** (empresa o creador). Para el token `
 ## TikTok: registrar la app (una vez)
 
 1. Entra en <https://developers.tiktok.com> con la cuenta de TikTok **@palen.dev** → **Manage apps** → **Connect an app**.
-2. Datos de la app: nombre «Panel HomeLab», icono, categoría y descripción («panel interno que muestra seguidores y comentarios de mi propia cuenta»). Para la revisión piden enlaces de **términos** y **privacidad**; pueden ser páginas de palen.dev.
+2. Datos de la app: nombre «Panel HomeLab», icono, categoría y descripción («panel interno que muestra seguidores y comentarios de mi propia cuenta»). Términos: `https://palen.dev/terminos/` · Privacidad: `https://palen.dev/privacidad/`. Están en `palendev/web`, rama `rama/eloquent-hawking-9n1dfi` (commit `db0c4a8`, junto con la página de retorno `/tiktok/callback/`); hay que desplegarlas con `scripts/desplegar.sh` antes de enviar la app a revisión.
 3. **Products → Login Kit** (Web). En *Redirect URI* pon exactamente: `https://palen.dev/tiktok/callback/`. Esa página no necesita existir: TikTok solo pone el código en la URL.
 4. **Scopes**: `user.info.basic`, `user.info.profile`, `user.info.stats` y `video.list`.
 5. Mientras la revisan, usa el **Sandbox** de la app y añade @palen.dev como *target user*. Así funciona ya con tu cuenta.
