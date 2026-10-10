@@ -225,6 +225,8 @@ class IntegrationTests(unittest.TestCase):
         self.assertFalse(acc["connected"])
         self.assertIsNone(acc["followers"])        # nunca se inventan cifras
         self.assertIn("Instagram Graph API", acc["error"])
+        pending = server.Social().fetch({"accounts": [{"id": "jmf", "network": "instagram", "pending": True}]})["accounts"][0]
+        self.assertEqual((pending["pending"], pending["error"]), (True, "Cuenta por crear"))
 
     def test_youtube_avatar_only_from_google_and_real_images(self):
         self.assertEqual(server.image_type(b"\xff\xd8\xff\xe0rest"), "image/jpeg")

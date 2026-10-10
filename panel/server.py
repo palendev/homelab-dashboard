@@ -1311,10 +1311,12 @@ class Social(Integration):
             if not isinstance(acc, dict) or acc.get("network") not in self.NETWORKS:
                 continue
             net = acc["network"]
+            pending = bool(acc.get("pending"))   # la cuenta aún no existe: se muestra «Por crear»
             accounts.append({"id": str(acc.get("id") or f"{net}-{i}"), "network": net, "network_name": self.NETWORKS[net],
                              "name": str(acc.get("name") or ""), "handle": str(acc.get("handle") or ""),
                              "connected": False, "followers": None, "new_comments": None, "new_messages": None,
-                             "error": f"Sin conectar · falta {self.NEEDS[net]}"})
+                             "pending": pending,
+                             "error": "Cuenta por crear" if pending else f"Sin conectar · falta {self.NEEDS[net]}"})
         return {"accounts": accounts}
 
 

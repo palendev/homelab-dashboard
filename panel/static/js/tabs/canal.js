@@ -40,7 +40,7 @@
     return `<button class="card sn-card ${a.network} ${a.connected ? '' : 'off'}" type="button" data-sn="${esc(a.id)}">
       <div class="sn-head"><i class="sn-logo ${a.network}">${LOGO[a.network] || ''}</i>
         <div><b>${esc(a.name)}</b><small>${esc(a.network_name)} · ${esc(a.handle)}</small></div>
-        <span class="sn-state ${a.connected ? 'ok' : ''}"><i class="dot ${a.connected ? 'ok' : ''}"></i>${a.connected ? 'Conectada' : 'Sin conectar'}</span></div>
+        <span class="sn-state ${a.connected ? 'ok' : ''}"><i class="dot ${a.connected ? 'ok' : ''}"></i>${a.connected ? 'Conectada' : a.pending ? 'Por crear' : 'Sin conectar'}</span></div>
       <div class="sn-followers"><span class="big">${count(a.followers)}</span><span>seguidores</span></div>
       ${a.connected ? `<div class="sn-chips">${chip(bubble, a.new_comments, 'comentarios')}${a.new_messages == null ? `<span class="sn-chip">${mail}sin acceso a DM</span>` : chip(mail, a.new_messages, 'mensajes')}</div>`
         : `<small class="sn-why">${esc(a.error || 'Falta conectar la API')}</small>`}

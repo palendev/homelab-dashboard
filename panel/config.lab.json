@@ -66,8 +66,8 @@
 
   "social": {"accounts": [
     {"id": "ig-palendev", "network": "instagram", "name": "palen.dev", "handle": "@palen.dev"},
-    {"id": "ig-jmts", "network": "instagram", "name": "JMTS", "handle": "@jmtranscendsolutions"},
-    {"id": "ig-jmfideliza", "network": "instagram", "name": "JM Fideliza", "handle": "@jmfideliza"},
+    {"id": "ig-jmts", "network": "instagram", "name": "JMTS", "handle": "@jmts.rd"},
+    {"id": "ig-jmfideliza", "network": "instagram", "name": "JM Fideliza", "handle": "@jmfideliza", "pending": true},
     {"id": "x-palendev", "network": "x", "name": "palen.dev", "handle": "@palendev"},
     {"id": "tt-palendev", "network": "tiktok", "name": "palen.dev", "handle": "@palen.dev"}
   ]},
