@@ -97,69 +97,88 @@
     return { o, face, badge, sleeping };
   }
 
+  /* Habla como una persona, no como un informe: frases cortas, variadas y con lo importante primero. */
+  const pick = list => list[Math.floor(Math.random() * list.length)];
+  const lower = s => String(s || '').charAt(0).toLowerCase() + String(s || '').slice(1);
+  const issueText = x => `${x.name} está ${lower(x.end || x.text || 'con problemas')}`;
+  const nodesOf = d => (d.integrations.proxmox?.data?.nodes || []).filter(n => n.status === 'online' && n.maxmem);
+  const busiest = d => nodesOf(d).sort((a, b) => b.mem / b.maxmem - a.mem / a.maxmem)[0];
+
   function okLines(d) {
-    const lines = [`${greet()}, Jordan. El homelab está en línea.`];
+    const lines = [`${greet()}, Jordan. Todo tranquilo por aquí.`];
     const pages = d.checks.filter(c => c.kind === 'page'), apis = d.checks.filter(c => c.kind === 'api');
-    if (pages.length) lines.push(`${pages.filter(c => c.status === 'up').length} de ${pages.length} páginas y ${apis.filter(c => c.status === 'up').length} de ${apis.length} APIs en verde.`);
+    if (pages.length) lines.push(`Las ${pages.length} páginas están arriba${apis.length ? ' y las APIs responden' : ''}. Todo en orden.`);
     const yt = d.integrations.youtube?.data;
-    if (yt?.subscribers != null) lines.push(`JordanTechRD va por ${Dash.util.number(yt.subscribers)} suscriptores.`);
+    if (yt?.subscribers != null) lines.push(`JordanTechRD ya va por ${Dash.util.number(yt.subscribers)} suscriptores. ¡Vamos bien!`);
     const p = d.integrations.palendev?.data;
-    if (p?.last_news) lines.push(`palen.dev publicó su última noticia ${ago(p.last_news)}.`);
-    const nodes = (d.integrations.proxmox?.data?.nodes || []).filter(n => n.status === 'online' && n.maxmem);
-    const top = nodes.sort((a, b) => b.mem / b.maxmem - a.mem / a.maxmem)[0];
-    if (top) lines.push(`La RAM de ${top.node} va al ${pct(top.mem, top.maxmem)} %. Yo la vigilo.`);
-    if (!Dash.settings.recording) lines.push('Si vas a grabar, tócame y escondo las IPs.');
+    if (p?.last_news) lines.push(`palen.dev publicó ${ago(p.last_news)}. Las noticias van al día.`);
+    const top = busiest(d);
+    if (top) lines.push(`${top.node} anda al ${pct(top.mem, top.maxmem)} % de RAM. Le estoy echando un ojo.`);
+    if (!Dash.settings.recording) lines.push('¿Vas a grabar? Tócame y escondo las IPs.');
     return lines;
   }
 
   function heroText(d, m) {
-    if (Dash.settings.recording) return ['Modo grabación', 'Me puse las gafas: no se ve ni una IP.'];
+    if (Dash.settings.recording) return ['Grabando', 'Tengo las gafas puestas: no se ve ni una IP.'];
     const first = m.o.list[0];
-    if (m.o.level !== 'ok') return [m.o.errors ? plural(m.o.errors, 'problema', 'problemas') : plural(m.o.warns, 'aviso', 'avisos'),
-      `${first.name}: ${first.end || first.text}. Toca aquí y te lo enseño.`];
-    if (m.sleeping) return ['Descansando', 'Ya es tarde. Bajé el brillo y sigo vigilando.'];
+    if (m.o.level !== 'ok') return [m.o.errors ? `Ojo, ${plural(m.o.errors, 'problema', 'problemas')}` : plural(m.o.warns, 'aviso', 'avisos'),
+      `${issueText(first)}. Toca aquí y te llevo.`];
+    if (m.sleeping) return ['Descansando', 'Ya es tarde. Bajé el brillo, pero sigo pendiente.'];
     const lines = okLines(d);
     return ['Todo en orden', lines[S.line % lines.length]];
   }
 
   /* ---------- respuestas de las opciones (solo datos locales) ---------- */
   const answer = {
+    // «¿Qué hay de nuevo?»: primero lo que falla; si no hay nada, «todo bien» y lo más interesante del día.
     what(d) {
       const o = Dash.overall(d), first = o.list[0];
-      if (!first) return { t: 'Nada, Jordan', p: 'Todo está en línea. Disfruta el café.', face: 'happy' };
-      const more = o.list.length > 1 ? ` Hay ${o.list.length - 1} más en la lista.` : '';
-      return { t: first.name, p: `${first.source}: ${first.text || first.end}.${more} Toca la nube y te llevo.`, go: first.go, face: first.level === 'error' ? 'error' : 'warn' };
+      if (first) {
+        const more = o.list.length > 1 ? ` Y hay ${plural(o.list.length - 1, 'cosa más', 'cosas más')} en la lista.` : ' Lo demás va bien.';
+        return { t: o.errors ? 'Ojo con esto' : 'Un aviso', p: `Mira, Jordan: ${issueText(first)}.${more} Toca la nube y te llevo.`, go: first.go, face: first.level === 'error' ? 'error' : 'warn' };
+      }
+      const news = [];
+      const yt = d.integrations.youtube?.data;
+      if (yt?.new_comments) news.push(`Tienes ${plural(yt.new_comments, 'comentario nuevo', 'comentarios nuevos')} en YouTube.`);
+      const back = d.events.find(e => e.level === 'ok' && Date.now() / 1000 - e.ts < 3 * 3600);
+      if (back) news.push(`${back.service} tuvo un tropiezo hace un rato, pero ya volvió.`);
+      const p = d.integrations.palendev?.data;
+      if (p?.last_news) news.push(`La última noticia de palen.dev salió ${ago(p.last_news)}.`);
+      const bk = d.integrations.proxmox?.data?.latest_backup;
+      if (bk?.status === 'OK') news.push(`La última copia terminó bien, ${ago(bk.starttime)}.`);
+      const open = pick(['Todo está bien, Jordan. Todo en orden.', 'Todo tranquilo, Jordan. Nada que reportar.', 'Todo bien por aquí, Jordan. Todo en orden.']);
+      return { t: pick(['¡Todo bien!', 'Nada grave', 'Tranquilo']), p: [open, ...news.slice(0, 2)].join(' '), face: 'happy' };
     },
     srv(d) {
       const pve = d.integrations.proxmox?.data;
-      if (!pve) return { t: 'Servidores', p: `No tengo datos de Proxmox: ${d.integrations.proxmox?.error || 'sin configurar'}.`, face: 'warn' };
-      const nodes = pve.nodes.map(n => n.status === 'online'
-        ? `${n.node}: CPU ${Math.round((n.cpu || 0) * 100)} %, RAM ${pct(n.mem, n.maxmem)} %` : `${n.node} está caído`).join('. ');
-      const on = pve.guests.filter(g => g.status === 'running').length;
-      return { t: 'Servidores', p: `${nodes}. ${on} de ${pve.guests.length} VMs y LXC encendidas. Toca la nube y te llevo.`, go: ['proxmox'] };
+      if (!pve) return { t: 'Servidores', p: `Ahora mismo no llego a Proxmox: ${lower(d.integrations.proxmox?.error || 'no está configurado')}.`, face: 'warn' };
+      const down = pve.nodes.filter(n => n.status !== 'online'), top = busiest(d);
+      const on = pve.guests.filter(g => g.status === 'running').length, off = pve.guests.length - on;
+      const parts = [down.length ? `Ojo: ${down.map(n => n.node).join(' y ')} no responde.` : pick(['Los servidores van bien.', 'Los nodos están tranquilos.'])];
+      if (top) parts.push(pct(top.mem, top.maxmem) >= 85 ? `${top.node} anda alto de memoria, al ${pct(top.mem, top.maxmem)} %; lo vigilo.` : `El más cargado es ${top.node}, con ${pct(top.mem, top.maxmem)} % de RAM.`);
+      parts.push(off ? `Tienes ${on} máquinas encendidas y ${off} apagadas.` : `Las ${on} máquinas están encendidas.`);
+      return { t: 'Servidores', p: parts.join(' ') + ' Toca la nube y te llevo.', go: ['proxmox'], face: down.length ? 'error' : null };
     },
     redes(d) {
       const yt = d.integrations.youtube?.data, acc = d.integrations.social?.data?.accounts || [];
-      const live = acc.filter(a => a.connected);
       const parts = [];
-      if (yt) parts.push(`YouTube: ${Dash.util.number(yt.subscribers)} suscriptores${yt.new_comments ? ` y ${plural(yt.new_comments, 'comentario', 'comentarios')} hoy` : ''}`);
-      live.forEach(a => parts.push(`${a.network_name} ${a.handle}: ${Dash.util.number(a.followers)} seguidores`));
-      const off = acc.filter(a => !a.connected && !a.pending).length;
-      if (off) parts.push(`${plural(off, 'cuenta', 'cuentas')} sin conectar`);
-      return { t: 'Redes', p: (parts.join('. ') || 'Todavía no hay redes conectadas') + '.', go: ['canal'] };
+      if (yt) parts.push(`En YouTube vas por ${Dash.util.number(yt.subscribers)} suscriptores${yt.new_comments ? ` y hoy te dejaron ${plural(yt.new_comments, 'comentario', 'comentarios')}` : ''}.`);
+      acc.filter(a => a.connected).forEach(a => parts.push(`En ${a.network_name}, ${a.handle} tiene ${Dash.util.number(a.followers)} seguidores.`));
+      const off = acc.filter(a => !a.connected && !a.pending);
+      if (off.length) parts.push(`${[...new Set(off.map(a => a.network_name))].join(' y ')} todavía no ${off.length > 1 ? 'están conectados' : 'está conectado'}.`);
+      return { t: 'Redes', p: parts.join(' ') || 'Todavía no tengo ninguna red conectada.', go: ['canal'] };
     },
     news(d) {
       const p = d.integrations.palendev?.data;
-      if (!p) return { t: 'palen.dev', p: `No llego a palen.dev: ${d.integrations.palendev?.error || 'sin configurar'}.`, face: 'warn', go: ['palendev'] };
-      const stale = Dash.palenStale ? Dash.palenStale(d) : false;
-      const drafts = p.cms?.noticias?.borradores;
-      return { t: 'palen.dev', p: `Última noticia ${p.last_news ? ago(p.last_news) : 'sin fecha'}${stale ? ', ya va atrasada' : ''}.${drafts ? ` ${plural(drafts, 'borrador espera', 'borradores esperan')} en el CMS.` : ''}`,
-        face: stale ? 'warn' : null, go: ['palendev'] };
+      if (!p) return { t: 'palen.dev', p: `No consigo llegar a palen.dev: ${lower(d.integrations.palendev?.error || 'no está configurado')}.`, face: 'warn', go: ['palendev'] };
+      const stale = Dash.palenStale ? Dash.palenStale(d) : false, drafts = p.cms?.noticias?.borradores;
+      const head = stale ? `Ojo, palen.dev va atrasada: la última noticia salió ${ago(p.last_news)}.` : `palen.dev va al día: la última noticia salió ${p.last_news ? ago(p.last_news) : 'hace poco'}.`;
+      return { t: 'palen.dev', p: head + (drafts ? ` Tienes ${plural(drafts, 'borrador esperando', 'borradores esperando')} en el CMS.` : ''), face: stale ? 'warn' : null, go: ['palendev'] };
     },
     summary(d) {
       const o = Dash.overall(d);
-      if (o.level === 'ok') return { t: 'Listo', p: 'Revisé todo: páginas, APIs y servidores en línea.', face: 'happy' };
-      return { t: 'Revisado', p: `${o.errors ? plural(o.errors, 'problema', 'problemas') : ''}${o.errors && o.warns ? ' y ' : ''}${o.warns ? plural(o.warns, 'aviso', 'avisos') : ''}. El primero: ${o.list[0].name}. Toca la nube y te llevo.`,
+      if (o.level === 'ok') return { t: 'Listo', p: pick(['Listo, ya revisé todo. Todo en orden, Jordan.', 'Ya está. Revisé páginas, APIs y servidores, y todo responde.']), face: 'happy' };
+      return { t: 'Ya revisé', p: `Ya revisé. Lo más importante: ${issueText(o.list[0])}.${o.list.length > 1 ? ` Hay ${plural(o.list.length - 1, 'cosa más', 'cosas más')}.` : ''} Toca la nube y te llevo.`,
         go: o.list[0].go, face: o.errors ? 'error' : 'warn' };
     },
   };
@@ -175,7 +194,7 @@
       const voices = synth.getVoices();
       const v = voices.find(x => /^es[-_](DO|MX|US|419)/i.test(x.lang)) || voices.find(x => /^es/i.test(x.lang));
       if (v) u.voice = v;
-      u.lang = v?.lang || 'es-ES'; u.rate = 1.05; u.pitch = 1.3;
+      u.lang = v?.lang || 'es-ES'; u.rate = 1; u.pitch = 1.15;
       u.onstart = () => talking(true);
       u.onend = u.onerror = () => talking(false);
       synth.speak(u);
@@ -185,7 +204,7 @@
   /* ---------- capa de opciones ---------- */
   const OPTS = [
     { id: 'check', label: 'Revisar todo', icon: I.refresh },
-    { id: 'what', label: '¿Qué falla?', icon: I.alert },
+    { id: 'what', label: '¿Qué hay de nuevo?', icon: I.bell },
     { id: 'srv', label: 'Servidores', icon: I.server },
     { id: 'rec', label: 'Grabar', icon: I.eyeOff },
     { id: 'news', label: 'palen.dev', icon: I.file },
@@ -223,8 +242,8 @@
     q('voice').addEventListener('click', () => { S.voice = !S.voice; store.set('yayen.voz', S.voice); if (!S.voice && synth) synth.cancel(); syncVoice(); });
     ov.addEventListener('click', e => { if (e.target === ov || e.target === stage) close(); });
     ov.querySelector('.yy-opts').addEventListener('click', e => { const b = e.target.closest('[data-opt]'); if (b) act(b.dataset.opt); });
-    ov.querySelector('.yy-cloud').addEventListener('click', () => { if (S.target) { const go = S.target; close(); Dash.go(...go); } });
-    press(q('big'), () => { S.temp = 'happy'; paint(); bump('hop'); say({ t: '¡Hola!', p: 'Aquí sigo. Elige una opción o cierra.' }, false); later(() => { S.temp = null; paint(); }, 1300); });
+    ov.querySelector('.yy-cloud').addEventListener('click', () => { const go = S.target; close(); if (go) Dash.go(...go); });
+    press(q('big'), close, () => { touchIdle(); hermesHold(); });
     syncVoice();
     window.addEventListener('resize', layout);
   }
@@ -255,7 +274,7 @@
     ov.querySelector('[data-k="p"]').textContent = r.p || '';
     S.target = r.go || null;
     ov.classList.toggle('linked', !!S.target);
-    if (asAnswer) { cloud(true); speak([r.t, r.p].filter(Boolean).join('. ')); }
+    if (asAnswer) { cloud(true); speak(r.p || r.t); }
   }
   function bump(cls) {
     document.querySelectorAll('.yy').forEach(y => { y.classList.remove(cls); void y.getBoundingClientRect(); y.classList.add(cls); setTimeout(() => y.classList.remove(cls), 1200); });
@@ -271,7 +290,8 @@
     via(false); cloud(false);
     S.temp = 'happy'; paint(); bump('hop'); bump('flap');
     const o = Dash.data ? Dash.overall(Dash.data) : null;
-    say({ t: '¿Qué hacemos, Jordan?', p: o && o.level === 'error' ? 'Hay algo caído; empieza por «¿Qué falla?».' : 'Toca una opción.' }, false);
+    say({ t: pick(['¿Qué necesitas, Jordan?', 'Dime, Jordan.', '¿En qué te ayudo?']),
+      p: o && o.level === 'error' ? 'Hay algo caído; pregúntame qué hay de nuevo.' : 'Toca una opción, o mantenme pulsado para hablar con Hermes.' }, false);
     later(() => { S.temp = null; paint(); }, 1300);
   }
   function close() {
@@ -287,22 +307,22 @@
 
   function think(then, ms = 1100) {
     via(false); ov.querySelector('[data-k="heard"]').hidden = true;
-    S.temp = 'think'; paint(); cloud(true, true); say({ t: 'Pensando', p: 'Revisando el homelab…' }, false);
+    S.temp = 'think'; paint(); cloud(true, true); say({ t: pick(['Déjame ver', 'Un segundo', 'A ver']), p: '' }, false);
     later(() => { S.temp = null; cloud(true); const r = then(); if (r) { say(r); if (r.face) { S.temp = r.face === 'happy' ? 'happy' : null; if (r.face === 'happy') { bump('hop'); setTimeout(() => { S.temp = null; paint(); }, 1400); } } } paint(); }, ms);
   }
 
   function act(id) {
     touchIdle();
     const d = Dash.data;
-    if (!d) return say({ t: 'Un momento', p: 'Todavía no tengo datos del panel.' });
+    if (!d) return say({ t: 'Un momento', p: 'Todavía no me llegan los datos del panel. Dame un segundo.' });
     if (id === 'check') { Dash.emit('check'); return think(() => answer.summary(Dash.data), 2600); }
     if (id === 'rec') {
       const next = !Dash.settings.recording;
       return Promise.resolve(Dash.saveSettings({ recording: next }))
-        .then(() => { paint(); say(next ? { t: 'Modo grabación', p: 'Me puse las gafas: no se ve ni una IP.' } : { t: 'Grabación apagada', p: 'Las IPs vuelven a verse.' }); })
+        .then(() => { paint(); say(next ? { t: 'Modo grabación', p: 'Listo, me puse las gafas. Ya no se ve ninguna IP.' } : { t: 'Grabación apagada', p: 'Me quité las gafas; las IPs se ven otra vez.' }); })
         .catch(err => say({ t: 'No pude', p: err.message, face: 'warn' }));
     }
-    if (id === 'rest') { close(); S.rest = true; paint(); Dash.toast('Yayen descansa · tócalo para despertarlo'); return; }
+    if (id === 'rest') { close(); S.rest = true; paint(); Dash.toast('Me quedo descansando. Tócame cuando me necesites.'); return; }
     think(() => answer[id](Dash.data));
   }
 
@@ -312,7 +332,7 @@
     S.temp = 'listen'; paint(); bump('flap');
     const h = Dash.data?.integrations?.hermes;
     say(h?.ok ? { t: 'Te escucho', p: 'Habla y suelta para enviar.' }
-      : { t: 'Hermes aún no está enlazado', p: 'Cuando lo conectemos, lo que me digas manteniéndome pulsado irá a Hermes. Por ahora, tócame y elige una opción.' });
+      : { t: 'Todavía no hablo con Hermes', p: 'Cuando lo conectemos, mantenme pulsado y háblame; yo se lo paso. Por ahora, toca una opción.' });
     later(() => { S.temp = null; paint(); }, 1600);
   }
 
