@@ -792,9 +792,9 @@ body.narrow .sn{grid-template-columns:1fr;height:auto}body.narrow .sn-grid{grid-
 .yy-ov.on .yy-opt s{animation:yy-pop .7s ease-out calc(var(--d,0ms) + .38s) 1 both}
 @keyframes yy-pop{0%{opacity:0;transform:scale(0) rotate(0)}35%{opacity:1;transform:scale(1.25) rotate(45deg)}100%{opacity:0;transform:scale(.2) rotate(90deg)}}
 .yy-ov.hermes .yy-opt{opacity:.18;pointer-events:none}
-.yy-x,.yy-voice{position:absolute;top:14px;height:40px;border-radius:12px;border:1px solid var(--line2);background:#0d0c11;color:var(--text);display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;font:600 12px var(--sans)}
-.yy-x{right:14px;width:40px}.yy-voice{right:62px;padding:0 12px}
-.yy-x svg,.yy-voice svg{width:18px;height:18px}
+.yy-voice{position:absolute;top:14px;height:40px;border-radius:12px;border:1px solid var(--line2);background:#0d0c11;color:var(--text);display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;font:600 12px var(--sans)}
+.yy-voice{right:14px;padding:0 12px}
+.yy-voice svg{width:18px;height:18px}
 .yy-voice.off{color:var(--dim)}.yy-voice.off svg{opacity:.5}
 
 /* el globo de la capa; al responder se vuelve una nube blanca de pensamiento */

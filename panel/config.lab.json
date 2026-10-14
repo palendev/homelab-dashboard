@@ -72,5 +72,9 @@
      "client_key": "${TIKTOK_CLIENT_KEY}", "client_secret": "${TIKTOK_CLIENT_SECRET}", "redirect_uri": "https://palen.dev/tiktok/callback/"}
   ]},
 
-  "youtube": {"enabled": true, "api_key": "${YOUTUBE_API_KEY}", "channel": "@JordanTechRD"}
+  "youtube": {"enabled": true, "api_key": "${YOUTUBE_API_KEY}", "channel": "@JordanTechRD"},
+  "yayen": {
+    "hermes": {"url": "${HERMES_URL}", "chat_path": "${HERMES_CHAT_PATH}", "token": "${HERMES_TOKEN}", "model": "${HERMES_MODEL}"},
+    "voice": {"stt_url": "${YAYEN_STT_URL}", "tts_url": "${YAYEN_TTS_URL}", "tts_voice": "${YAYEN_TTS_VOICE}", "preset": "digital"}
+  }
 }

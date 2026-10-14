@@ -1,7 +1,8 @@
 #!/bin/sh
 # Instala o actualiza el Panel HomeLab JMTS en este equipo (el LXC de LAB01 o cualquier Debian).
 # Idempotente. Instala config.lab.json (la configuración real, versionada en git) como config.json
-# y guarda la anterior en config.json.anterior. Nunca toca secrets.env.
+# y guarda la anterior en config.json.anterior. De secrets.env nunca cambia ni borra un valor: solo añade,
+# al final y con el valor de ejemplo, las claves nuevas de secrets.env.example que aún no tenga.
 #
 #   sudo sh deploy/instalar.sh
 #
@@ -37,7 +38,19 @@ echo "» Configuración en $ETC"
 mkdir -p "$ETC"
 [ -f "$ETC/config.json" ] && cp "$ETC/config.json" "$ETC/config.json.anterior"
 cp "$APP/config.lab.json" "$ETC/config.json"; echo "  config.json ← config.lab.json ($(cat "$APP/REVISION" 2>/dev/null || echo 'sin revisión'))"
-[ -f "$ETC/secrets.env" ] || { cp "$APP/secrets.env.example" "$ETC/secrets.env"; echo "  creado secrets.env (pon los tokens)"; }
+if [ ! -f "$ETC/secrets.env" ]; then
+  cp "$APP/secrets.env.example" "$ETC/secrets.env"; echo "  creado secrets.env (pon los tokens)"
+else
+  nuevas=""
+  for clave in $(sed -n 's/^\([A-Z][A-Z0-9_]*\)=.*/\1/p' "$APP/secrets.env.example"); do
+    grep -q "^$clave=" "$ETC/secrets.env" || nuevas="$nuevas $clave"
+  done
+  if [ -n "$nuevas" ]; then
+    { echo; echo "# Añadidas por instalar.sh el $(date +%F). Rellénalas; la explicación está en secrets.env.example"
+      for clave in $nuevas; do grep -m1 "^$clave=" "$APP/secrets.env.example"; done; } >> "$ETC/secrets.env"
+    echo "  secrets.env: claves nuevas añadidas →$nuevas"
+  fi
+fi
 chown root:"$USUARIO" "$ETC" "$ETC/config.json" "$ETC/secrets.env"
 chmod 750 "$ETC"; chmod 640 "$ETC/config.json"; chmod 640 "$ETC/secrets.env"
 

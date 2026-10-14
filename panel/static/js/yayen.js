@@ -232,13 +232,11 @@
       </div>
       <div class="yy yy-big" data-k="big" role="button" tabindex="0" aria-label="Yayen">${svg('b')}</div>
       <div class="yy-opts">${OPTS.map((o, i) => `<button class="yy-opt ${i < 3 ? 'l' : i === 3 ? 'b' : 'r'}" type="button" data-opt="${o.id}"><i>${o.icon}<s></s></i><span>${o.label}</span></button>`).join('')}</div>
-      <button class="yy-x" type="button" data-k="x" aria-label="Cerrar">${I.close}</button>
       <button class="yy-voice" type="button" data-k="voice" aria-pressed="true" aria-label="Voz de Yayen">${I.speaker}<span>Voz</span></button>
     </div>`;
     document.body.appendChild(ov);
     stage = ov.querySelector('.yy-stage');
     const q = k => ov.querySelector(`[data-k="${k}"]`);
-    q('x').addEventListener('click', close);
     q('voice').addEventListener('click', () => { S.voice = !S.voice; store.set('yayen.voz', S.voice); if (!S.voice && synth) synth.cancel(); syncVoice(); });
     ov.addEventListener('click', e => { if (e.target === ov || e.target === stage) close(); });
     ov.querySelector('.yy-opts').addEventListener('click', e => { const b = e.target.closest('[data-opt]'); if (b) act(b.dataset.opt); });
