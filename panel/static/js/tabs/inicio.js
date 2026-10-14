@@ -1,4 +1,4 @@
-/* Pestaña Inicio (docs/diseno/00-inicio.png): estado general, 6 tarjetas y "Requiere atención". */
+/* Pestaña Inicio (docs/diseno/00-inicio.png): estado general con Yayen (js/yayen.js), 6 tarjetas y "Requiere atención". */
 (function () {
   'use strict';
   const { esc, ago, checkLevel, clamp, bytes } = Dash.util;
@@ -56,11 +56,10 @@
     mount(el) {
       el.innerHTML = `
         <div class="home">
-          <section class="card hero" data-hero>
+          <section class="card hero">
             <div class="tagline brands"><span class="mark">${document.querySelector('.logo.jmts').innerHTML}</span><b>JMTS</b>
               <i class="sep"></i><span class="mark"><img src="img/palendev-mark-light.png" alt=""></span><img class="wordmark" src="img/palendev-wordmark-light.png" alt="palen.dev"></div>
-            <div class="hero-state"><div class="sq" data-k="sq"></div>
-              <div><h2 data-k="title">Conectando…</h2><p data-k="sub">Esperando datos</p></div></div>
+            <div class="hero-yayen" data-k="yayen"></div>
             <div class="mini">
               <button class="mini-stat" data-go="paginas" aria-label="Abrir Páginas"><span>Páginas</span><b data-k="m1">—</b></button>
               <button class="mini-stat" data-go="proxmox" aria-label="Abrir VMs y LXC"><span>VMs·LXC</span><b data-k="m2">—</b></button>
@@ -82,6 +81,7 @@
             </div>
           </section>
         </div>`;
+      Dash.yayen.mount(el.querySelector('[data-k="yayen"]'));
       el.addEventListener('click', e => {
         const act = e.target.closest('[data-act]')?.dataset.act;
         if (act === 'check') return Dash.emit('check');
@@ -100,11 +100,7 @@
     render(d, el) {
       const k = n => el.querySelector(`[data-k="${n}"]`);
       const o = Dash.overall(d);
-      k('sq').className = `sq ${o.level}`;
-      k('sq').innerHTML = o.level === 'ok' ? I.check : I.alert;
-      k('title').textContent = o.errors ? `${o.errors} problema${o.errors > 1 ? 's' : ''}` : o.warns ? `${o.warns} aviso${o.warns > 1 ? 's' : ''}` : 'Todo en orden';
-      k('sub').textContent = o.errors ? `${o.warns ? `y ${o.warns} aviso${o.warns > 1 ? 's' : ''} · ` : ''}toca para ver`
-        : o.warns ? 'Todo lo crítico en línea · toca para ver' : 'Páginas, APIs y servidores en línea';
+      Dash.yayen.render(d);
       const pve = d.integrations.proxmox?.data;
       const pages = d.checks.filter(c => c.kind === 'page');
       k('m1').innerHTML = `${pages.filter(c => c.status === 'up').length}<small>/${pages.length}</small>`;
