@@ -26,6 +26,7 @@ import secrets
 import sqlite3
 import shutil
 import socket
+import subprocess
 import ssl
 import threading
 import time
@@ -1569,6 +1570,93 @@ def snapshot():
     }
 
 
+# ---------------- Voz de Yayen: Piper local + ajuste «Digital» (ffmpeg) ----------------
+# Sin Internet ni servicios externos: el texto se convierte en audio dentro del CT y la pantalla solo lo reproduce.
+# Instalación: tools/instalar-voz.sh (Piper en un venv propio y la voz es_ES-mls_10246-low). Sin Piper → 503
+# y la pantalla usa la voz del navegador.
+VOICE_HOME = Path(env("VOICE_HOME", "/opt/homelab-panel/piper"))
+VOICE_DIR = DATA_DIR / "voz"
+VOICE_SLOTS = threading.Semaphore(1)
+VOICE_MAX_CHARS = 400
+VOICE_CACHE_FILES = 300
+
+
+class VoiceError(Exception):
+    pass
+
+
+def voice_settings():
+    cfg = ((read_config().get("yayen") or {}).get("voice") or {})
+    voice, _ = expand(cfg.get("tts_voice", "es_ES-mls_10246-low"))
+    voice = voice or "es_ES-mls_10246-low"
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", voice):
+        raise VoiceError("Nombre de voz inválido en config.json → yayen.voice.tts_voice")
+    piper = Path(cfg.get("piper") or VOICE_HOME / "bin" / "piper")
+    model = Path(cfg.get("model") or VOICE_HOME / "voces" / f"{voice}.onnx")
+    return piper, model, str(cfg.get("preset", "digital"))
+
+
+def voice_filter(preset, rate):
+    """Ajuste de la voz. «digital»: +2 semitonos, un poco más rápida, coro y eco leves (la que eligió Jordan).
+    Antes recorta el silencio del principio y acorta las pausas largas (> 0,3 s) para que suene fluida."""
+    trim = ("silenceremove=start_periods=1:start_threshold=-38dB:"
+            "stop_periods=-1:stop_duration=0.3:stop_threshold=-38dB:stop_silence=0.18,")
+    if preset == "digital":
+        ratio = 2 ** (2 / 12)
+        return (f"{trim}asetrate={rate}*{ratio:.6f},aresample=24000,atempo={1.03 / ratio:.4f},"
+                "chorus=0.6:0.8:30:0.35:0.25:2,aecho=0.8:0.6:18:0.18,loudnorm=I=-16")
+    return f"{trim}aresample=24000,loudnorm=I=-16"
+
+
+def synthesize(text):
+    """Texto → (bytes, tipo). Cachea por texto+voz+ajuste en DATA_DIR/voz."""
+    text = re.sub(r"\s+", " ", str(text or "")).strip()[:VOICE_MAX_CHARS]
+    if not text:
+        raise VoiceError("Texto vacío")
+    piper, model, preset = voice_settings()
+    if not piper.exists() or not model.exists():
+        raise VoiceError("Voz local no instalada: corre deploy/lxc/instalar-voz.sh en el CT")
+    ffmpeg = shutil.which("ffmpeg")
+    kind, ext = ("audio/mpeg", "mp3") if ffmpeg else ("audio/wav", "wav")
+    key = hashlib.sha256(f"{model.name}|{preset}|{text}".encode()).hexdigest()[:32]
+    out = VOICE_DIR / f"{key}.{ext}"
+    if out.exists():
+        os.utime(out)
+        return out.read_bytes(), kind
+    VOICE_DIR.mkdir(parents=True, exist_ok=True)
+    wav = VOICE_DIR / f".{key}.{secrets.token_hex(4)}.wav"
+    if not VOICE_SLOTS.acquire(timeout=40):
+        raise VoiceError("Yayen está ocupado hablando; inténtalo de nuevo")
+    try:
+        run = subprocess.run([str(piper), "-m", str(model), "-f", str(wav), "--length-scale", "0.8", "--sentence-silence", "0.15"],
+                             input=text.encode(), capture_output=True, timeout=40)
+        if run.returncode or not wav.exists():
+            raise VoiceError(f"Piper falló: {run.stderr.decode(errors='replace')[-200:].strip() or run.returncode}")
+        if ffmpeg:
+            try:
+                meta = json.loads(Path(f"{model}.json").read_text(encoding="utf-8"))
+                rate = int((meta.get("audio") or {}).get("sample_rate") or 22050)
+            except (OSError, ValueError):
+                rate = 22050
+            tmp = out.with_name(f".{out.name}")
+            run = subprocess.run([ffmpeg, "-v", "error", "-y", "-i", str(wav), "-af", voice_filter(preset, rate),
+                                  "-c:a", "libmp3lame", "-b:a", "64k", str(tmp)], capture_output=True, timeout=40)
+            if run.returncode or not tmp.exists():
+                raise VoiceError(f"ffmpeg falló: {run.stderr.decode(errors='replace')[-200:].strip() or run.returncode}")
+            tmp.replace(out)
+        else:
+            wav.replace(out)
+    except subprocess.TimeoutExpired:
+        raise VoiceError("La voz tardó demasiado")
+    finally:
+        VOICE_SLOTS.release()
+        wav.unlink(missing_ok=True)
+    cached = sorted(VOICE_DIR.glob("*.*"), key=lambda f: f.stat().st_mtime)
+    for old in cached[:-VOICE_CACHE_FILES]:
+        old.unlink(missing_ok=True)
+    return out.read_bytes(), kind
+
+
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(STATIC), **kwargs)
@@ -1641,7 +1729,36 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json({"ok": True}, 202)
         if path in ("/api/unlock", "/api/action", "/api/lock"):
             return self.handle_panel_action(path)
+        if path == "/api/yayen/voz":
+            return self.handle_voice()
         self.send_error(404)
+
+    def handle_voice(self):
+        """POST {"text": "..."} → audio con la voz de Yayen. Solo desde el panel (cabecera X-Panel)."""
+        if self.headers.get("X-Panel") != "1":
+            return self.send_json({"error": "Cabecera X-Panel requerida"}, 403)
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            return self.send_json({"error": "Longitud inválida"}, 400)
+        if length < 1 or length > 4096:
+            return self.send_json({"error": "Cuerpo inválido"}, 413)
+        try:
+            body = json.loads(self.rfile.read(length))
+        except (ValueError, UnicodeDecodeError):
+            return self.send_json({"error": "JSON inválido"}, 400)
+        if not isinstance(body, dict) or not isinstance(body.get("text"), str):
+            return self.send_json({"error": "Se esperaba {\"text\": \"…\"}"}, 400)
+        try:
+            data, kind = synthesize(body["text"])
+        except VoiceError as error:
+            return self.send_json({"error": str(error)}, 503)
+        self.send_response(200)
+        self.send_header("Content-Type", kind)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
 
     def handle_settings(self):
         if self.headers.get("X-Panel") != "1":

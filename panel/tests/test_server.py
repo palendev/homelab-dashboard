@@ -560,5 +560,76 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(r.status, 202)
 
 
+class VoiceTests(unittest.TestCase):
+    """POST /api/yayen/voz: Piper local (aquí, un Piper falso que escribe un WAV) y sin ffmpeg → audio/wav."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
+        cls.base = f"http://127.0.0.1:{cls.httpd.server_address[1]}"
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.httpd.shutdown()
+        cls.httpd.server_close()
+
+    def post(self, payload, header=True):
+        req = Request(self.base + "/api/yayen/voz", data=json.dumps(payload).encode(), method="POST",
+                      headers={"Content-Type": "application/json", **({"X-Panel": "1"} if header else {})})
+        try:
+            response = urlopen(req, timeout=10)
+        except error.HTTPError as err:
+            response = err
+        self.addCleanup(response.close)
+        return response
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        (root / "bin").mkdir()
+        (root / "voces").mkdir()
+        piper = root / "bin" / "piper"
+        piper.write_text("#!" + sys.executable + "\n"
+                         "import sys, wave\n"
+                         "text = sys.stdin.read()\n"
+                         "out = sys.argv[sys.argv.index('-f') + 1]\n"
+                         "w = wave.open(out, 'wb'); w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000)\n"
+                         "w.writeframes(b'\\x00\\x00' * 160 * len(text)); w.close()\n", encoding="utf-8")
+        piper.chmod(0o755)
+        (root / "voces" / "es_ES-mls_10246-low.onnx").write_bytes(b"modelo")
+        for name, value in (("VOICE_HOME", root), ("VOICE_DIR", root / "cache")):
+            patcher = patch.object(server, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        patcher = patch.object(server.shutil, "which", lambda name: None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.root = root
+
+    def test_requires_panel_header(self):
+        self.assertEqual(self.post({"text": "Hola"}, header=False).status, 403)
+
+    def test_speaks_and_caches(self):
+        response = self.post({"text": "Todo en orden, Jordan."})
+        self.assertEqual(response.status, 200)
+        self.assertEqual(response.headers.get_content_type(), "audio/wav")
+        self.assertTrue(response.read().startswith(b"RIFF"))
+        self.assertEqual(len(list((self.root / "cache").glob("*.wav"))), 1)
+        self.assertEqual(self.post({"text": "Todo en orden, Jordan."}).status, 200)
+        self.assertEqual(len(list((self.root / "cache").glob("*.wav"))), 1)
+
+    def test_without_piper_reports_unavailable(self):
+        (self.root / "bin" / "piper").unlink()
+        response = self.post({"text": "Hola"})
+        self.assertEqual(response.status, 503)
+        self.assertIn("instalar-voz", json.loads(response.read())["error"])
+
+    def test_rejects_bad_body(self):
+        self.assertEqual(self.post({"texto": "Hola"}).status, 400)
+        self.assertEqual(self.post({"text": "   "}).status, 503)
+
+
 if __name__ == "__main__":
     unittest.main()

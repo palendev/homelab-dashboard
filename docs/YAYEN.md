@@ -11,6 +11,22 @@ Código: `panel/static/js/yayen.js` (lo monta la pestaña Inicio) y el bloque «
 | Otro toque (Yayen, la nube o el fondo) | Cierra el panel. Si la nube lleva a una pestaña, tocarla te lleva allí. |
 | Mantener pulsado (0,45 s) | Habla con **Hermes**. Hasta que esté enlazado, solo lo avisa y no abre el micrófono. |
 
+## Voz («Digital»)
+
+La pantalla pide el audio al servidor (`POST /api/yayen/voz`, cabecera `X-Panel: 1`, cuerpo `{"text": "…"}`) y lo reproduce
+por la salida de audio de donde esté abierto el panel. El servidor usa **Piper** local con la voz `es_ES-mls_10246-low` y el
+ajuste «Digital» (+2 semitonos, coro y eco leves, pausas largas recortadas) con `ffmpeg`; guarda cada frase en
+`/var/lib/homelab-panel/voz` para no repetir el trabajo. Sin Piper instalado responde 503 y la pantalla usa la voz del
+navegador (en Linux casi nunca trae voces en español: por eso «no sonaba»).
+
+Instalar una vez, desde el nodo de Proxmox:
+
+```sh
+pct exec 111 -- sh /opt/homelab-panel/app/tools/instalar-voz.sh
+```
+
+La mini PC necesita una salida de audio (altavoz USB o el conector de 3,5 mm) para oírla.
+
 ## Lo que hay que rellenar (en el CT 111)
 
 Todo va en `/etc/homelab-panel/secrets.env`, nunca en git ni por chat. `config.lab.json → yayen` ya los lee como `${VARIABLE}`.
@@ -24,14 +40,14 @@ Al desplegar, `deploy/instalar.sh` añade al final de `secrets.env` las claves n
 | `HERMES_MODEL` | Solo si su API pide un modelo o perfil; vacío = el de Hermes |
 | `YAYEN_STT_URL` | Whisper local (Wyoming) para entenderte. Ej.: `tcp://192.168.1.X:10300` |
 | `YAYEN_TTS_URL` | Piper local (Wyoming) para la voz de Yayen. Ej.: `tcp://192.168.1.X:10200` |
-| `YAYEN_TTS_VOICE` | Voz base de Piper (`es-mls_10246-low`); Yayen le aplica el ajuste «Digital» |
+| `YAYEN_TTS_VOICE` | Voz base de Piper (`es_ES-mls_10246-low`, la que instala `tools/instalar-voz.sh`) |
 
 Después: `systemctl restart homelab-panel`.
 
 ## Pendiente
 
 1. **Enlace con Hermes:** el servidor del panel hará de puente (`/api/yayen/hermes`), con el token solo en el servidor.
-2. **Voz local:** Whisper y Piper en VM 110 o en LAB01; la pantalla graba mientras mantienes pulsado y reproduce la respuesta.
+2. **Oído local:** Whisper (Wyoming) para entenderte mientras mantienes pulsado. La voz de Yayen ya es local (Piper en el CT).
 3. **Micrófono en la mini PC:** Chromium solo lo permite en páginas seguras. En el kiosco hace falta
    `--unsafely-treat-insecure-origin-as-secure=http://192.168.1.30:8080` o servir el panel por HTTPS (NPM).
 4. **Salida de voz:** opción «Dónde habla Yayen» (computadora, mini PC o ambas).

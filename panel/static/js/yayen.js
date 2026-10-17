@@ -183,13 +183,21 @@
     },
   };
 
-  /* ---------- voz (navegador por ahora) ---------- */
+  /* ---------- voz ----------
+     Primero la voz propia de Yayen («Digital», Piper en el servidor: POST /api/yayen/voz → audio).
+     Si el servidor no la tiene instalada (503), usa la del navegador y vuelve a probar a los 5 min. */
   const synth = window.speechSynthesis;
   const talking = on => document.querySelectorAll('.yy').forEach(y => y.classList.toggle('talk', on));
-  function speak(text) {
-    if (!S.voice || !synth) return;
+  let speakSeq = 0, audio = null, serverVoice = true;
+  function stopVoice() {
+    speakSeq++;
+    if (audio) { audio.pause(); audio = null; }
+    if (synth) synth.cancel();
+    talking(false);
+  }
+  function browserSpeak(text) {
+    if (!synth) return;
     try {
-      synth.cancel();
       const u = new SpeechSynthesisUtterance(text.replace(/·/g, ',').replace(/(\d+)\s*%/g, '$1 por ciento'));
       const voices = synth.getVoices();
       const v = voices.find(x => /^es[-_](DO|MX|US|419)/i.test(x.lang)) || voices.find(x => /^es/i.test(x.lang));
@@ -199,6 +207,27 @@
       u.onend = u.onerror = () => talking(false);
       synth.speak(u);
     } catch (_) { talking(false); }
+  }
+  async function speak(text) {
+    if (!S.voice || !text) return;
+    stopVoice();
+    const my = speakSeq;
+    if (serverVoice) {
+      try {
+        const r = await fetch('/api/yayen/voz', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Panel': '1' }, body: JSON.stringify({ text }) });
+        if (my !== speakSeq) return;
+        if (r.ok) {
+          const url = URL.createObjectURL(await r.blob());
+          if (my !== speakSeq) return URL.revokeObjectURL(url);
+          audio = new Audio(url);
+          audio.onplaying = () => talking(true);
+          audio.onended = audio.onerror = () => { talking(false); URL.revokeObjectURL(url); };
+          return await audio.play();
+        }
+        if (r.status === 503) { serverVoice = false; setTimeout(() => { serverVoice = true; }, 300000); }
+      } catch (_) { if (my !== speakSeq) return; }
+    }
+    browserSpeak(text);
   }
 
   /* ---------- capa de opciones ---------- */
@@ -237,7 +266,7 @@
     document.body.appendChild(ov);
     stage = ov.querySelector('.yy-stage');
     const q = k => ov.querySelector(`[data-k="${k}"]`);
-    q('voice').addEventListener('click', () => { S.voice = !S.voice; store.set('yayen.voz', S.voice); if (!S.voice && synth) synth.cancel(); syncVoice(); });
+    q('voice').addEventListener('click', () => { S.voice = !S.voice; store.set('yayen.voz', S.voice); if (!S.voice) stopVoice(); syncVoice(); });
     ov.addEventListener('click', e => { if (e.target === ov || e.target === stage) close(); });
     ov.querySelector('.yy-opts').addEventListener('click', e => { const b = e.target.closest('[data-opt]'); if (b) act(b.dataset.opt); });
     ov.querySelector('.yy-cloud').addEventListener('click', () => { const go = S.target; close(); if (go) Dash.go(...go); });
@@ -296,8 +325,7 @@
     if (!ov) return;
     S.menu = false; S.hermes = false; S.temp = null; S.target = null;
     clearTimeout(thinkTimer); clearTimeout(idleTimer);
-    if (synth) synth.cancel();
-    talking(false);
+    stopVoice();
     ov.classList.remove('on', 'answer', 'thinking', 'hermes', 'linked');
     ov.setAttribute('aria-hidden', 'true');
     layout(); paint();
