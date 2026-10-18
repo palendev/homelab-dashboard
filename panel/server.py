@@ -1657,6 +1657,52 @@ def synthesize(text):
     return out.read_bytes(), kind
 
 
+# ---------------- Hermes: lo que le dices a Yayen manteniéndolo pulsado ----------------
+# El token vive solo aquí (secrets.env → config.json yayen.hermes). La pantalla nunca lo ve.
+HERMES_SYSTEM = ("Eres Yayen, la mascota y asistente del panel HomeLab de Jordan. Respondes en español, en una o dos frases "
+                 "cortas, con tono cercano y humano, como si hablaras en voz alta. Nada de listas ni markdown. "
+                 "Si te piden una acción sobre el homelab, explica qué harías y que debe confirmarse en pantalla.")
+
+
+def hermes_settings():
+    cfg = ((read_config().get("yayen") or {}).get("hermes") or {})
+    url, _ = expand(cfg.get("url", ""))
+    path, _ = expand(cfg.get("chat_path", ""))
+    token, _ = expand(cfg.get("token", ""))
+    model, _ = expand(cfg.get("model", ""))
+    return url.rstrip("/"), path or "/v1/chat/completions", token, model
+
+
+def ask_hermes(text):
+    """Texto → respuesta de Hermes (API compatible con OpenAI, o JSON simple con reply/response/output/text)."""
+    base, path, token, model = hermes_settings()
+    if not base:
+        raise VoiceError("Hermes no está configurado: falta HERMES_URL en secrets.env")
+    body = {"messages": [{"role": "system", "content": HERMES_SYSTEM}, {"role": "user", "content": str(text)[:2000]}]}
+    if model:
+        body["model"] = model
+    headers = {"Content-Type": "application/json", "Accept": "application/json"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    req = Request(base + path, data=json.dumps(body).encode(), headers=headers, method="POST")
+    try:
+        with build_opener().open(req, timeout=60) as res:
+            data = json.loads(res.read() or b"{}")
+    except HTTPError as error:
+        error.close()
+        raise VoiceError({401: "Hermes rechazó el token (HERMES_TOKEN)", 403: "El token de Hermes no tiene permiso",
+                          404: "La ruta de Hermes no existe (HERMES_CHAT_PATH)"}.get(error.code, f"Hermes respondió {error.code}"))
+    except (URLError, OSError, ValueError) as error:
+        raise VoiceError(f"No pude llegar a Hermes: {getattr(error, 'reason', error)}")
+    try:
+        return str(data["choices"][0]["message"]["content"]).strip()
+    except (KeyError, IndexError, TypeError):
+        for key in ("reply", "response", "output", "text", "message"):
+            if isinstance(data.get(key), str):
+                return data[key].strip()
+    raise VoiceError("Hermes respondió en un formato que no reconozco")
+
+
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(STATIC), **kwargs)
@@ -1682,6 +1728,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self.handle_task_log()
         if path == "/api/youtube/avatar":
             return self.send_avatar()
+        if path == "/api/yayen/hermes":
+            return self.send_json({"configured": bool(hermes_settings()[0])})
         if path == "/":
             self.path = "/index.html"
         super().do_GET()
@@ -1729,12 +1777,12 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json({"ok": True}, 202)
         if path in ("/api/unlock", "/api/action", "/api/lock"):
             return self.handle_panel_action(path)
-        if path == "/api/yayen/voz":
-            return self.handle_voice()
+        if path in ("/api/yayen/voz", "/api/yayen/hermes"):
+            return self.handle_voice(hermes=path.endswith("hermes"))
         self.send_error(404)
 
-    def handle_voice(self):
-        """POST {"text": "..."} → audio con la voz de Yayen. Solo desde el panel (cabecera X-Panel)."""
+    def handle_voice(self, hermes=False):
+        """POST {"text": "..."} → audio con la voz de Yayen, o {"reply"} de Hermes. Solo desde el panel (cabecera X-Panel)."""
         if self.headers.get("X-Panel") != "1":
             return self.send_json({"error": "Cabecera X-Panel requerida"}, 403)
         try:
@@ -1750,9 +1798,13 @@ class Handler(SimpleHTTPRequestHandler):
         if not isinstance(body, dict) or not isinstance(body.get("text"), str):
             return self.send_json({"error": "Se esperaba {\"text\": \"…\"}"}, 400)
         try:
+            if hermes:
+                if not body["text"].strip():
+                    return self.send_json({"error": "Mensaje vacío"}, 400)
+                return self.send_json({"reply": ask_hermes(body["text"])})
             data, kind = synthesize(body["text"])
         except VoiceError as error:
-            return self.send_json({"error": str(error)}, 503)
+            return self.send_json({"error": str(error)}, 502 if hermes else 503)
         self.send_response(200)
         self.send_header("Content-Type", kind)
         self.send_header("Cache-Control", "no-store")

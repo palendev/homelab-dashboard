@@ -258,6 +258,7 @@
         <b><span data-k="t">¿Qué hacemos, Jordan?</span><span class="yy-dots"><i></i><i></i><i></i></span></b>
         <span class="yy-heard" data-k="heard" hidden></span>
         <p data-k="p">Toca una opción.</p>
+        <form class="yy-ask" data-k="ask" hidden><input data-k="q" type="text" autocomplete="off" enterkeyhint="send" placeholder="Escríbele a Hermes…" aria-label="Mensaje para Hermes"><button type="submit" aria-label="Enviar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></svg></button></form>
       </div>
       <div class="yy yy-big" data-k="big" role="button" tabindex="0" aria-label="Yayen">${svg('b')}</div>
       <div class="yy-opts">${OPTS.map((o, i) => `<button class="yy-opt ${i < 3 ? 'l' : i === 3 ? 'b' : 'r'}" type="button" data-opt="${o.id}"><i>${o.icon}<s></s></i><span>${o.label}</span></button>`).join('')}</div>
@@ -269,7 +270,9 @@
     q('voice').addEventListener('click', () => { S.voice = !S.voice; store.set('yayen.voz', S.voice); if (!S.voice) stopVoice(); syncVoice(); });
     ov.addEventListener('click', e => { if (e.target === ov || e.target === stage) close(); });
     ov.querySelector('.yy-opts').addEventListener('click', e => { const b = e.target.closest('[data-opt]'); if (b) act(b.dataset.opt); });
-    ov.querySelector('.yy-cloud').addEventListener('click', () => { const go = S.target; close(); if (go) Dash.go(...go); });
+    q('ask').addEventListener('submit', e => { e.preventDefault(); sendHermes(); });
+    ov.querySelector('.yy-cloud').addEventListener('click', e => {
+      if (e.target.closest('.yy-ask')) return; const go = S.target; close(); if (go) Dash.go(...go); });
     press(q('big'), close, () => { touchIdle(); hermesHold(); });
     syncVoice();
     window.addEventListener('resize', layout);
@@ -311,7 +314,7 @@
     if (!ov) buildOverlay();
     S.menu = true; S.rest = false;
     ov.classList.add('on'); ov.setAttribute('aria-hidden', 'false');
-    ov.querySelector('[data-k="heard"]').hidden = true;
+    ov.querySelector('[data-k="heard"]').hidden = true; ov.querySelector('[data-k="ask"]').hidden = true;
     layout(); touchIdle();
     if (hermes) return hermesHold();
     via(false); cloud(false);
@@ -332,7 +335,7 @@
   }
 
   function think(then, ms = 1100) {
-    via(false); ov.querySelector('[data-k="heard"]').hidden = true;
+    via(false); ov.querySelector('[data-k="heard"]').hidden = true; ov.querySelector('[data-k="ask"]').hidden = true;
     S.temp = 'think'; paint(); cloud(true, true); say({ t: pick(['Déjame ver', 'Un segundo', 'A ver']), p: '' }, false);
     later(() => { S.temp = null; cloud(true); const r = then(); if (r) { say(r); if (r.face) { S.temp = r.face === 'happy' ? 'happy' : null; if (r.face === 'happy') { bump('hop'); setTimeout(() => { S.temp = null; paint(); }, 1400); } } } paint(); }, ms);
   }
@@ -352,14 +355,39 @@
     think(() => answer[id](Dash.data));
   }
 
-  /* Mantener pulsado = Hermes. Aún sin enlazar: lo dice y no abre el micrófono. */
-  function hermesHold() {
+  /* Mantener pulsado = Hermes. Por ahora se le escribe (el micrófono llegará con Whisper local).
+     El panel hace de puente (POST /api/yayen/hermes): el token de Hermes nunca llega a la pantalla. */
+  async function hermesHold() {
     S.hermes = true; via(true); cloud(true);
     S.temp = 'listen'; paint(); bump('flap');
-    const h = Dash.data?.integrations?.hermes;
-    say(h?.ok ? { t: 'Te escucho', p: 'Habla y suelta para enviar.' }
-      : { t: 'Todavía no hablo con Hermes', p: 'Cuando lo conectemos, mantenme pulsado y háblame; yo se lo paso. Por ahora, toca una opción.' });
-    later(() => { S.temp = null; paint(); }, 1600);
+    const ask = ov.querySelector('[data-k="ask"]');
+    let ready = false;
+    try { ready = (await (await fetch('/api/yayen/hermes', { cache: 'no-store' })).json()).configured; } catch (_) { /* sin servidor */ }
+    if (!S.menu || !S.hermes) return;
+    if (!ready) {
+      ask.hidden = true;
+      say({ t: 'Todavía no hablo con Hermes', p: 'Falta poner la dirección y el token de Hermes en el panel. Por ahora, toca una opción.' });
+      return later(() => { S.temp = null; paint(); }, 1600);
+    }
+    say({ t: 'Te escucho', p: '¿Qué le digo a Hermes?' }, false);
+    ask.hidden = false;
+    setTimeout(() => ov.querySelector('[data-k="q"]').focus(), 50);
+  }
+  async function sendHermes() {
+    const input = ov.querySelector('[data-k="q"]'), text = input.value.trim();
+    if (!text) return;
+    input.value = ''; ov.querySelector('[data-k="ask"]').hidden = true; touchIdle();
+    const heard = ov.querySelector('[data-k="heard"]');
+    heard.hidden = false; heard.textContent = `«${text}»`;
+    S.temp = 'think'; paint(); cloud(true, true); say({ t: 'Hermes está pensando', p: '' }, false);
+    let r;
+    try {
+      const res = await fetch('/api/yayen/hermes', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Panel': '1' }, body: JSON.stringify({ text }) });
+      const data = await res.json().catch(() => ({}));
+      r = res.ok ? { t: '', p: data.reply || 'Hermes no dijo nada.' } : { t: 'Hermes no respondió', p: data.error || `Error ${res.status}` };
+    } catch (_) { r = { t: 'Hermes no respondió', p: 'No pude llegar al panel.' }; }
+    if (!S.menu) return;
+    S.temp = null; cloud(true); say(r); paint(); touchIdle();
   }
 
   /* Toque corto / pulsación larga sobre un elemento. */

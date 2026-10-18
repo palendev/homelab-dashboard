@@ -631,5 +631,74 @@ class VoiceTests(unittest.TestCase):
         self.assertEqual(self.post({"text": "   "}).status, 503)
 
 
+class FakeHermes(BaseHTTPRequestHandler):
+    """Hermes simulado (API compatible con OpenAI): exige «Bearer bueno» en /v1/chat/completions."""
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        ok = self.headers.get("Authorization") == "Bearer bueno" and self.path == "/v1/chat/completions"
+        self.send_response(200 if ok else 401)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(json.dumps({"choices": [{"message": {"content": f"Eco: {body['messages'][-1]['content']}"}}]}).encode())
+
+    def log_message(self, *args):
+        pass
+
+
+class HermesTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.hermes = ThreadingHTTPServer(("127.0.0.1", 0), FakeHermes)
+        cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        for srv in (cls.hermes, cls.httpd):
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+        cls.base = f"http://127.0.0.1:{cls.httpd.server_address[1]}"
+        cls.hermes_url = f"http://127.0.0.1:{cls.hermes.server_address[1]}"
+
+    @classmethod
+    def tearDownClass(cls):
+        for srv in (cls.hermes, cls.httpd):
+            srv.shutdown()
+            srv.server_close()
+
+    def call(self, payload=None, header=True):
+        req = Request(self.base + "/api/yayen/hermes", data=None if payload is None else json.dumps(payload).encode(),
+                      method="GET" if payload is None else "POST",
+                      headers={"Content-Type": "application/json", **({"X-Panel": "1"} if header else {})})
+        try:
+            response = urlopen(req, timeout=10)
+        except error.HTTPError as err:
+            response = err
+        self.addCleanup(response.close)
+        return response, json.loads(response.read() or b"{}")
+
+    def use(self, token):
+        patcher = patch.object(server, "hermes_settings", lambda: (self.hermes_url, "/v1/chat/completions", token, ""))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_not_configured(self):
+        with patch.object(server, "hermes_settings", lambda: ("", "/v1/chat/completions", "", "")):
+            self.assertEqual(self.call()[1], {"configured": False})
+            response, data = self.call({"text": "Hola"})
+            self.assertEqual(response.status, 502)
+            self.assertIn("HERMES_URL", data["error"])
+
+    def test_reply_through_panel(self):
+        self.use("bueno")
+        self.assertEqual(self.call()[1], {"configured": True})
+        response, data = self.call({"text": "¿Cómo va la RAM?"})
+        self.assertEqual(response.status, 200)
+        self.assertEqual(data["reply"], "Eco: ¿Cómo va la RAM?")
+
+    def test_bad_token_and_header(self):
+        self.use("malo")
+        response, data = self.call({"text": "Hola"})
+        self.assertEqual(response.status, 502)
+        self.assertIn("token", data["error"])
+        self.assertEqual(self.call({"text": "Hola"}, header=False)[0].status, 403)
+
+
 if __name__ == "__main__":
     unittest.main()

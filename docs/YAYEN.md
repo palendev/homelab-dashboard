@@ -9,7 +9,7 @@ Código: `panel/static/js/yayen.js` (lo monta la pestaña Inicio) y el bloque «
 |---|---|
 | Un toque sobre Yayen | Abre sus opciones en órbita. Responden **en local**, con los datos de `/api/status`, dentro de una nube blanca. |
 | Otro toque (Yayen, la nube o el fondo) | Cierra el panel. Si la nube lleva a una pestaña, tocarla te lleva allí. |
-| Mantener pulsado (0,45 s) | Habla con **Hermes**. Hasta que esté enlazado, solo lo avisa y no abre el micrófono. |
+| Mantener pulsado (0,45 s) | Modo **Hermes**: aparece un campo para escribirle; la respuesta sale en la nube y en voz alta. Sin `HERMES_URL` solo avisa que falta. El micrófono llegará con Whisper local. |
 
 ## Voz («Digital»)
 
@@ -26,6 +26,13 @@ pct exec 111 -- sh /opt/homelab-panel/app/tools/instalar-voz.sh
 ```
 
 La mini PC necesita una salida de audio (altavoz USB o el conector de 3,5 mm) para oírla.
+
+## Hermes
+
+El panel hace de puente: `GET /api/yayen/hermes` → `{"configured": true|false}` y `POST /api/yayen/hermes` (cabecera `X-Panel: 1`,
+`{"text": "…"}`) → `{"reply": "…"}`. El servidor llama a `HERMES_URL` + `HERMES_CHAT_PATH` con `Authorization: Bearer HERMES_TOKEN`
+en formato OpenAI (`messages`) y acepta como respuesta `choices[0].message.content` o un JSON con `reply`/`response`/`output`/`text`.
+El token nunca llega a la pantalla. En la mini PC hace falta un teclado en pantalla (o USB) para escribirle hasta que llegue el micrófono.
 
 ## Lo que hay que rellenar (en el CT 111)
 
@@ -46,7 +53,6 @@ Después: `systemctl restart homelab-panel`.
 
 ## Pendiente
 
-1. **Enlace con Hermes:** el servidor del panel hará de puente (`/api/yayen/hermes`), con el token solo en el servidor.
 2. **Oído local:** Whisper (Wyoming) para entenderte mientras mantienes pulsado. La voz de Yayen ya es local (Piper en el CT).
 3. **Micrófono en la mini PC:** Chromium solo lo permite en páginas seguras. En el kiosco hace falta
    `--unsafely-treat-insecure-origin-as-secure=http://192.168.1.30:8080` o servir el panel por HTTPS (NPM).
