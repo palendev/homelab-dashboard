@@ -11,19 +11,49 @@ Código: `panel/static/js/yayen.js` (lo monta la pestaña Inicio) y el bloque «
 | Otro toque (Yayen, la nube o el fondo) | Cierra el panel. Si la nube lleva a una pestaña, tocarla te lleva allí. |
 | Mantener pulsado (0,45 s) | Modo **Hermes**: aparece un campo para escribirle; la respuesta sale en la nube y en voz alta. Sin `HERMES_URL` solo avisa que falta. El micrófono llegará con Whisper local. |
 
-## Voz («Digital»)
+## Voz
+
+Ajustes en `config.json → yayen.voice` (los pone `config.lab.json`, no son secretos):
+
+| Clave | Qué hace |
+|---|---|
+| `tts_voice` | Voz de Piper (`${YAYEN_TTS_VOICE}`). Las `-low` son de 16 kHz y hablan muy despacio; usa `-medium` o `-high` |
+| `preset` | `natural` (0 semitonos, la que mejor se entiende), `digital` (+1) o `nino` (+4) |
+| `semitones` | Afina el tono sin tocar el código; manda sobre el `preset`. Sube tono **y formante**, que es lo que hace que suene a niño y no a ardilla. Más de +6 suena a ardilla |
+| `length_scale` | Ritmo. `1.0` = el propio de la voz; menos de 1 la acelera |
+
+**Nada de coro ni de eco.** El ajuste viejo encadenaba `chorus` y un `aecho` de 18 ms sobre +2 semitonos de una voz
+de 16 kHz: el coro duplica la voz desafinada y un eco de 18 ms produce filtro de peine. Resultado, ininteligible en la
+pantalla. Quedó fuera y hay una prueba que lo impide volver a meter.
+
+**Cómo se pronuncia.** `pronounce()` en `server.py` cambia el texto solo para el audio (en pantalla se ve igual):
+«Jordan» → «Yordan» (Piper lo leía con jota española), `palen.dev` → «palen punto dev», `88 %` → «88 por ciento»,
+`GiB`/`MiB` → «gigas»/«megas». La voz del navegador, cuando hace de respaldo, aplica lo mismo.
+
+**El retardo.** El CT sintetiza en unos 3 s (2 vCPU; Piper apenas paraleliza), así que la pantalla **pide el audio por
+adelantado**: al abrir el menú calcula las respuestas de «¿Qué hay de nuevo?», «Servidores», «Redes» y «palen.dev» y pide
+su audio en segundo plano, guardándolo por frase (24 frases). Al tocar la opción ya está listo y suena en el momento.
+Esas peticiones llevan `{"prefetch": true}`: si el CT está sintetizando otra cosa, el servidor responde **409** y se
+rinde en vez de hacer esperar a una frase de verdad. Se guarda la frase junto al audio porque las frases varían
+(`pick`) y al recalcularlas saldría otra distinta. «Revisar todo» no se adelanta: vuelve a sondear antes de responder.
+
+## Cómo funciona por dentro
 
 La pantalla pide el audio al servidor (`POST /api/yayen/voz`, cabecera `X-Panel: 1`, cuerpo `{"text": "…"}`) y lo reproduce
-por la salida de audio de donde esté abierto el panel. El servidor usa **Piper** local con la voz `es_ES-mls_10246-low` y el
-ajuste «Digital» (+2 semitonos, coro y eco leves, pausas largas recortadas) con `ffmpeg`; guarda cada frase en
+por la salida de audio de donde esté abierto el panel. El servidor usa **Piper** local con la voz de `tts_voice` y aplica el
+ajuste con `ffmpeg` (recorte de silencios, tono si lo hay, volumen igualado); guarda cada frase en
 `/var/lib/homelab-panel/voz` para no repetir el trabajo. Sin Piper instalado responde 503 y la pantalla usa la voz del
 navegador (en Linux casi nunca trae voces en español: por eso «no sonaba»).
 
-Instalar una vez, desde el nodo de Proxmox:
+Instalar una vez, desde el nodo de Proxmox (`VOZ=` para otra voz; la ruta de descarga sale del nombre):
 
 ```sh
 pct exec 111 -- sh /opt/homelab-panel/app/tools/instalar-voz.sh
 ```
+
+**No hay ninguna voz infantil en español en el catálogo de Piper** (solo 9 voces, todas adultas). Para que Yayen suene a
+niño se parte de una voz adulta de 22 kHz y se sube el tono con el formante. Clonar una voz real (la del hijo de Jordan,
+que es lo que le gustaría) **Piper no lo hace**: haría falta entrenar un modelo con grabaciones suyas y una GPU.
 
 La mini PC necesita una salida de audio (altavoz USB o el conector de 3,5 mm) para oírla.
 

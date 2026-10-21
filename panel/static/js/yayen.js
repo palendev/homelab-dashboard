@@ -198,7 +198,10 @@
   function browserSpeak(text) {
     if (!synth) return;
     try {
-      const u = new SpeechSynthesisUtterance(text.replace(/·/g, ',').replace(/(\d+)\s*%/g, '$1 por ciento'));
+      // Igual que el servidor: en voz alta «Jordan» se dice «Yordan», no con jota española.
+      const dicho = text.replace(/·/g, ',').replace(/(\d+)\s*%/g, '$1 por ciento')
+        .replace(/\bJordan\b/gi, 'Yordan').replace(/\bpalen\.dev\b/gi, 'palen punto dev');
+      const u = new SpeechSynthesisUtterance(dicho);
       const voices = synth.getVoices();
       const v = voices.find(x => /^es[-_](DO|MX|US|419)/i.test(x.lang)) || voices.find(x => /^es/i.test(x.lang));
       if (v) u.voice = v;
@@ -208,26 +211,62 @@
       synth.speak(u);
     } catch (_) { talking(false); }
   }
+  /* El CT tarda unos segundos en sintetizar (1 vCPU), así que el audio se guarda aquí por frase y, al
+     abrir el menú, se pide por adelantado el de las opciones más usadas: al tocarlas ya está listo. */
+  const VOICE_KEEP = 24;
+  const voiceCache = new Map();  // frase → URL del blob (orden de inserción = antigüedad)
+  function remember(text, url) {
+    voiceCache.set(text, url);
+    while (voiceCache.size > VOICE_KEEP) {
+      const [old, oldUrl] = voiceCache.entries().next().value;
+      voiceCache.delete(old); URL.revokeObjectURL(oldUrl);
+    }
+  }
+  async function fetchVoice(text, ahead = false) {
+    if (voiceCache.has(text)) return voiceCache.get(text);
+    const r = await fetch('/api/yayen/voz', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Panel': '1' },
+      body: JSON.stringify(ahead ? { text, prefetch: true } : { text }),
+    });
+    if (r.ok) { const url = URL.createObjectURL(await r.blob()); remember(text, url); return url; }
+    if (r.status === 503) { serverVoice = false; setTimeout(() => { serverVoice = true; }, 300000); }
+    return r.status === 409 ? 'ocupado' : null;
+  }
+
   async function speak(text) {
     if (!S.voice || !text) return;
     stopVoice();
     const my = speakSeq;
     if (serverVoice) {
       try {
-        const r = await fetch('/api/yayen/voz', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Panel': '1' }, body: JSON.stringify({ text }) });
+        const url = await fetchVoice(text);
         if (my !== speakSeq) return;
-        if (r.ok) {
-          const url = URL.createObjectURL(await r.blob());
-          if (my !== speakSeq) return URL.revokeObjectURL(url);
+        if (url && url !== 'ocupado') {
           audio = new Audio(url);
           audio.onplaying = () => talking(true);
-          audio.onended = audio.onerror = () => { talking(false); URL.revokeObjectURL(url); };
+          audio.onended = audio.onerror = () => talking(false);
           return await audio.play();
         }
-        if (r.status === 503) { serverVoice = false; setTimeout(() => { serverVoice = true; }, 300000); }
       } catch (_) { if (my !== speakSeq) return; }
     }
     browserSpeak(text);
+  }
+
+  /* Cola de adelanto: una frase a la vez, en orden, y se abandona al cerrar el panel. */
+  let aheadRun = 0;
+  async function prefetch(frases) {
+    if (!S.voice || !serverVoice) return;
+    const mine = ++aheadRun;
+    for (const text of frases) {
+      if (mine !== aheadRun || !text || voiceCache.has(text)) continue;
+      for (let intento = 0; intento < 2; intento++) {
+        if (mine !== aheadRun) return;
+        let r = null;
+        try { r = await fetchVoice(text, true); } catch (_) { return; }
+        if (r !== 'ocupado') break;          // listo, o no se pudo: no insistas
+        await new Promise(ok => setTimeout(ok, 1500));  // el CT estaba hablando: espera y repite
+      }
+    }
   }
 
   /* ---------- capa de opciones ---------- */
@@ -323,11 +362,13 @@
     say({ t: pick(['¿Qué necesitas, Jordan?', 'Dime, Jordan.', '¿En qué te ayudo?']),
       p: o && o.level === 'error' ? 'Hay algo caído; pregúntame qué hay de nuevo.' : 'Toca una opción, o mantenme pulsado para hablar con Hermes.' }, false);
     later(() => { S.temp = null; paint(); }, 1300);
+    prepare();
   }
   function close() {
     if (!ov) return;
     S.menu = false; S.hermes = false; S.temp = null; S.target = null;
     clearTimeout(thinkTimer); clearTimeout(idleTimer);
+    aheadRun++; prepared.clear();  // deja de pedir audio por adelantado; lo ya guardado se conserva
     stopVoice();
     ov.classList.remove('on', 'answer', 'thinking', 'hermes', 'linked');
     ov.setAttribute('aria-hidden', 'true');
@@ -338,6 +379,30 @@
     via(false); ov.querySelector('[data-k="heard"]').hidden = true; ov.querySelector('[data-k="ask"]').hidden = true;
     S.temp = 'think'; paint(); cloud(true, true); say({ t: pick(['Déjame ver', 'Un segundo', 'A ver']), p: '' }, false);
     later(() => { S.temp = null; cloud(true); const r = then(); if (r) { say(r); if (r.face) { S.temp = r.face === 'happy' ? 'happy' : null; if (r.face === 'happy') { bump('hop'); setTimeout(() => { S.temp = null; paint(); }, 1400); } } } paint(); }, ms);
+  }
+
+  /* Respuestas listas antes de que las toque. Se guarda la frase, no solo el audio: las frases varían
+     (pick) y si se volviera a calcular saldría otra y el audio adelantado no serviría. Valen mientras
+     el panel está abierto (45 s como mucho); «Revisar todo» no entra porque vuelve a sondear. */
+  const ADELANTO = ['what', 'srv', 'redes', 'news'];
+  const prepared = new Map();
+  function prepare() {
+    prepared.clear();
+    const d = Dash.data;
+    if (!d) return;
+    const frases = [];
+    for (const id of ADELANTO) {
+      try {
+        const r = answer[id](d);
+        prepared.set(id, r);
+        if (r && (r.p || r.t)) frases.push(r.p || r.t);
+      } catch (_) { /* si una respuesta no se puede calcular, se pedirá al tocarla */ }
+    }
+    const rec = !Dash.settings.recording
+      ? 'Listo, me puse las gafas. Ya no se ve ninguna IP.'
+      : 'Me quité las gafas; las IPs se ven otra vez.';
+    frases.push(rec);
+    prefetch(frases);
   }
 
   function act(id) {
@@ -352,7 +417,8 @@
         .catch(err => say({ t: 'No pude', p: err.message, face: 'warn' }));
     }
     if (id === 'rest') { close(); S.rest = true; paint(); Dash.toast('Me quedo descansando. Tócame cuando me necesites.'); return; }
-    think(() => answer[id](Dash.data));
+    const lista = prepared.get(id);
+    think(() => lista || answer[id](Dash.data));
   }
 
   /* Mantener pulsado = Hermes. Por ahora se le escribe (el micrófono llegará con Whisper local).

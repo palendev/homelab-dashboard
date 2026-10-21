@@ -1586,6 +1586,10 @@ class VoiceError(Exception):
     pass
 
 
+class VoiceBusy(VoiceError):
+    """El CT ya está sintetizando otra frase. Solo lo provocan las peticiones por adelantado."""
+
+
 def voice_settings():
     cfg = ((read_config().get("yayen") or {}).get("voice") or {})
     voice, _ = expand(cfg.get("tts_voice", "es_ES-mls_10246-low"))
@@ -1594,43 +1598,95 @@ def voice_settings():
         raise VoiceError("Nombre de voz inválido en config.json → yayen.voice.tts_voice")
     piper = Path(cfg.get("piper") or VOICE_HOME / "bin" / "piper")
     model = Path(cfg.get("model") or VOICE_HOME / "voces" / f"{voice}.onnx")
-    return piper, model, str(cfg.get("preset", "digital"))
+    preset = str(cfg.get("preset", "natural"))
+
+    def numero(clave, defecto, minimo, maximo):
+        try:
+            return min(max(float(cfg.get(clave) if cfg.get(clave) not in (None, "") else defecto), minimo), maximo)
+        except (TypeError, ValueError):
+            return defecto
+
+    # 1.0 = el ritmo propio de la voz; menos de 1 la acelera (las voces «low» hablan muy despacio).
+    escala = numero("length_scale", 1.0, 0.5, 2.0)
+    # Semitonos arriba. Sube el tono y también el formante, que es lo que hace que la voz suene más
+    # joven en vez de solo aguda. Pasado de +6 empieza a sonar a ardilla.
+    semitonos = numero("semitones", PRESET_SEMITONES.get(preset, 0.0), -6.0, 8.0)
+    return piper, model, preset, escala, semitonos
 
 
-def voice_filter(preset, rate):
-    """Ajuste de la voz. «digital»: +2 semitonos, un poco más rápida, coro y eco leves (la que eligió Jordan).
-    Antes recorta el silencio del principio y acorta las pausas largas (> 0,3 s) para que suene fluida."""
+# Semitonos de cada ajuste con nombre. «nino» sube el tono y el formante para que suene a niño; se
+# puede afinar con yayen.voice.semitones sin tocar el código.
+PRESET_SEMITONES = {"natural": 0.0, "digital": 1.0, "nino": 4.0}
+
+
+def voice_filter(semitonos, rate):
+    """Ajuste de la voz. Lo primero recorta el silencio inicial y acorta las pausas largas (> 0,3 s).
+
+    Con 0 semitonos no toca la voz: solo iguala el volumen, y así se entiende mejor. Al subir
+    semitonos sube el tono y el formante a la vez (sube la frecuencia de muestreo y luego corrige el
+    ritmo), que es el truco para que una voz adulta suene más joven.
+
+    El coro y el eco de la versión anterior quedaron fuera a propósito: duplicaban la voz desafinada y
+    un eco de 18 ms produce filtro de peine, que es lo que la volvía ininteligible en la pantalla.
+    """
     trim = ("silenceremove=start_periods=1:start_threshold=-38dB:"
             "stop_periods=-1:stop_duration=0.3:stop_threshold=-38dB:stop_silence=0.18,")
-    if preset == "digital":
-        ratio = 2 ** (2 / 12)
-        return (f"{trim}asetrate={rate}*{ratio:.6f},aresample=24000,atempo={1.03 / ratio:.4f},"
-                "chorus=0.6:0.8:30:0.35:0.25:2,aecho=0.8:0.6:18:0.18,loudnorm=I=-16")
+    if semitonos:
+        ratio = 2 ** (semitonos / 12)
+        return (f"{trim}asetrate={rate}*{ratio:.6f},aresample=24000,"
+                f"atempo={1 / ratio:.4f},loudnorm=I=-16")
     return f"{trim}aresample=24000,loudnorm=I=-16"
 
 
-def synthesize(text):
-    """Texto → (bytes, tipo). Cachea por texto+voz+ajuste en DATA_DIR/voz."""
+# Cómo se leen las cosas en voz alta. Solo afecta al audio: en la pantalla el texto se ve igual.
+# «Jordan» se pronuncia «Yordan», no con la jota española, que es como lo leía Piper.
+VOICE_SAYS = [
+    (re.compile(r"\bJordan\b", re.IGNORECASE), "Yordan"),
+    (re.compile(r"\bpalen\.dev\b", re.IGNORECASE), "palen punto dev"),
+    (re.compile(r"(\d+(?:[.,]\d+)?)\s*%"), r"\1 por ciento"),
+    (re.compile(r"\bGiB\b"), "gigas"),
+    (re.compile(r"\bMiB\b"), "megas"),
+    (re.compile(r"\s*·\s*"), ", "),
+]
+
+
+def pronounce(text):
+    """El texto tal y como hay que leerlo (no como se escribe en pantalla)."""
+    for patron, dilo in VOICE_SAYS:
+        text = patron.sub(dilo, text)
+    return text
+
+
+def synthesize(text, adelanto=False):
+    """Texto → (bytes, tipo). Cachea por texto+voz+ajuste en DATA_DIR/voz.
+
+    `adelanto` marca las peticiones que la pantalla hace por adelantado, antes de que Jordan toque la
+    opción: si el CT ya está sintetizando otra frase, se rinde en vez de hacer esperar a una de verdad.
+    """
     text = re.sub(r"\s+", " ", str(text or "")).strip()[:VOICE_MAX_CHARS]
     if not text:
         raise VoiceError("Texto vacío")
-    piper, model, preset = voice_settings()
+    piper, model, preset, escala, semitonos = voice_settings()
     if not piper.exists() or not model.exists():
         raise VoiceError("Voz local no instalada: corre deploy/lxc/instalar-voz.sh en el CT")
     ffmpeg = shutil.which("ffmpeg")
     kind, ext = ("audio/mpeg", "mp3") if ffmpeg else ("audio/wav", "wav")
-    key = hashlib.sha256(f"{model.name}|{preset}|{text}".encode()).hexdigest()[:32]
+    key = hashlib.sha256(f"{model.name}|{preset}|{escala}|{semitonos}|{text}".encode()).hexdigest()[:32]
     out = VOICE_DIR / f"{key}.{ext}"
     if out.exists():
         os.utime(out)
         return out.read_bytes(), kind
     VOICE_DIR.mkdir(parents=True, exist_ok=True)
     wav = VOICE_DIR / f".{key}.{secrets.token_hex(4)}.wav"
-    if not VOICE_SLOTS.acquire(timeout=40):
+    if adelanto:
+        if not VOICE_SLOTS.acquire(blocking=False):
+            raise VoiceBusy("Yayen está sintetizando otra frase")
+    elif not VOICE_SLOTS.acquire(timeout=40):
         raise VoiceError("Yayen está ocupado hablando; inténtalo de nuevo")
     try:
-        run = subprocess.run([str(piper), "-m", str(model), "-f", str(wav), "--length-scale", "0.8", "--sentence-silence", "0.15"],
-                             input=text.encode(), capture_output=True, timeout=40)
+        run = subprocess.run([str(piper), "-m", str(model), "-f", str(wav), "--length-scale", f"{escala:g}",
+                              "--sentence-silence", "0.15"],
+                             input=pronounce(text).encode(), capture_output=True, timeout=40)
         if run.returncode or not wav.exists():
             raise VoiceError(f"Piper falló: {run.stderr.decode(errors='replace')[-200:].strip() or run.returncode}")
         if ffmpeg:
@@ -1640,7 +1696,7 @@ def synthesize(text):
             except (OSError, ValueError):
                 rate = 22050
             tmp = out.with_name(f".{out.name}")
-            run = subprocess.run([ffmpeg, "-v", "error", "-y", "-i", str(wav), "-af", voice_filter(preset, rate),
+            run = subprocess.run([ffmpeg, "-v", "error", "-y", "-i", str(wav), "-af", voice_filter(semitonos, rate),
                                   "-c:a", "libmp3lame", "-b:a", "64k", str(tmp)], capture_output=True, timeout=40)
             if run.returncode or not tmp.exists():
                 raise VoiceError(f"ffmpeg falló: {run.stderr.decode(errors='replace')[-200:].strip() or run.returncode}")
@@ -1852,7 +1908,9 @@ class Handler(SimpleHTTPRequestHandler):
                 if not body["text"].strip():
                     return self.send_json({"error": "Mensaje vacío"}, 400)
                 return self.send_json({"reply": ask_hermes(body["text"])})
-            data, kind = synthesize(body["text"])
+            data, kind = synthesize(body["text"], adelanto=body.get("prefetch") is True)
+        except VoiceBusy as error:
+            return self.send_json({"error": str(error)}, 409)  # la pantalla lo reintenta luego
         except VoiceError as error:
             return self.send_json({"error": str(error)}, 502 if hermes else 503)
         self.send_response(200)

@@ -630,6 +630,50 @@ class VoiceTests(unittest.TestCase):
         self.assertEqual(self.post({"texto": "Hola"}).status, 400)
         self.assertEqual(self.post({"text": "   "}).status, 503)
 
+    def test_los_ajustes_no_deforman_la_voz(self):
+        """Ni coro ni eco: duplicaban la voz y el eco de 18 ms la volvía ininteligible en la pantalla."""
+        for semitonos in (0, 1, 4):
+            filtro = server.voice_filter(semitonos, 22050)
+            self.assertNotIn("chorus", filtro)
+            self.assertNotIn("aecho", filtro)
+            self.assertIn("loudnorm", filtro)
+        self.assertNotIn("asetrate", server.voice_filter(0, 22050))            # no toca el tono
+        self.assertIn("asetrate=22050*1.059463", server.voice_filter(1, 22050))  # +1 semitono
+        self.assertIn("asetrate=22050*1.259921", server.voice_filter(4, 22050))  # +4: voz de niño
+
+    def test_ritmo_y_tono_configurables(self):
+        """length_scale y semitones salen de config.json; el preset solo da el valor por omisión."""
+        with patch.object(server, "read_config", lambda: {"yayen": {"voice": {}}}):
+            self.assertEqual(server.voice_settings()[3], 1.0)
+            self.assertEqual(server.voice_settings()[4], 0.0)
+        for valor, espera in ((0.9, 0.9), ("1.2", 1.2), (9, 2.0), (0.1, 0.5), ("ups", 1.0), (None, 1.0)):
+            with patch.object(server, "read_config", lambda v=valor: {"yayen": {"voice": {"length_scale": v}}}):
+                self.assertEqual(server.voice_settings()[3], espera)
+        for preset, espera in (("natural", 0.0), ("digital", 1.0), ("nino", 4.0), ("raro", 0.0)):
+            with patch.object(server, "read_config", lambda p=preset: {"yayen": {"voice": {"preset": p}}}):
+                self.assertEqual(server.voice_settings()[4], espera)
+        for valor, espera in ((5, 5.0), ("3.5", 3.5), (99, 8.0), (-99, -6.0)):
+            with patch.object(server, "read_config",
+                              lambda v=valor: {"yayen": {"voice": {"preset": "nino", "semitones": v}}}):
+                self.assertEqual(server.voice_settings()[4], espera)
+
+    def test_lee_el_nombre_de_jordan_como_se_pronuncia(self):
+        """En pantalla se escribe «Jordan»; en voz alta se dice «Yordan», no con jota española."""
+        self.assertEqual(server.pronounce("Mira, Jordan: todo en orden."), "Mira, Yordan: todo en orden.")
+        self.assertEqual(server.pronounce("sunny al 88 %"), "sunny al 88 por ciento")
+        self.assertEqual(server.pronounce("palen.dev va al día"), "palen punto dev va al día")
+        self.assertEqual(server.pronounce("26.5 GiB · 14 MiB"), "26.5 gigas, 14 megas")
+        self.assertEqual(server.pronounce("Jordania"), "Jordania")  # solo la palabra entera
+
+    def test_adelanto_no_hace_esperar_a_una_frase_de_verdad(self):
+        """Con el CT ocupado, una petición por adelantado se rinde con 409 en vez de bloquear."""
+        self.assertEqual(self.post({"text": "Hola", "prefetch": True}).status, 200)
+        with patch.object(server.VOICE_SLOTS, "acquire", lambda *a, **k: False):
+            adelanto = self.post({"text": "Otra frase distinta", "prefetch": True})
+            self.assertEqual(adelanto.status, 409)
+            real = self.post({"text": "Y otra más"})
+            self.assertEqual(real.status, 503)  # la de verdad sí espera y luego avisa
+
 
 class FakeHermes(BaseHTTPRequestHandler):
     """Hermes simulado: acepta «Bearer bueno» en /v1/chat/completions y, como Hermes Agent, usuario y
