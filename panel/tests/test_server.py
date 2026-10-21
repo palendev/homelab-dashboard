@@ -632,15 +632,35 @@ class VoiceTests(unittest.TestCase):
 
 
 class FakeHermes(BaseHTTPRequestHandler):
-    """Hermes simulado (API compatible con OpenAI): exige «Bearer bueno» en /v1/chat/completions."""
+    """Hermes simulado: acepta «Bearer bueno» en /v1/chat/completions y, como Hermes Agent, usuario y
+    contraseña en /auth/password-login (cookie «sesion») para /api/chat. `caducar` tira la primera cookie."""
+
+    caducar = False
+    entradas = 0
+
+    def responder(self, codigo, datos=None, cookie=None):
+        self.send_response(codigo)
+        self.send_header("Content-Type", "application/json")
+        if cookie:
+            self.send_header("Set-Cookie", f"sesion={cookie}; Path=/")
+        self.end_headers()
+        self.wfile.write(json.dumps(datos or {}).encode())
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if self.path == "/auth/password-login":
+            type(self).entradas += 1
+            if (body.get("username"), body.get("password")) != ("jordan", "clave"):
+                return self.responder(401, {"error": "credenciales"})
+            return self.responder(200, {"next": "/"}, cookie=f"s{type(self).entradas}")
+        if self.path == "/api/chat":
+            cookie = (self.headers.get("Cookie") or "")
+            if "sesion=" not in cookie or (type(self).caducar and cookie.endswith("s1")):
+                return self.responder(401, {"error": "sin sesion"})
+            return self.responder(200, {"reply": f"Eco: {body['messages'][-1]['content']}"})
         ok = self.headers.get("Authorization") == "Bearer bueno" and self.path == "/v1/chat/completions"
-        self.send_response(200 if ok else 401)
-        self.send_header("Content-Type", "application/json")
-        self.end_headers()
-        self.wfile.write(json.dumps({"choices": [{"message": {"content": f"Eco: {body['messages'][-1]['content']}"}}]}).encode())
+        self.responder(200 if ok else 401,
+                       {"choices": [{"message": {"content": f"Eco: {body['messages'][-1]['content']}"}}]})
 
     def log_message(self, *args):
         pass
@@ -673,17 +693,38 @@ class HermesTests(unittest.TestCase):
         self.addCleanup(response.close)
         return response, json.loads(response.read() or b"{}")
 
-    def use(self, token):
-        patcher = patch.object(server, "hermes_settings", lambda: (self.hermes_url, "/v1/chat/completions", token, ""))
+    def ajustes(self, **cambios):
+        """Reemplaza hermes_settings() con la URL del Hermes simulado y lo que se quiera cambiar."""
+        base = {"url": self.hermes_url, "chat_path": "/v1/chat/completions", "token": "", "model": "",
+                "user": "", "password": "", "login_path": "/auth/password-login"}
+        base.update(cambios)
+        patcher = patch.object(server, "hermes_settings", lambda: dict(base))
         patcher.start()
         self.addCleanup(patcher.stop)
 
+    def use(self, token):
+        self.ajustes(token=token)
+
+    def olvidar_sesion(self):
+        """Deja la sesión de Hermes como recién arrancado el panel."""
+        server.HERMES_SESSION["opener"] = None
+        self.addCleanup(server.HERMES_SESSION.update, {"opener": None})
+
     def test_not_configured(self):
-        with patch.object(server, "hermes_settings", lambda: ("", "/v1/chat/completions", "", "")):
+        with patch.object(server, "hermes_settings", lambda: {"url": "", "chat_path": "/v1/chat/completions",
+                                                              "token": "", "model": "", "user": "", "password": "",
+                                                              "login_path": "/auth/password-login"}):
             self.assertEqual(self.call()[1], {"configured": False})
             response, data = self.call({"text": "Hola"})
             self.assertEqual(response.status, 502)
             self.assertIn("HERMES_URL", data["error"])
+
+    def test_url_sin_credenciales_no_esta_configurado(self):
+        self.ajustes()
+        self.assertEqual(self.call()[1], {"configured": False})
+        response, data = self.call({"text": "Hola"})
+        self.assertEqual(response.status, 502)
+        self.assertIn("HERMES_USER", data["error"])
 
     def test_reply_through_panel(self):
         self.use("bueno")
@@ -698,6 +739,41 @@ class HermesTests(unittest.TestCase):
         self.assertEqual(response.status, 502)
         self.assertIn("token", data["error"])
         self.assertEqual(self.call({"text": "Hola"}, header=False)[0].status, 403)
+
+    def test_entra_con_usuario_y_contrasena(self):
+        """Como Hermes Agent: sin token, entra por el formulario y usa la cookie en /api/chat."""
+        self.olvidar_sesion()
+        self.ajustes(chat_path="/api/chat", user="jordan", password="clave")
+        self.assertEqual(self.call()[1], {"configured": True})
+        entradas = FakeHermes.entradas
+        response, data = self.call({"text": "¿Cómo va todo?"})
+        self.assertEqual(response.status, 200)
+        self.assertEqual(data["reply"], "Eco: ¿Cómo va todo?")
+        self.assertEqual(FakeHermes.entradas, entradas + 1)
+
+    def test_reutiliza_la_sesion_abierta(self):
+        self.olvidar_sesion()
+        self.ajustes(chat_path="/api/chat", user="jordan", password="clave")
+        self.call({"text": "Primera"})
+        entradas = FakeHermes.entradas
+        self.assertEqual(self.call({"text": "Segunda"})[1]["reply"], "Eco: Segunda")
+        self.assertEqual(FakeHermes.entradas, entradas)  # no vuelve a entrar
+
+    def test_vuelve_a_entrar_si_la_cookie_caduco(self):
+        self.olvidar_sesion()
+        self.ajustes(chat_path="/api/chat", user="jordan", password="clave")
+        FakeHermes.caducar = True
+        self.addCleanup(setattr, FakeHermes, "caducar", False)
+        response, data = self.call({"text": "Hola"})
+        self.assertEqual(response.status, 200)
+        self.assertEqual(data["reply"], "Eco: Hola")
+
+    def test_contrasena_mala(self):
+        self.olvidar_sesion()
+        self.ajustes(chat_path="/api/chat", user="jordan", password="equivocada")
+        response, data = self.call({"text": "Hola"})
+        self.assertEqual(response.status, 502)
+        self.assertIn("HERMES_USER", data["error"])
 
 
 if __name__ == "__main__":

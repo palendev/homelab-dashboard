@@ -30,9 +30,16 @@ La mini PC necesita una salida de audio (altavoz USB o el conector de 3,5 mm) pa
 ## Hermes
 
 El panel hace de puente: `GET /api/yayen/hermes` → `{"configured": true|false}` y `POST /api/yayen/hermes` (cabecera `X-Panel: 1`,
-`{"text": "…"}`) → `{"reply": "…"}`. El servidor llama a `HERMES_URL` + `HERMES_CHAT_PATH` con `Authorization: Bearer HERMES_TOKEN`
-en formato OpenAI (`messages`) y acepta como respuesta `choices[0].message.content` o un JSON con `reply`/`response`/`output`/`text`.
-El token nunca llega a la pantalla. En la mini PC hace falta un teclado en pantalla (o USB) para escribirle hasta que llegue el micrófono.
+`{"text": "…"}`) → `{"reply": "…"}`. El servidor llama a `HERMES_URL` + `HERMES_CHAT_PATH` en formato OpenAI (`messages`) y acepta
+como respuesta `choices[0].message.content` o un JSON con `reply`/`response`/`output`/`text`. Las credenciales nunca llegan a la pantalla.
+En la mini PC hace falta un teclado en pantalla (o USB) para escribirle hasta que llegue el micrófono.
+
+**Hermes en el homelab es «Hermes Agent» (LXC 102, `http://192.168.1.129:9119`).** No tiene API con token: entra por un formulario
+de usuario y contraseña. El panel lo sabe hacer: manda `POST /auth/password-login` con `{"provider": "basic", "username", "password"}`,
+guarda la **cookie de sesión** en memoria (nunca en disco ni en la pantalla) y la reutiliza en `/api/chat`; si Hermes la da por caducada
+(401/403), vuelve a entrar una vez y repite la pregunta. Su ruta de chat es **`/api/chat`**, no `/v1/chat/completions`.
+Si algún día su API acepta token, basta con poner `HERMES_TOKEN`: cuando tiene valor se manda como `Authorization: Bearer …` y se
+ignoran usuario y contraseña.
 
 ## Lo que hay que rellenar (en el CT 111)
 
@@ -41,9 +48,11 @@ Al desplegar, `deploy/instalar.sh` añade al final de `secrets.env` las claves n
 
 | Clave | Qué poner |
 |---|---|
-| `HERMES_URL` | URL base de la API de Hermes (LXC 102) en la LAN, sin barra final. Ej.: `http://192.168.1.X:8642` |
-| `HERMES_CHAT_PATH` | Ruta para mandarle mensajes. Si es compatible con OpenAI: `/v1/chat/completions` (valor por defecto) |
-| `HERMES_TOKEN` | Clave o token de su API (se envía como `Authorization: Bearer …`) |
+| `HERMES_URL` | URL base de Hermes en la LAN, sin barra final. En el homelab: `http://192.168.1.129:9119` |
+| `HERMES_CHAT_PATH` | Ruta para mandarle mensajes. Hermes Agent: `/api/chat`. Una API compatible con OpenAI: `/v1/chat/completions` |
+| `HERMES_USER` · `HERMES_PASSWORD` | Usuario y contraseña de Hermes Agent (los teclea Jordan en el CT; con ellos el panel obtiene la cookie de sesión) |
+| `HERMES_LOGIN_PATH` | Ruta del formulario de entrada; vacío = `/auth/password-login` |
+| `HERMES_TOKEN` | Solo si su API acepta token (se envía como `Authorization: Bearer …`). Si tiene valor, manda el token e ignora usuario y contraseña |
 | `HERMES_MODEL` | Solo si su API pide un modelo o perfil; vacío = el de Hermes |
 | `YAYEN_STT_URL` | Whisper local (Wyoming) para entenderte. Ej.: `tcp://192.168.1.X:10300` |
 | `YAYEN_TTS_URL` | Piper local (Wyoming) para la voz de Yayen. Ej.: `tcp://192.168.1.X:10200` |

@@ -35,11 +35,12 @@ from contextlib import contextmanager
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from html.parser import HTMLParser
+from http.cookiejar import CookieJar
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
-from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
+from urllib.request import HTTPCookieProcessor, HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 
 VERSION = "3.3.0"
 ROOT = Path(__file__).resolve().parent
@@ -1666,34 +1667,81 @@ HERMES_SYSTEM = ("Eres Yayen, la mascota y asistente del panel HomeLab de Jordan
 
 def hermes_settings():
     cfg = ((read_config().get("yayen") or {}).get("hermes") or {})
-    url, _ = expand(cfg.get("url", ""))
-    path, _ = expand(cfg.get("chat_path", ""))
-    token, _ = expand(cfg.get("token", ""))
-    model, _ = expand(cfg.get("model", ""))
-    return url.rstrip("/"), path or "/v1/chat/completions", token, model
+    valor = lambda clave: expand(cfg.get(clave, ""))[0]
+    return {"url": valor("url").rstrip("/"), "chat_path": valor("chat_path") or "/v1/chat/completions",
+            "token": valor("token"), "model": valor("model"), "user": valor("user"),
+            "password": valor("password"), "login_path": valor("login_path") or "/auth/password-login"}
+
+
+# Hermes Agent (LXC 102) autentica con un formulario de usuario/contraseña que devuelve una cookie de
+# sesión, no con un token. La cookie se guarda aquí dentro y se renueva sola cuando caduca.
+HERMES_SESSION = {"opener": None}
+HERMES_LOCK = threading.Lock()
+
+
+def hermes_login(cfg, renovar=False):
+    """Opener con la cookie de sesión de Hermes; entra con usuario y contraseña si hace falta."""
+    with HERMES_LOCK:
+        if renovar or not HERMES_SESSION["opener"]:
+            jar = CookieJar()
+            opener = build_opener(HTTPCookieProcessor(jar))
+            body = json.dumps({"provider": "basic", "username": cfg["user"], "password": cfg["password"], "next": ""})
+            req = Request(cfg["url"] + cfg["login_path"], data=body.encode(), method="POST",
+                          headers={"Content-Type": "application/json", "Accept": "application/json"})
+            try:
+                with opener.open(req, timeout=30) as res:
+                    res.read()
+            except HTTPError as error:
+                error.close()
+                raise VoiceError({401: "Hermes rechazó el usuario o la contraseña (HERMES_USER/HERMES_PASSWORD)",
+                                  404: "La ruta de entrada de Hermes no existe (HERMES_LOGIN_PATH)",
+                                  429: "Hermes está limitando los intentos de entrada; espera un momento",
+                                  }.get(error.code, f"Hermes respondió {error.code} al entrar"))
+            except (URLError, OSError, ValueError) as error:
+                raise VoiceError(f"No pude entrar en Hermes: {getattr(error, 'reason', error)}")
+            if not len(jar):
+                raise VoiceError("Hermes no dio cookie de sesión al entrar")
+            HERMES_SESSION["opener"] = opener
+        return HERMES_SESSION["opener"]
 
 
 def ask_hermes(text):
-    """Texto → respuesta de Hermes (API compatible con OpenAI, o JSON simple con reply/response/output/text)."""
-    base, path, token, model = hermes_settings()
-    if not base:
+    """Texto → respuesta de Hermes (API compatible con OpenAI, o JSON simple con reply/response/output/text).
+
+    Autentica con `HERMES_TOKEN` (cabecera Bearer) si lo hay; si no, entra con usuario y contraseña y
+    reutiliza la cookie de sesión, volviendo a entrar una vez si Hermes la da por caducada.
+    """
+    cfg = hermes_settings()
+    if not cfg["url"]:
         raise VoiceError("Hermes no está configurado: falta HERMES_URL en secrets.env")
+    con_sesion = not cfg["token"] and bool(cfg["user"] and cfg["password"])
+    if not cfg["token"] and not con_sesion:
+        raise VoiceError("Hermes no está configurado: falta HERMES_TOKEN o HERMES_USER/HERMES_PASSWORD en secrets.env")
     body = {"messages": [{"role": "system", "content": HERMES_SYSTEM}, {"role": "user", "content": str(text)[:2000]}]}
-    if model:
-        body["model"] = model
+    if cfg["model"]:
+        body["model"] = cfg["model"]
     headers = {"Content-Type": "application/json", "Accept": "application/json"}
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-    req = Request(base + path, data=json.dumps(body).encode(), headers=headers, method="POST")
-    try:
-        with build_opener().open(req, timeout=60) as res:
-            data = json.loads(res.read() or b"{}")
-    except HTTPError as error:
-        error.close()
-        raise VoiceError({401: "Hermes rechazó el token (HERMES_TOKEN)", 403: "El token de Hermes no tiene permiso",
-                          404: "La ruta de Hermes no existe (HERMES_CHAT_PATH)"}.get(error.code, f"Hermes respondió {error.code}"))
-    except (URLError, OSError, ValueError) as error:
-        raise VoiceError(f"No pude llegar a Hermes: {getattr(error, 'reason', error)}")
+    if cfg["token"]:
+        headers["Authorization"] = f"Bearer {cfg['token']}"
+
+    for intento in (1, 2):
+        opener = hermes_login(cfg, renovar=intento == 2) if con_sesion else build_opener()
+        req = Request(cfg["url"] + cfg["chat_path"], data=json.dumps(body).encode(), headers=headers, method="POST")
+        try:
+            with opener.open(req, timeout=60) as res:
+                data = json.loads(res.read() or b"{}")
+            break
+        except HTTPError as error:
+            codigo = error.code
+            error.close()
+            if con_sesion and codigo in (401, 403) and intento == 1:
+                continue  # la cookie caducó: vuelve a entrar y repite
+            rechazo = ("Hermes rechazó la sesión (HERMES_USER/HERMES_PASSWORD)" if con_sesion
+                       else "Hermes rechazó el token (HERMES_TOKEN)")
+            raise VoiceError({401: rechazo, 403: rechazo.replace("rechazó", "no dio permiso a"),
+                              404: "La ruta de Hermes no existe (HERMES_CHAT_PATH)"}.get(codigo, f"Hermes respondió {codigo}"))
+        except (URLError, OSError, ValueError) as error:
+            raise VoiceError(f"No pude llegar a Hermes: {getattr(error, 'reason', error)}")
     try:
         return str(data["choices"][0]["message"]["content"]).strip()
     except (KeyError, IndexError, TypeError):
@@ -1729,7 +1777,9 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/api/youtube/avatar":
             return self.send_avatar()
         if path == "/api/yayen/hermes":
-            return self.send_json({"configured": bool(hermes_settings()[0])})
+            cfg = hermes_settings()
+            listo = bool(cfg["url"]) and bool(cfg["token"] or (cfg["user"] and cfg["password"]))
+            return self.send_json({"configured": listo})
         if path == "/":
             self.path = "/index.html"
         super().do_GET()
