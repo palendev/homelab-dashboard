@@ -44,6 +44,16 @@ ignoran usuario y contraseña.
 ## Lo que hay que rellenar (en el CT 111)
 
 Todo va en `/etc/homelab-panel/secrets.env`, nunca en git ni por chat. `config.lab.json → yayen` ya los lee como `${VARIABLE}`.
+
+La forma cómoda de poner las de Hermes, desde la PC y sin que los valores pasen por el chat ni por el historial del shell:
+
+```sh
+bash deploy/lxc/configurar-hermes.sh
+```
+
+Pide URL, ruta, usuario y contraseña (la contraseña no se muestra), los manda por stdin de SSH hasta el CT, reinicia el panel y
+comprueba `GET /api/yayen/hermes` más una pregunta real. Necesita la llave de root del nodo (`LAB01_SSH_KEY`, por omisión
+`~/.ssh/visor-ed25519`).
 Al desplegar, `deploy/instalar.sh` añade al final de `secrets.env` las claves nuevas que falten (vacías); nunca cambia las que ya tienen valor.
 
 | Clave | Qué poner |
