@@ -461,6 +461,110 @@
 
   /* Mantener pulsado = Hermes. Por ahora se le escribe (el micrófono llegará con Whisper local).
      El panel hace de puente (POST /api/yayen/hermes): el token de Hermes nunca llega a la pantalla. */
+  /* ---------- oído ----------
+     La pantalla del rack es táctil y no tiene teclado: mantener pulsado abre el micrófono. Se graba
+     mientras hablas, se corta solo cuando te callas (o al tocar), y el audio va al panel, que se lo
+     pasa al Whisper local de Hermes. Si no hay micrófono o el navegador no deja (hace falta origen
+     seguro: HTTPS o la bandera del kiosco), queda el campo de texto de antes como respaldo. */
+  const ESCUCHA = { MAX_MS: 15000, SILENCIO_MS: 1200, MINIMO_MS: 600, UMBRAL: 0.014 };
+  let oyendo = null;   // { parar(), cancelar() } mientras el micrófono está abierto
+
+  function puedeOir() {
+    return !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
+  }
+
+  function nivel(analizador, datos) {
+    analizador.getByteTimeDomainData(datos);
+    let suma = 0;
+    for (const v of datos) { const d = (v - 128) / 128; suma += d * d; }
+    return Math.sqrt(suma / datos.length);          // cuánto suena ahora mismo (0 a 1)
+  }
+
+  /* Graba hasta que te callas y devuelve el audio, o null si no hubo nada que mandar. */
+  function grabar(alHablar) {
+    return new Promise(async (listo, falla) => {
+      let flujo;
+      try { flujo = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
+      catch (e) { return falla(e); }
+      const trozos = [];
+      let rec;
+      try { rec = new MediaRecorder(flujo); } catch (e) { flujo.getTracks().forEach(t => t.stop()); return falla(e); }
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const analizador = ctx.createAnalyser();
+      analizador.fftSize = 1024;
+      ctx.createMediaStreamSource(flujo).connect(analizador);
+      const datos = new Uint8Array(analizador.fftSize);
+      const inicio = Date.now();
+      let ultimoRuido = inicio, hablo = false, vigilante = null, tope = null, cancelado = false;
+
+      const cerrar = () => {
+        clearInterval(vigilante); clearTimeout(tope);
+        flujo.getTracks().forEach(t => t.stop());
+        ctx.close().catch(() => {});
+        oyendo = null;
+      };
+      rec.ondataavailable = e => { if (e.data && e.data.size) trozos.push(e.data); };
+      rec.onstop = () => {
+        cerrar();
+        if (cancelado || !hablo || !trozos.length) return listo(null);
+        listo(new Blob(trozos, { type: rec.mimeType || 'audio/webm' }));
+      };
+      rec.start();
+      vigilante = setInterval(() => {
+        const n = nivel(analizador, datos), ahora = Date.now();
+        if (alHablar) alHablar(n);
+        if (n > ESCUCHA.UMBRAL) { ultimoRuido = ahora; hablo = true; }
+        else if (hablo && ahora - ultimoRuido > ESCUCHA.SILENCIO_MS && ahora - inicio > ESCUCHA.MINIMO_MS) {
+          if (rec.state === 'recording') rec.stop();
+        }
+      }, 100);
+      tope = setTimeout(() => { if (rec.state === 'recording') rec.stop(); }, ESCUCHA.MAX_MS);
+      oyendo = {
+        parar: () => { if (rec.state === 'recording') rec.stop(); },
+        cancelar: () => { cancelado = true; if (rec.state === 'recording') rec.stop(); else cerrar(); },
+      };
+    });
+  }
+
+  const comoDataURL = blob => new Promise((listo, falla) => {
+    const l = new FileReader();
+    l.onload = () => listo(l.result); l.onerror = falla;
+    l.readAsDataURL(blob);
+  });
+
+  async function escuchar() {
+    const barra = ov.querySelector('[data-k="nivel"]');
+    // Mientras hablas, Hermes va cargando Whisper: así la transcripción no paga el arranque.
+    fetch('/api/yayen/escucha/calienta', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Panel': '1' },
+      body: JSON.stringify({ active: true }) }).catch(() => {});
+    let audio;
+    try {
+      audio = await grabar(n => { if (barra) barra.style.setProperty('--n', Math.min(1, n * 12).toFixed(2)); });
+    } catch (error) {
+      return { fallo: error && error.name === 'NotAllowedError' ? 'permiso' : 'sin-microfono' };
+    } finally {
+      ov.classList.remove('oyendo');
+      fetch('/api/yayen/escucha/calienta', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Panel': '1' },
+        body: JSON.stringify({ active: false }) }).catch(() => {});
+    }
+    if (!audio) return { vacio: true };
+    S.temp = 'think'; paint(); cloud(true, true);
+    say({ t: pick(['Déjame ver', 'Un segundo']), p: '' }, false);
+    try {
+      const r = await fetch('/api/yayen/escucha', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Panel': '1' },
+        body: JSON.stringify({ audio: await comoDataURL(audio), mime: audio.type }) });
+      const data = await r.json().catch(() => ({}));
+      return r.ok ? { texto: data.text } : { fallo: data.error || `Error ${r.status}` };
+    } catch (_) { return { fallo: 'No pude mandar tu voz al panel.' }; }
+  }
+
+  function campoDeTexto(aviso) {
+    const ask = ov.querySelector('[data-k="ask"]');
+    say({ t: 'Te escucho', p: aviso || '¿Qué le digo a Hermes?' }, false);
+    ask.hidden = false;
+    setTimeout(() => { const q = ov.querySelector('[data-k="q"]'); if (q) q.focus(); }, 50);
+  }
+
   async function hermesHold() {
     S.hermes = true; via(true); cloud(true);
     S.temp = 'listen'; paint(); bump('flap');
@@ -470,12 +574,21 @@
     if (!S.menu || !S.hermes) return;
     if (!ready) {
       ask.hidden = true;
-      say({ t: 'Todavía no hablo con Hermes', p: 'Falta poner la dirección y el token de Hermes en el panel. Por ahora, toca una opción.' });
+      say({ t: 'Todavía no hablo con Hermes', p: 'Falta configurar Hermes en el panel. Por ahora, toca una opción.' });
       return later(() => { S.temp = null; paint(); }, 1600);
     }
-    say({ t: 'Te escucho', p: '¿Qué le digo a Hermes?' }, false);
-    ask.hidden = false;
-    setTimeout(() => ov.querySelector('[data-k="q"]').focus(), 50);
+    if (!puedeOir()) return campoDeTexto('Aquí no puedo abrir el micrófono. Escríbele.');
+
+    ask.hidden = true;
+    ov.classList.add('oyendo');
+    say({ t: 'Te escucho…', p: 'Habla y cuando pares te entiendo. Toca para enviar ya.' }, false);
+    const r = await escuchar();
+    if (!S.menu || !S.hermes) return;
+    if (r.fallo === 'permiso') return campoDeTexto('No me dejaron usar el micrófono. Escríbele mientras tanto.');
+    if (r.fallo) return campoDeTexto(typeof r.fallo === 'string' && r.fallo !== 'sin-microfono'
+      ? `${r.fallo} Escríbele mientras tanto.` : 'No pude escucharte. Escríbele mientras tanto.');
+    if (r.vacio) { say({ t: 'No te oí', p: 'No me llegó nada. Mantenme pulsado y háblame.' }); return later(() => { S.temp = null; paint(); }, 1600); }
+    preguntarHermes(r.texto);
   }
   function sendHermes() {
     const input = ov.querySelector('[data-k="q"]'), text = input.value.trim();
