@@ -287,23 +287,6 @@
     browserSpeak(text);
   }
 
-  /* Cola de adelanto: una frase a la vez, en orden, y se abandona al cerrar el panel. */
-  let aheadRun = 0;
-  async function prefetch(frases) {
-    if (!S.voice || !serverVoice) return;
-    const mine = ++aheadRun;
-    for (const text of frases) {
-      if (mine !== aheadRun || !text || voiceCache.has(text)) continue;
-      for (let intento = 0; intento < 2; intento++) {
-        if (mine !== aheadRun) return;
-        let r = null;
-        try { r = await fetchVoice(text, true); } catch (_) { return; }
-        if (r !== 'ocupado') break;          // listo, o no se pudo: no insistas
-        await new Promise(ok => setTimeout(ok, 1500));  // el CT estaba hablando: espera y repite
-      }
-    }
-  }
-
   /* ---------- capa de opciones ---------- */
   const OPTS = [
     { id: 'check', label: 'Revisar todo', icon: I.refresh },
@@ -382,8 +365,9 @@
     ov.querySelector('[data-k="p"]').textContent = r.p || '';
     S.target = r.go || null;
     ov.classList.toggle('linked', !!S.target);
-    // La pantalla puede mostrar cifras; en voz alta se cuenta como lo contaría una persona.
-    if (asAnswer) { cloud(true); speak(r.voz || r.p || r.t); }
+    // Solo suena lo que contesta Hermes. Las respuestas del menú salen de datos que ya están en la
+    // pantalla, y sintetizarlas costaba unos segundos de espera para leer en voz alta lo que ya se ve.
+    if (asAnswer) { cloud(true); if (r.hermes) speak(r.voz || r.p || r.t); }
   }
   function bump(cls) {
     document.querySelectorAll('.yy').forEach(y => { y.classList.remove(cls); void y.getBoundingClientRect(); y.classList.add(cls); setTimeout(() => y.classList.remove(cls), 1200); });
@@ -402,13 +386,11 @@
     say({ t: pick(['¿Qué necesitas, Jordan?', 'Dime, Jordan.', '¿En qué te ayudo?']),
       p: o && o.level === 'error' ? 'Hay algo caído; pregúntame qué hay de nuevo.' : 'Toca una opción, o mantenme pulsado para hablar con Hermes.' }, false);
     later(() => { S.temp = null; paint(); }, 1300);
-    prepare();
   }
   function close() {
     if (!ov) return;
     S.menu = false; S.hermes = false; S.temp = null; S.target = null;
     clearTimeout(thinkTimer); clearTimeout(idleTimer);
-    aheadRun++; prepared.clear();  // deja de pedir audio por adelantado; lo ya guardado se conserva
     if (oyendo) oyendo.cancelar();
     ov.classList.remove('oyendo');
     stopVoice();
@@ -421,30 +403,6 @@
     via(false); ov.querySelector('[data-k="heard"]').hidden = true; ov.querySelector('[data-k="ask"]').hidden = true;
     S.temp = 'think'; paint(); cloud(true, true); say({ t: pick(['Déjame ver', 'Un segundo', 'A ver']), p: '' }, false);
     later(() => { S.temp = null; cloud(true); const r = then(); if (r) { say(r); if (r.face) { S.temp = r.face === 'happy' ? 'happy' : null; if (r.face === 'happy') { bump('hop'); setTimeout(() => { S.temp = null; paint(); }, 1400); } } } paint(); }, ms);
-  }
-
-  /* Respuestas listas antes de que las toque. Se guarda la frase, no solo el audio: las frases varían
-     (pick) y si se volviera a calcular saldría otra y el audio adelantado no serviría. Valen mientras
-     el panel está abierto (45 s como mucho); «Revisar todo» no entra porque vuelve a sondear. */
-  const ADELANTO = ['what', 'srv', 'redes', 'news'];
-  const prepared = new Map();
-  function prepare() {
-    prepared.clear();
-    const d = Dash.data;
-    if (!d) return;
-    const frases = [];
-    for (const id of ADELANTO) {
-      try {
-        const r = answer[id](d);
-        prepared.set(id, r);
-        if (r && (r.voz || r.p || r.t)) frases.push(r.voz || r.p || r.t);
-      } catch (_) { /* si una respuesta no se puede calcular, se pedirá al tocarla */ }
-    }
-    const rec = !Dash.settings.recording
-      ? 'Listo, me puse las gafas. Ya puedes grabar tranquilo.'
-      : 'Me quité las gafas. Ya se ve todo otra vez.';
-    frases.push(rec);
-    prefetch(frases);
   }
 
   function act(id) {
@@ -461,8 +419,7 @@
         .catch(err => say({ t: 'No pude', p: err.message, face: 'warn' }));
     }
     if (id === 'rest') { close(); S.rest = true; paint(); Dash.toast('Me quedo descansando. Tócame cuando me necesites.'); return; }
-    const lista = prepared.get(id);
-    think(() => lista || answer[id](Dash.data));
+    think(() => answer[id](Dash.data));
   }
 
   /* Mantener pulsado = Hermes. Por ahora se le escribe (el micrófono llegará con Whisper local).
@@ -613,7 +570,8 @@
     try {
       const res = await fetch('/api/yayen/hermes', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Panel': '1' }, body: JSON.stringify({ text }) });
       const data = await res.json().catch(() => ({}));
-      r = res.ok ? { t: '', p: data.reply || 'Hermes no dijo nada.' } : { t: 'Hermes no respondió', p: data.error || `Error ${res.status}` };
+      r = res.ok ? { t: '', p: data.reply || 'Hermes no dijo nada.', hermes: true }
+                 : { t: 'Hermes no respondió', p: data.error || `Error ${res.status}` };
     } catch (_) { r = { t: 'Hermes no respondió', p: 'No pude llegar al panel.' }; }
     if (!S.menu) return;
     S.temp = null; cloud(true); say(r); paint(); touchIdle();

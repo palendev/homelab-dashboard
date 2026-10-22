@@ -7,7 +7,7 @@ Código: `panel/static/js/yayen.js` (lo monta la pestaña Inicio) y el bloque «
 
 | Gesto | Qué hace |
 |---|---|
-| Un toque sobre Yayen | Abre sus opciones en órbita. Responden **en local**, con los datos de `/api/status`, dentro de una nube blanca. |
+| Un toque sobre Yayen | Abre sus opciones en órbita. Responden **en local** y **en silencio**, con los datos de `/api/status`, dentro de una nube blanca. |
 | Otro toque (Yayen, la nube o el fondo) | Cierra el panel. Si la nube lleva a una pestaña, tocarla te lleva allí. |
 | Mantener pulsado (0,45 s) | Modo **Hermes**: **abre el micrófono y te escucha**. Hablas, y cuando callas (1,2 s) se envía solo; un toque lo manda ya. La respuesta sale en la nube y en voz alta. Sin micrófono (o sin permiso) cae al campo de texto. |
 
@@ -42,9 +42,14 @@ rinde en vez de hacer esperar a una frase de verdad. Se guarda la frase junto al
 
 ## Cómo funciona por dentro
 
-**Lo que oyes no es lo que lees.** Cada respuesta lleva, además del texto de pantalla (`t` y `p`), un campo `voz` escrito como
-hablaría una persona: la pantalla puede dar la cifra exacta («sunny al 89 %») y la voz cuenta lo mismo sin sonar a informe
-(«sunny va cargadito de memoria, pero lo tengo vigilado»). `say()` habla `voz` cuando existe, y el adelanto pide ese mismo audio.
+**Yayen solo habla cuando contesta Hermes.** Las respuestas del menú salen de datos que ya están en la pantalla, y
+sintetizarlas costaba unos segundos de espera para leer en voz alta lo que se ve de un vistazo: ahora aparecen al
+instante y en silencio. `say()` habla únicamente si la respuesta viene marcada con `hermes: true`. Por eso tampoco hay
+ya precarga de audio: lo que dirá Hermes no se puede adivinar.
+
+Cada respuesta conserva su campo `voz`, escrito como hablaría una persona («sunny va cargadito de memoria, pero lo tengo
+vigilado» frente al «sunny al 89 %» de la pantalla). No se usa mientras la voz esté reservada a Hermes, pero volver a
+darle voz al menú es quitar la condición `r.hermes` de `say()`.
 
 La pantalla pide el audio al servidor (`POST /api/yayen/voz`, cabecera `X-Panel: 1`, cuerpo `{"text": "…"}`) y lo reproduce
 por la salida de audio de donde esté abierto el panel. El servidor usa **Piper** local con la voz de `tts_voice` y aplica el
