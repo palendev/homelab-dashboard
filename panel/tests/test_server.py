@@ -703,6 +703,24 @@ class FakeHermes(BaseHTTPRequestHandler):
             if (body.get("username"), body.get("password")) != ("jordan", "clave"):
                 return self.responder(401, {"error": "credenciales"})
             return self.responder(200, {"next": "/"}, cookie=f"s{type(self).entradas}")
+        if self.path == "/api/cron/jobs":
+            jid = f"job{len(type(self).trabajos) + 1}"
+            type(self).trabajos[jid] = {"id": jid, "name": body.get("name"), "prompt": body.get("prompt")}
+            return self.responder(200, type(self).trabajos[jid])
+        if self.path.endswith("/trigger"):
+            jid = self.path.split("/")[4]
+            if type(self).trabajos[jid]["name"] == "sin-respuesta":
+                return self.responder(200, type(self).trabajos[jid])   # se dispara y no termina nunca
+            sid = f"local-{len(type(self).ejecuciones.get(jid, [])) + 1}"
+            pregunta = type(self).trabajos[jid]["prompt"]
+            type(self).ejecuciones.setdefault(jid, []).insert(0, {"id": sid, "ended_at": 1.0})
+            type(self).sesiones[sid] = [
+                {"role": "user", "content": pregunta},
+                {"role": "assistant", "content": ""},                       # turno de herramienta
+                {"role": "tool", "content": "{}"},
+                {"role": "assistant", "content": f"Miré el homelab: {pregunta.strip()[-20:]}"},
+            ]
+            return self.responder(200, type(self).trabajos[jid])
         if self.path == "/v1/abierto":   # como omniroute: contesta sin credenciales
             if self.headers.get("Authorization"):
                 return self.responder(400, {"error": "aqui no se manda Authorization"})
@@ -715,6 +733,33 @@ class FakeHermes(BaseHTTPRequestHandler):
         ok = self.headers.get("Authorization") == "Bearer bueno" and self.path == "/v1/chat/completions"
         self.responder(200 if ok else 401,
                        {"choices": [{"message": {"content": f"Eco: {body['messages'][-1]['content']}"}}]})
+
+    # --- el baile del cron del agente: cambiar prompt, disparar, leer la sesión que deja ---
+    trabajos = {}
+    ejecuciones = {}
+    sesiones = {}
+
+    def sesion(self):
+        return (self.headers.get("Cookie") or "")
+
+    def do_GET(self):
+        if not self.sesion():
+            return self.responder(401, {"error": "sin sesion"})
+        if self.path == "/api/cron/jobs":
+            return self.responder(200, list(type(self).trabajos.values()))
+        if self.path.endswith("/runs"):
+            jid = self.path.split("/")[4]
+            return self.responder(200, {"runs": type(self).ejecuciones.get(jid, [])})
+        if self.path.startswith("/api/sessions/"):
+            sid = self.path.split("/")[3]
+            return self.responder(200, {"messages": type(self).sesiones.get(sid, [])})
+        return self.responder(404, {"error": "no existe"})
+
+    def do_PUT(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        jid = self.path.split("/")[4]
+        type(self).trabajos[jid].update(body.get("updates") or {})
+        return self.responder(200, type(self).trabajos[jid])
 
     def log_message(self, *args):
         pass
@@ -750,7 +795,8 @@ class HermesTests(unittest.TestCase):
     def ajustes(self, **cambios):
         """Reemplaza hermes_settings() con la URL del Hermes simulado y lo que se quiera cambiar."""
         base = {"url": self.hermes_url, "chat_path": "/v1/chat/completions", "token": "", "model": "",
-                "user": "", "password": "", "login_path": "/auth/password-login", "auth": "auto"}
+                "user": "", "password": "", "login_path": "/auth/password-login", "auth": "auto",
+                "mode": "openai", "job": "yayen-pregunta"}
         base.update(cambios)
         patcher = patch.object(server, "hermes_settings", lambda: dict(base))
         patcher.start()
@@ -767,7 +813,8 @@ class HermesTests(unittest.TestCase):
     def test_not_configured(self):
         with patch.object(server, "hermes_settings", lambda: {"url": "", "chat_path": "/v1/chat/completions",
                                                               "token": "", "model": "", "user": "", "password": "",
-                                                              "login_path": "/auth/password-login", "auth": "auto"}):
+                                                              "login_path": "/auth/password-login", "auth": "auto",
+                                                              "mode": "openai", "job": "yayen-pregunta"}):
             self.assertEqual(self.call()[1], {"configured": False})
             response, data = self.call({"text": "Hola"})
             self.assertEqual(response.status, 502)
@@ -839,6 +886,49 @@ class HermesTests(unittest.TestCase):
         self.ajustes(auth="session", token="bueno", chat_path="/api/chat", user="jordan", password="clave")
         self.olvidar_sesion()
         self.assertEqual(self.call({"text": "Hola"})[1]["reply"], "Eco: Hola")   # ignora el token y entra
+
+    def test_modo_agente_pregunta_por_el_cron(self):
+        """El agente Hermes no tiene API de chat: se le cambia el prompt a un trabajo, se dispara y se lee."""
+        self.olvidar_sesion()
+        FakeHermes.trabajos.clear(); FakeHermes.ejecuciones.clear(); FakeHermes.sesiones.clear()
+        self.addCleanup(FakeHermes.trabajos.clear)
+        patcher = patch.object(server, "HERMES_AGENTE_SONDEO", 0.05)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.ajustes(mode="agente", auth="session", user="jordan", password="clave")
+        response, data = self.call({"text": "¿Cómo va el homelab?"})
+        self.assertEqual(response.status, 200)
+        self.assertIn("Miré el homelab", data["reply"])
+        # creó un solo trabajo y lo reutiliza en la siguiente pregunta
+        self.assertEqual(len(FakeHermes.trabajos), 1)
+        self.assertEqual(list(FakeHermes.trabajos.values())[0]["name"], "yayen-pregunta")
+        self.call({"text": "¿Y ahora?"})
+        self.assertEqual(len(FakeHermes.trabajos), 1)
+
+    def test_el_agente_que_no_contesta_a_tiempo(self):
+        self.olvidar_sesion()
+        FakeHermes.trabajos.clear(); FakeHermes.ejecuciones.clear()
+        self.addCleanup(FakeHermes.trabajos.clear)
+        for nombre, valor in (("HERMES_AGENTE_SONDEO", 0.02), ("HERMES_AGENTE_ESPERA", 0.1)):
+            patcher = patch.object(server, nombre, valor)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.ajustes(mode="agente", auth="session", job="sin-respuesta", user="jordan", password="clave")
+        response, data = self.call({"text": "Hola"})
+        self.assertEqual(response.status, 502)
+        self.assertIn("tardando", data["error"])
+
+    def test_ignora_los_turnos_sin_texto_y_el_silencio(self):
+        mensajes = {"messages": [
+            {"role": "assistant", "content": "primera"},
+            {"role": "tool", "content": "{}"},
+            {"role": "assistant", "content": ""},
+            {"role": "assistant", "content": "  la buena  "},
+        ]}
+        self.assertEqual(server.hermes_ultima_respuesta(mensajes), "la buena")
+        self.assertEqual(server.hermes_ultima_respuesta({"messages": [{"role": "assistant", "content": "[SILENT]"}]}), "")
+        self.assertEqual(server.hermes_ultima_respuesta(
+            {"messages": [{"role": "assistant", "content": [{"text": "en trozos"}]}]}), "en trozos")
 
     def test_contrasena_mala(self):
         self.olvidar_sesion()

@@ -1737,7 +1737,8 @@ def hermes_settings():
     return {"url": valor("url").rstrip("/"), "chat_path": valor("chat_path") or "/v1/chat/completions",
             "token": valor("token"), "model": valor("model"), "user": valor("user"),
             "password": valor("password"), "login_path": valor("login_path") or "/auth/password-login",
-            "auth": (valor("auth") or "auto").lower()}
+            "auth": (valor("auth") or "auto").lower(),
+            "mode": (valor("mode") or "openai").lower(), "job": valor("job") or "yayen-pregunta"}
 
 
 # Hermes Agent (LXC 102) autentica con un formulario de usuario/contraseña que devuelve una cookie de
@@ -1789,15 +1790,103 @@ def hermes_login(cfg, renovar=False):
         return HERMES_SESSION["opener"]
 
 
-def ask_hermes(text):
-    """Texto → respuesta de Hermes (API compatible con OpenAI, o JSON simple con reply/response/output/text).
+# El agente Hermes no tiene API de conversación: su chat es una PTY por WebSocket. Lo único que
+# permite preguntarle por HTTP y recibir la respuesta es su cron: se le cambia el prompt a un trabajo
+# en pausa, se dispara y se lee el último mensaje de la sesión que deja. Así contesta el Hermes de
+# verdad, con sus herramientas y su memoria, a cambio de tardar unos segundos más.
+HERMES_AGENTE_PROMPT = (
+    "Eres Yayen, la mascota del panel HomeLab de Jordan, y te habla él desde la pantalla del rack. "
+    "Responde en español, máximo 30 palabras, una o dos frases cortas, como si hablaras en voz alta: "
+    "te van a leer con voz. Nada de listas ni markdown. Nunca respondas [SILENT]. La pregunta es:\n\n")
+HERMES_AGENTE_ESPERA = 90      # segundos como mucho esperando al agente
+HERMES_AGENTE_SONDEO = 2.0     # cada cuánto se mira si terminó
 
-    Autentica con `HERMES_TOKEN` (cabecera Bearer) si lo hay; si no, entra con usuario y contraseña y
-    reutiliza la cookie de sesión, volviendo a entrar una vez si Hermes la da por caducada.
+
+def hermes_api(opener, cfg, ruta, datos=None, metodo=None):
+    """Llamada JSON a la API del agente con la cookie de sesión."""
+    cuerpo = None if datos is None else json.dumps(datos).encode()
+    req = Request(cfg["url"] + ruta, data=cuerpo, method=metodo or ("POST" if datos is not None else "GET"),
+                  headers={"Content-Type": "application/json", "Accept": "application/json"})
+    with opener.open(req, timeout=30) as res:
+        crudo = res.read()
+    return json.loads(crudo) if crudo else {}
+
+
+def hermes_trabajo(opener, cfg):
+    """El id del trabajo de cron que se usa para preguntar; lo crea en pausa la primera vez."""
+    for job in hermes_api(opener, cfg, "/api/cron/jobs") or []:
+        if job.get("name") == cfg["job"]:
+            return job["id"]
+    creado = hermes_api(opener, cfg, "/api/cron/jobs", {
+        "name": cfg["job"], "prompt": "(lo pone el panel)", "schedule": "0 4 1 1 *",
+        "paused": True, "deliver": "local"})
+    return creado["id"]
+
+
+def ask_hermes_agente(cfg, text):
+    try:
+        opener = hermes_login(cfg)
+        jid = hermes_trabajo(opener, cfg)
+        previas = {r["id"] for r in (hermes_api(opener, cfg, f"/api/cron/jobs/{jid}/runs").get("runs") or [])}
+        hermes_api(opener, cfg, f"/api/cron/jobs/{jid}",
+                   {"updates": {"prompt": HERMES_AGENTE_PROMPT + str(text)[:2000]}}, metodo="PUT")
+        hermes_api(opener, cfg, f"/api/cron/jobs/{jid}/trigger", {})
+    except HTTPError as error:
+        codigo = error.code
+        error.close()
+        raise VoiceError("Hermes rechazó la sesión (HERMES_USER/HERMES_PASSWORD)" if codigo in (401, 403)
+                         else f"Hermes respondió {codigo} al lanzar la consulta")
+    except (URLError, OSError, ValueError, KeyError) as error:
+        raise VoiceError(f"No pude pedirle nada a Hermes: {getattr(error, 'reason', error)}")
+
+    limite = time.monotonic() + HERMES_AGENTE_ESPERA
+    while time.monotonic() < limite:
+        time.sleep(HERMES_AGENTE_SONDEO)
+        try:
+            runs = hermes_api(opener, cfg, f"/api/cron/jobs/{jid}/runs").get("runs") or []
+        except (HTTPError, URLError, OSError, ValueError):
+            continue
+        nueva = next((r for r in runs if r["id"] not in previas and r.get("ended_at")), None)
+        if not nueva:
+            continue
+        try:
+            mensajes = hermes_api(opener, cfg, f"/api/sessions/{nueva['id']}/messages")
+        except (HTTPError, URLError, OSError, ValueError) as error:
+            raise VoiceError(f"Hermes contestó pero no pude leerlo: {getattr(error, 'reason', error)}")
+        respuesta = hermes_ultima_respuesta(mensajes)
+        if respuesta:
+            return respuesta
+        raise VoiceError("Hermes terminó sin decir nada")
+    raise VoiceError("Hermes está tardando demasiado; inténtalo otra vez")
+
+
+def hermes_ultima_respuesta(mensajes):
+    """El último mensaje con texto del agente, ignorando los turnos de herramientas."""
+    lista = mensajes.get("messages") if isinstance(mensajes, dict) else mensajes
+    for m in reversed(lista or []):
+        if m.get("role") != "assistant":
+            continue
+        cont = m.get("content")
+        if isinstance(cont, list):
+            cont = " ".join(str(c.get("text", "")) for c in cont if isinstance(c, dict))
+        cont = re.sub(r"\[SILENT\]", "", str(cont or "")).strip()
+        if cont:
+            return cont
+    return ""
+
+
+def ask_hermes(text):
+    """Texto → respuesta. `mode` decide con quién se habla:
+
+    - «openai»: un endpoint de chat normal (el router omniroute). Rápido, sin herramientas.
+    - «agente»: el agente Hermes de verdad, por el único camino que ofrece sin WebSocket (ver
+      `ask_hermes_agente`). Tarda más, pero puede mirar el homelab antes de contestar.
     """
     cfg = hermes_settings()
     if not cfg["url"]:
         raise VoiceError("Hermes no está configurado: falta HERMES_URL en secrets.env")
+    if cfg.get("mode", "openai") == "agente":
+        return ask_hermes_agente(cfg, text)
     con_token, con_sesion = hermes_auth(cfg)
     if not con_token and not con_sesion and cfg.get("auth", "auto") != "none":
         raise VoiceError("Hermes no está configurado: falta HERMES_TOKEN o HERMES_USER/HERMES_PASSWORD en secrets.env")

@@ -42,6 +42,10 @@ rinde en vez de hacer esperar a una frase de verdad. Se guarda la frase junto al
 
 ## Cómo funciona por dentro
 
+**Lo que oyes no es lo que lees.** Cada respuesta lleva, además del texto de pantalla (`t` y `p`), un campo `voz` escrito como
+hablaría una persona: la pantalla puede dar la cifra exacta («sunny al 89 %») y la voz cuenta lo mismo sin sonar a informe
+(«sunny va cargadito de memoria, pero lo tengo vigilado»). `say()` habla `voz` cuando existe, y el adelanto pide ese mismo audio.
+
 La pantalla pide el audio al servidor (`POST /api/yayen/voz`, cabecera `X-Panel: 1`, cuerpo `{"text": "…"}`) y lo reproduce
 por la salida de audio de donde esté abierto el panel. El servidor usa **Piper** local con la voz de `tts_voice` y aplica el
 ajuste con `ffmpeg` (recorte de silencios, tono si lo hay, volumen igualado); guarda cada frase en
@@ -73,10 +77,18 @@ En la mini PC hace falta un teclado en pantalla (o USB) para escribirle hasta qu
 kanban, modelos, sesiones…) pero **ninguna para preguntar y recibir respuesta**: la conversación va por **WebSocket** contra un TUI
 embebido (`POST /api/auth/ws-ticket` da un ticket de 30 s para el *upgrade*). `POST /api/chat` devuelve **405**.
 
-Lo que sí sirve es **el cerebro que Hermes usa por dentro**: su proveedor es un endpoint personalizado, `omniroute-local`
-(`http://192.168.1.100:20128/v1`, modelo `hermes-full`), que **habla formato OpenAI y no pide credenciales en la LAN**. Ahí apunta el
-panel. Yayen responde con el mismo modelo que Hermes, pero **sin** sus herramientas, memoria ni sesiones; para eso haría falta
-escribir un cliente WebSocket contra el TUI, que es otro trabajo.
+Hay dos formas de hablarle, y `mode` elige:
+
+**`agente` (la que está puesta)** — el Hermes de verdad, con sus herramientas, su memoria y sus skills, por el único camino que
+ofrece sin WebSocket: **su cron**. El panel mantiene un trabajo en pausa (`yayen-pregunta`, lo crea solo), le cambia el `prompt` por
+la pregunta, lo dispara con `/trigger`, espera a que la ejecución tenga `ended_at` y lee el último mensaje con texto de la sesión
+que deja (`/api/sessions/{id}/messages`), saltándose los turnos de herramientas y el `[SILENT]` del envoltorio de cron. Tarda unos
+15 s porque es una ejecución real del agente: en la prueba miró el homelab con su skill y hizo ping a los equipos antes de
+contestar. Requiere `auth: session`.
+
+**`openai`** — el cerebro que Hermes usa por dentro: su proveedor es un endpoint personalizado, `omniroute-local`
+(`http://192.168.1.100:20128/v1`, modelo `hermes-full`), que habla formato OpenAI y no pide credenciales en la LAN. Responde en 1-2 s
+pero **sin** herramientas ni memoria: es el mismo modelo, no el mismo agente.
 
 `auth` decide cómo se autentica: `none` (omniroute), `token` (Bearer `HERMES_TOKEN`), `session` (entra con usuario y contraseña y
 guarda la cookie en memoria, renovándola si caduca) o `auto` (usa lo que haya). El modo `session` está escrito y probado por si algún
@@ -101,6 +113,8 @@ Al desplegar, `deploy/instalar.sh` añade al final de `secrets.env` las claves n
 |---|---|
 | `HERMES_URL` | URL base, sin barra final. En el homelab, el router: `http://192.168.1.100:20128` |
 | `HERMES_AUTH` | `none` (omniroute), `token`, `session` (agente Hermes) o `auto` |
+| `HERMES_MODE` | `agente` (Hermes completo por su cron, ~15 s) u `openai` (solo el modelo, 1-2 s) |
+| `HERMES_JOB` | Nombre del trabajo de cron del modo agente; se crea solo y en pausa |
 | `HERMES_CHAT_PATH` | Ruta para mandarle mensajes. Con omniroute: `/v1/chat/completions` |
 | `HERMES_USER` · `HERMES_PASSWORD` | Usuario y contraseña de Hermes Agent (los teclea Jordan en el CT; con ellos el panel obtiene la cookie de sesión) |
 | `HERMES_LOGIN_PATH` | Ruta del formulario de entrada; vacío = `/auth/password-login` |

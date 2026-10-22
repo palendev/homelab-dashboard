@@ -76,7 +76,7 @@
   "yayen": {
     "hermes": {"url": "${HERMES_URL}", "chat_path": "${HERMES_CHAT_PATH}", "token": "${HERMES_TOKEN}", "model": "${HERMES_MODEL}",
                "user": "${HERMES_USER}", "password": "${HERMES_PASSWORD}", "login_path": "${HERMES_LOGIN_PATH}",
-               "auth": "${HERMES_AUTH}"},
+               "auth": "${HERMES_AUTH}", "mode": "${HERMES_MODE}", "job": "${HERMES_JOB}"},
     "voice": {"stt_url": "${YAYEN_STT_URL}", "tts_url": "${YAYEN_TTS_URL}", "tts_voice": "${YAYEN_TTS_VOICE}",
               "preset": "nino", "semitones": 4, "length_scale": 1.0, "speaker": 1}
   }
