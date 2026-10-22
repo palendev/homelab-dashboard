@@ -26,7 +26,10 @@ from pathlib import Path
 
 CASA = Path(os.environ.get("CASA", Path.home() / ".local/share/jmts-lan-ca"))
 NPM = os.environ.get("NPM_URL", "http://192.168.1.221:81").rstrip("/")
-ADGUARD = os.environ.get("ADGUARD_URL", "http://192.168.1.46").rstrip("/")
+# Hay dos AdGuard sirviendo DNS en la casa (la Raspberry y el LXC 101) y los equipos usan los dos:
+# si el nombre solo se añade en uno, resuelve de forma intermitente. Se escriben ambos.
+ADGUARD = [u.rstrip("/") for u in
+           os.environ.get("ADGUARD_URLS", "http://192.168.1.45,http://192.168.1.46").split(",") if u.strip()]
 NPM_DESTINO = "192.168.1.221"          # a dónde apunta el DNS: el proxy, no el servicio
 
 
@@ -83,7 +86,7 @@ def main():
                          f"Créalo antes:  bash deploy/lan/crear-ca.sh")
 
     print(f"» {nombre}  →  http://{host}:{puerto}")
-    print(f"  proxy: {NPM} · dns: {ADGUARD} · certificado: {cert}")
+    print(f"  proxy: {NPM} · dns: {', '.join(ADGUARD)} · certificado: {cert}")
 
     # --- Nginx Proxy Manager ---
     correo = input("Usuario (correo) de Nginx Proxy Manager: ").strip()
@@ -136,18 +139,34 @@ def main():
     usuario_ag = input("Usuario de AdGuard: ").strip()
     clave_ag = getpass.getpass("Contraseña de AdGuard (no se mostrará): ")
     auth = (usuario_ag, clave_ag)
-    cod, lista = pide(f"{ADGUARD}/control/rewrite/list", auth=auth)
-    if cod >= 400:
-        raise SystemExit(f"AdGuard no me dejó entrar ({cod}): {lista}")
-    actual = next((r for r in (lista if isinstance(lista, list) else []) if r.get("domain") == nombre), None)
-    if actual and actual.get("answer") == NPM_DESTINO:
-        print(f"  AdGuard ya resolvía {nombre} → {NPM_DESTINO}")
-    else:
+    fallos = []
+    for servidor in ADGUARD:
+        cod, lista = pide(f"{servidor}/control/rewrite/list", auth=auth)
+        if cod == 401:   # por si cada AdGuard tiene su propia contraseña
+            print(f"  {servidor} rechazó esas credenciales; pide las suyas")
+            otro = input(f"  Usuario de {servidor}: ").strip()
+            auth_otro = (otro, getpass.getpass(f"  Contraseña de {servidor} (no se mostrará): "))
+            cod, lista = pide(f"{servidor}/control/rewrite/list", auth=auth_otro)
+        else:
+            auth_otro = auth
+        if cod >= 400:
+            print(f"  AVISO: {servidor} no me dejó entrar ({cod})")
+            fallos.append(servidor)
+            continue
+        actual = next((r for r in (lista if isinstance(lista, list) else []) if r.get("domain") == nombre), None)
+        if actual and actual.get("answer") == NPM_DESTINO:
+            print(f"  {servidor}: ya resolvía {nombre} → {NPM_DESTINO}")
+            continue
         if actual:
-            pide(f"{ADGUARD}/control/rewrite/delete", datos=actual, auth=auth)
-        cod, res = pide(f"{ADGUARD}/control/rewrite/add", datos={"domain": nombre, "answer": NPM_DESTINO}, auth=auth)
-        print(f"  AdGuard: {nombre} → {NPM_DESTINO} · {cod}")
+            pide(f"{servidor}/control/rewrite/delete", datos=actual, auth=auth_otro)
+        cod, res = pide(f"{servidor}/control/rewrite/add",
+                        datos={"domain": nombre, "answer": NPM_DESTINO}, auth=auth_otro)
+        print(f"  {servidor}: {nombre} → {NPM_DESTINO} · {cod}")
+        if cod >= 400:
+            fallos.append(servidor)
     del clave_ag
+    if fallos:
+        print(f"  OJO: faltaron {', '.join(fallos)}. Mientras, el nombre resolverá a ratos.")
 
     print(f"\n✓ Hecho. Pruébalo:  https://{nombre}/api/health")
     print("   Si el navegador avisa del certificado, falta confiar la CA en ese equipo:")

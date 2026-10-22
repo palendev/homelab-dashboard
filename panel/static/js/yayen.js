@@ -15,7 +15,13 @@
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) { /* sin almacenamiento: solo esta sesión */ } },
   };
   const S = { menu: false, hermes: false, temp: null, rest: false, line: 0, voice: store.get('yayen.voz', true), target: null };
-  const lite = (navigator.deviceMemory && navigator.deviceMemory <= 2) || (navigator.hardwareConcurrency || 4) <= 2;
+  /* Modo ligero: apaga todo lo que se mueve sin parar. En la mini PC (Atom de 4 núcleos) el renderizador
+     se comía dos núcleos solo animando. Se detecta por hardware, pero manda lo que diga la URL:
+     ?ligero=1 lo fuerza y ?ligero=0 lo quita, y la decisión se recuerda en esa pantalla. */
+  const porHardware = (navigator.deviceMemory && navigator.deviceMemory <= 2) || (navigator.hardwareConcurrency || 4) <= 2;
+  const pedido = new URLSearchParams(location.search).get('ligero');
+  if (pedido != null) store.set('yayen.ligero', pedido !== '0' && pedido !== 'no');
+  const lite = store.get('yayen.ligero', !!porHardware);
   document.body.classList.toggle('yy-lite', !!lite);
 
   /* ---------- el personaje (SVG 200×200) ---------- */

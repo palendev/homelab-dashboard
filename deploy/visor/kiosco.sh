@@ -17,7 +17,7 @@ USUARIO=kiosco
 echo "» Paquetes (cage + chromium)"
 apt-get update -qq
 DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
-  cage chromium fonts-noto-color-emoji seatd ca-certificates curl alsa-utils >/dev/null
+  cage chromium fonts-noto-color-emoji seatd ca-certificates libnss3-tools curl alsa-utils >/dev/null
 
 echo "» Usuario $USUARIO con inicio automático en tty1"
 id "$USUARIO" >/dev/null 2>&1 || useradd --create-home --shell /bin/bash "$USUARIO"
@@ -64,6 +64,24 @@ cat > "/home/$USUARIO/.bash_profile" <<'PROFILE'
 if [ "$(tty)" = "/dev/tty1" ]; then exec /usr/local/bin/panel-kiosco; fi
 PROFILE
 chown "$USUARIO:$USUARIO" "/home/$USUARIO/.bash_profile"
+
+# Si la URL es https con un nombre interno, el kiosco necesita confiar en la CA del homelab: Chromium
+# no mira el almacén del sistema sino la base NSS del usuario. Se busca ca.crt al lado del script.
+CA="${CA:-$(dirname "$0")/ca.crt}"
+[ -s "$CA" ] || CA="/home/usuario/ca.crt"
+if [ -s "$CA" ]; then
+  echo "» CA del homelab: $(openssl x509 -in "$CA" -noout -subject 2>/dev/null | sed 's/^subject=//')"
+  install -m 644 "$CA" /usr/local/share/ca-certificates/jmts-homelab-ca.crt 2>/dev/null &&
+    update-ca-certificates >/dev/null 2>&1 && echo "  en el almacén del sistema"
+  if command -v certutil >/dev/null 2>&1; then
+    DB="/home/$USUARIO/.pki/nssdb"
+    mkdir -p "$DB"
+    [ -f "$DB/cert9.db" ] || certutil -N -d "sql:$DB" --empty-password >/dev/null 2>&1 || true
+    certutil -d "sql:$DB" -D -n "JMTS HomeLab CA" >/dev/null 2>&1 || true
+    certutil -d "sql:$DB" -A -t "C,," -n "JMTS HomeLab CA" -i "$CA" && echo "  confiada para el Chromium de $USUARIO"
+    chown -R "$USUARIO:$USUARIO" "/home/$USUARIO/.pki"
+  fi
+fi
 
 echo "» Sonido (voz de Yayen)"
 # En la mini PC 3040 la tarjeta analógica (cht-bsw-rt5672) no acepta reproducción, pero es la tarjeta 0 y
