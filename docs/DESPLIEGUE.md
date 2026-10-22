@@ -80,6 +80,19 @@ Para cargar la API de OPNsense desde tu PC, en la raíz del repositorio ejecuta 
 
 Arranca sola en el panel a pantalla completa. Si Chromium se cierra, vuelve a abrirse a los 3 s.
 
+Lo que `kiosco.sh` resuelve en la mini PC 3040, por si se repite en otro equipo:
+
+- **GPU**: mete al usuario `kiosco` en `video`, `input`, `render` y `audio` **uno a uno**. Con `usermod -aG a,b,c` basta
+  que falte un grupo (en Debian 13 no existe `_seatd`) para que falle entero; así se quedó sin `render`, sin
+  `/dev/dri/renderD128`, y Chromium pintaba por software: **237 % de CPU** sostenidos en un Atom de 4 núcleos, con todo
+  lento, la voz incluida.
+- **Sonido**: la tarjeta analógica de la mini PC 3040 (`cht-bsw-rt5672`) **no acepta reproducción** (`Unable to install hw
+  params`), pero es la tarjeta 0 y por tanto la predeterminada de ALSA, así que Chromium tropezaba con ella antes de sonar.
+  El script prueba cada tarjeta, prefiere una que no sea HDMI (altavoz USB o jack) y fija la que funcione en
+  `/etc/asound.conf`.
+- **lightdm**: si está instalado deja un Xorg corriendo en otra consola compitiendo por CPU y memoria; el script lo apaga.
+  Para recuperarlo: `sudo systemctl enable --now lightdm`.
+
 - **Brillo**: pulsación corta del botón trasero de la pantalla. **Girar 180°**: pulsación larga.
 - De 22:00 a 07:00 el panel se atenúa tras 1 min sin uso; el primer toque solo despierta.
 - Cambiar la URL: vuelve a correr `kiosco.sh` con la nueva.

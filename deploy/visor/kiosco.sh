@@ -21,7 +21,17 @@ DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
 
 echo "» Usuario $USUARIO con inicio automático en tty1"
 id "$USUARIO" >/dev/null 2>&1 || useradd --create-home --shell /bin/bash "$USUARIO"
-usermod -aG video,input,render,audio,_seatd "$USUARIO" 2>/dev/null || usermod -aG video,input,audio "$USUARIO"
+# Uno a uno a propósito: con «usermod -aG a,b,c» basta que falte un grupo para que falle entero y se
+# queden fuera todos. Así pasó con _seatd (no existe en Debian 13), que dejó al kiosco sin «render»:
+# sin /dev/dri/renderD128 Chromium pinta por software y se come la CPU del Atom.
+for GRUPO in video input render audio _seatd seat; do
+  getent group "$GRUPO" >/dev/null 2>&1 && usermod -aG "$GRUPO" "$USUARIO" || true
+done
+echo "  grupos de $USUARIO: $(id -nG "$USUARIO")"
+case " $(id -nG "$USUARIO") " in
+  *" render "*) : ;;
+  *) echo "  AVISO: sin el grupo render, Chromium no usará la GPU y el panel irá lento." ;;
+esac
 systemctl enable --now seatd >/dev/null 2>&1 || true
 mkdir -p /etc/systemd/system/getty@tty1.service.d
 cat > /etc/systemd/system/getty@tty1.service.d/autologin.conf <<CONF
@@ -54,8 +64,45 @@ if [ "$(tty)" = "/dev/tty1" ]; then exec /usr/local/bin/panel-kiosco; fi
 PROFILE
 chown "$USUARIO:$USUARIO" "/home/$USUARIO/.bash_profile"
 
-echo "» Sonido (voz de Yayen): salida analógica/USB al 80 %"
-amixer -q sset Master 80% unmute 2>/dev/null || amixer -q sset PCM 80% unmute 2>/dev/null || echo "  (sin control de volumen: ¿hay altavoz conectado?)"
+echo "» Sonido (voz de Yayen)"
+# En la mini PC 3040 la tarjeta analógica (cht-bsw-rt5672) no acepta reproducción, pero es la tarjeta 0 y
+# por tanto la que ALSA usa por defecto: Chromium tropieza con ella antes de dar sonido. Se prueba cada
+# tarjeta con medio segundo de silencio y la primera que funcione queda fijada como predeterminada.
+PRUEBA=/tmp/kiosco-prueba.wav
+python3 - "$PRUEBA" <<'PY' 2>/dev/null || true
+import sys, wave
+w = wave.open(sys.argv[1], "wb"); w.setnchannels(1); w.setsampwidth(2); w.setframerate(48000)
+w.writeframes(b"\0\0" * 24000); w.close()
+PY
+ELEGIDA=""
+if [ -s "$PRUEBA" ]; then
+  # De las que reproduzcan, se prefiere una que no sea HDMI (un altavoz USB o el jack): la pantalla del
+  # rack puede no llevar altavoz. Si solo funciona HDMI, se usa esa.
+  for N in $(aplay -l 2>/dev/null | sed -n 's/^card \([0-9]\+\):.*/\1/p' | sort -u); do
+    aplay -q -D "plughw:$N,0" "$PRUEBA" >/dev/null 2>&1 || continue
+    [ -z "$ELEGIDA" ] && ELEGIDA="$N"
+    if ! aplay -l 2>/dev/null | grep -i "^card $N:" | grep -qi hdmi; then ELEGIDA="$N"; break; fi
+  done
+  rm -f "$PRUEBA"
+fi
+if [ -n "$ELEGIDA" ]; then
+  NOMBRE="$(aplay -l 2>/dev/null | sed -n "s/^card $ELEGIDA: \([^ ]*\).*/\1/p" | head -1)"
+  cat > /etc/asound.conf <<CONF
+# Lo pone deploy/visor/kiosco.sh: la primera tarjeta que de verdad reproduce ($NOMBRE).
+defaults.pcm.card $ELEGIDA
+defaults.ctl.card $ELEGIDA
+CONF
+  echo "  salida por la tarjeta $ELEGIDA ($NOMBRE)"
+  amixer -q -c "$ELEGIDA" sset Master 80% unmute 2>/dev/null || amixer -q -c "$ELEGIDA" sset PCM 80% unmute 2>/dev/null || true
+else
+  echo "  AVISO: ninguna tarjeta de sonido aceptó reproducir. Yayen no sonará aquí."
+fi
+
+# Un gestor de sesión gráfica (lightdm) se queda corriendo un Xorg en otra consola y compite por CPU y
+# memoria con el kiosco. Si está, se apaga; volver atrás: systemctl enable --now lightdm
+if systemctl is-enabled lightdm >/dev/null 2>&1 || systemctl is-active lightdm >/dev/null 2>&1; then
+  systemctl disable --now lightdm >/dev/null 2>&1 && echo "  lightdm apagado (sobraba: el kiosco usa tty1)"
+fi
 
 echo "» Sin apagado de pantalla en consola"
 if [ -f /etc/default/grub ] && ! grep -q consoleblank=0 /etc/default/grub; then
