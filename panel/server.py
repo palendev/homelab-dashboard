@@ -1733,13 +1733,31 @@ def hermes_settings():
     valor = lambda clave: expand(cfg.get(clave, ""))[0]
     return {"url": valor("url").rstrip("/"), "chat_path": valor("chat_path") or "/v1/chat/completions",
             "token": valor("token"), "model": valor("model"), "user": valor("user"),
-            "password": valor("password"), "login_path": valor("login_path") or "/auth/password-login"}
+            "password": valor("password"), "login_path": valor("login_path") or "/auth/password-login",
+            "auth": (valor("auth") or "auto").lower()}
 
 
 # Hermes Agent (LXC 102) autentica con un formulario de usuario/contraseña que devuelve una cookie de
 # sesión, no con un token. La cookie se guarda aquí dentro y se renueva sola cuando caduca.
 HERMES_SESSION = {"opener": None}
 HERMES_LOCK = threading.Lock()
+
+
+def hermes_auth(cfg):
+    """(usar token, usar sesión) según `auth`: auto (lo que haya), none, token o session.
+
+    Hace falta porque hay dos backends posibles: el agente Hermes, que entra con usuario y contraseña
+    y devuelve cookie, y el router de modelos que usa por dentro (omniroute), que no pide nada. Así
+    las credenciales del agente pueden quedarse guardadas sin que se usen contra el router.
+    """
+    modo = cfg.get("auth", "auto")
+    if modo == "none":
+        return False, False
+    if modo == "token":
+        return bool(cfg["token"]), False
+    if modo == "session":
+        return False, bool(cfg["user"] and cfg["password"])
+    return bool(cfg["token"]), not cfg["token"] and bool(cfg["user"] and cfg["password"])
 
 
 def hermes_login(cfg, renovar=False):
@@ -1777,14 +1795,14 @@ def ask_hermes(text):
     cfg = hermes_settings()
     if not cfg["url"]:
         raise VoiceError("Hermes no está configurado: falta HERMES_URL en secrets.env")
-    con_sesion = not cfg["token"] and bool(cfg["user"] and cfg["password"])
-    if not cfg["token"] and not con_sesion:
+    con_token, con_sesion = hermes_auth(cfg)
+    if not con_token and not con_sesion and cfg.get("auth", "auto") != "none":
         raise VoiceError("Hermes no está configurado: falta HERMES_TOKEN o HERMES_USER/HERMES_PASSWORD en secrets.env")
     body = {"messages": [{"role": "system", "content": HERMES_SYSTEM}, {"role": "user", "content": str(text)[:2000]}]}
     if cfg["model"]:
         body["model"] = cfg["model"]
     headers = {"Content-Type": "application/json", "Accept": "application/json"}
-    if cfg["token"]:
+    if con_token:
         headers["Authorization"] = f"Bearer {cfg['token']}"
 
     for intento in (1, 2):
@@ -1841,7 +1859,7 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_avatar()
         if path == "/api/yayen/hermes":
             cfg = hermes_settings()
-            listo = bool(cfg["url"]) and bool(cfg["token"] or (cfg["user"] and cfg["password"]))
+            listo = bool(cfg["url"]) and (cfg.get("auth", "auto") == "none" or any(hermes_auth(cfg)))
             return self.send_json({"configured": listo})
         if path == "/":
             self.path = "/index.html"

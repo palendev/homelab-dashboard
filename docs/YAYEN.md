@@ -67,12 +67,20 @@ El panel hace de puente: `GET /api/yayen/hermes` → `{"configured": true|false}
 como respuesta `choices[0].message.content` o un JSON con `reply`/`response`/`output`/`text`. Las credenciales nunca llegan a la pantalla.
 En la mini PC hace falta un teclado en pantalla (o USB) para escribirle hasta que llegue el micrófono.
 
-**Hermes en el homelab es «Hermes Agent» (LXC 102, `http://192.168.1.129:9119`).** No tiene API con token: entra por un formulario
-de usuario y contraseña. El panel lo sabe hacer: manda `POST /auth/password-login` con `{"provider": "basic", "username", "password"}`,
-guarda la **cookie de sesión** en memoria (nunca en disco ni en la pantalla) y la reutiliza en `/api/chat`; si Hermes la da por caducada
-(401/403), vuelve a entrar una vez y repite la pregunta. Su ruta de chat es **`/api/chat`**, no `/v1/chat/completions`.
-Si algún día su API acepta token, basta con poner `HERMES_TOKEN`: cuando tiene valor se manda como `Authorization: Bearer …` y se
-ignoran usuario y contraseña.
+### Qué hay al otro lado
+
+**El agente Hermes (LXC 102, `http://192.168.1.129:9119`) no sirve para esto.** Su API tiene ~300 rutas de gestión (git, cron,
+kanban, modelos, sesiones…) pero **ninguna para preguntar y recibir respuesta**: la conversación va por **WebSocket** contra un TUI
+embebido (`POST /api/auth/ws-ticket` da un ticket de 30 s para el *upgrade*). `POST /api/chat` devuelve **405**.
+
+Lo que sí sirve es **el cerebro que Hermes usa por dentro**: su proveedor es un endpoint personalizado, `omniroute-local`
+(`http://192.168.1.100:20128/v1`, modelo `hermes-full`), que **habla formato OpenAI y no pide credenciales en la LAN**. Ahí apunta el
+panel. Yayen responde con el mismo modelo que Hermes, pero **sin** sus herramientas, memoria ni sesiones; para eso haría falta
+escribir un cliente WebSocket contra el TUI, que es otro trabajo.
+
+`auth` decide cómo se autentica: `none` (omniroute), `token` (Bearer `HERMES_TOKEN`), `session` (entra con usuario y contraseña y
+guarda la cookie en memoria, renovándola si caduca) o `auto` (usa lo que haya). El modo `session` está escrito y probado por si algún
+día se habla con el agente.
 
 ## Lo que hay que rellenar (en el CT 111)
 
@@ -91,8 +99,9 @@ Al desplegar, `deploy/instalar.sh` añade al final de `secrets.env` las claves n
 
 | Clave | Qué poner |
 |---|---|
-| `HERMES_URL` | URL base de Hermes en la LAN, sin barra final. En el homelab: `http://192.168.1.129:9119` |
-| `HERMES_CHAT_PATH` | Ruta para mandarle mensajes. Hermes Agent: `/api/chat`. Una API compatible con OpenAI: `/v1/chat/completions` |
+| `HERMES_URL` | URL base, sin barra final. En el homelab, el router: `http://192.168.1.100:20128` |
+| `HERMES_AUTH` | `none` (omniroute), `token`, `session` (agente Hermes) o `auto` |
+| `HERMES_CHAT_PATH` | Ruta para mandarle mensajes. Con omniroute: `/v1/chat/completions` |
 | `HERMES_USER` · `HERMES_PASSWORD` | Usuario y contraseña de Hermes Agent (los teclea Jordan en el CT; con ellos el panel obtiene la cookie de sesión) |
 | `HERMES_LOGIN_PATH` | Ruta del formulario de entrada; vacío = `/auth/password-login` |
 | `HERMES_TOKEN` | Solo si su API acepta token (se envía como `Authorization: Bearer …`). Si tiene valor, manda el token e ignora usuario y contraseña |

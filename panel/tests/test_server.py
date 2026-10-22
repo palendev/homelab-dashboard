@@ -703,6 +703,10 @@ class FakeHermes(BaseHTTPRequestHandler):
             if (body.get("username"), body.get("password")) != ("jordan", "clave"):
                 return self.responder(401, {"error": "credenciales"})
             return self.responder(200, {"next": "/"}, cookie=f"s{type(self).entradas}")
+        if self.path == "/v1/abierto":   # como omniroute: contesta sin credenciales
+            if self.headers.get("Authorization"):
+                return self.responder(400, {"error": "aqui no se manda Authorization"})
+            return self.responder(200, {"reply": f"Eco: {body['messages'][-1]['content']}"})
         if self.path == "/api/chat":
             cookie = (self.headers.get("Cookie") or "")
             if "sesion=" not in cookie or (type(self).caducar and cookie.endswith("s1")):
@@ -746,7 +750,7 @@ class HermesTests(unittest.TestCase):
     def ajustes(self, **cambios):
         """Reemplaza hermes_settings() con la URL del Hermes simulado y lo que se quiera cambiar."""
         base = {"url": self.hermes_url, "chat_path": "/v1/chat/completions", "token": "", "model": "",
-                "user": "", "password": "", "login_path": "/auth/password-login"}
+                "user": "", "password": "", "login_path": "/auth/password-login", "auth": "auto"}
         base.update(cambios)
         patcher = patch.object(server, "hermes_settings", lambda: dict(base))
         patcher.start()
@@ -763,7 +767,7 @@ class HermesTests(unittest.TestCase):
     def test_not_configured(self):
         with patch.object(server, "hermes_settings", lambda: {"url": "", "chat_path": "/v1/chat/completions",
                                                               "token": "", "model": "", "user": "", "password": "",
-                                                              "login_path": "/auth/password-login"}):
+                                                              "login_path": "/auth/password-login", "auth": "auto"}):
             self.assertEqual(self.call()[1], {"configured": False})
             response, data = self.call({"text": "Hola"})
             self.assertEqual(response.status, 502)
@@ -817,6 +821,24 @@ class HermesTests(unittest.TestCase):
         response, data = self.call({"text": "Hola"})
         self.assertEqual(response.status, 200)
         self.assertEqual(data["reply"], "Eco: Hola")
+
+    def test_backend_sin_credenciales(self):
+        """El router de modelos que usa Hermes (omniroute) no pide nada: auth=none no manda Bearer ni entra."""
+        self.olvidar_sesion()
+        self.ajustes(auth="none", chat_path="/v1/abierto", user="jordan", password="clave")
+        self.assertEqual(self.call()[1], {"configured": True})
+        entradas = FakeHermes.entradas
+        response, data = self.call({"text": "Hola"})
+        self.assertEqual(response.status, 200)        # contesta, y el simulador rechaza si llega Authorization
+        self.assertEqual(data["reply"], "Eco: Hola")
+        self.assertEqual(FakeHermes.entradas, entradas)   # y no intenta entrar con usuario/contraseña
+
+    def test_auth_fuerza_el_modo(self):
+        self.ajustes(auth="token", token="bueno", user="jordan", password="clave")
+        self.assertEqual(self.call({"text": "Hola"})[1]["reply"], "Eco: Hola")   # usa el token
+        self.ajustes(auth="session", token="bueno", chat_path="/api/chat", user="jordan", password="clave")
+        self.olvidar_sesion()
+        self.assertEqual(self.call({"text": "Hola"})[1]["reply"], "Eco: Hola")   # ignora el token y entra
 
     def test_contrasena_mala(self):
         self.olvidar_sesion()
