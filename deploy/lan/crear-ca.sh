@@ -32,16 +32,21 @@ else
     -addext "keyUsage=critical,keyCertSign,cRLSign"
 fi
 
-echo "» Certificado comodín para *.$DOMINIO"
-# El comodín cubre un nivel (panel.lan, hermes.lan…); se añade el dominio pelado por si acaso.
+# Los nombres que llevará el certificado. Un comodín «*.lan» NO sirve: las bibliotecas TLS rechazan
+# comodines que cubran un dominio de primer nivel entero (como «*.com»), así que cada nombre va
+# explícito. Para añadir uno nuevo: NOMBRES="panel.lan hermes.lan" bash deploy/lan/crear-ca.sh
+NOMBRES="${NOMBRES:-panel.lan}"
+PRIMERO="${NOMBRES%% *}"
+
+echo "» Certificado para: $NOMBRES"
 openssl req -new -nodes -newkey rsa:2048 -keyout "$CASA/$DOMINIO.key" -out "$CASA/$DOMINIO.csr" \
-  -subj "/O=JMTS HomeLab/CN=*.$DOMINIO" 2>/dev/null
+  -subj "/O=JMTS HomeLab/CN=$PRIMERO" 2>/dev/null
 chmod 600 "$CASA/$DOMINIO.key"
 cat > "$CASA/$DOMINIO.ext" <<EXT
 basicConstraints=CA:FALSE
 keyUsage=critical,digitalSignature,keyEncipherment
 extendedKeyUsage=serverAuth
-subjectAltName=DNS:*.$DOMINIO,DNS:$DOMINIO
+subjectAltName=$(SAN=""; for N in $NOMBRES; do SAN="$SAN,DNS:$N"; done; echo "${SAN#,}")
 EXT
 openssl x509 -req -in "$CASA/$DOMINIO.csr" -CA "$CASA/ca.crt" -CAkey "$CASA/ca.key" -CAcreateserial \
   -out "$CASA/$DOMINIO.crt" -days $((ANOS_CERT * 365)) -sha256 -extfile "$CASA/$DOMINIO.ext" 2>/dev/null
@@ -50,7 +55,7 @@ rm -f "$CASA/$DOMINIO.csr" "$CASA/$DOMINIO.ext"
 echo
 echo "✓ Listo, en $CASA"
 echo "   ca.crt        la CA, que hay que confiar en cada equipo (deploy/lan/confiar-ca.sh)"
-echo "   $DOMINIO.crt       el certificado de *.$DOMINIO, que se sube a NPM"
+echo "   $DOMINIO.crt       el certificado de $NOMBRES, que se sube a NPM"
 echo "   $DOMINIO.key       su clave privada (600, no sale de aquí ni entra en git)"
 echo
 openssl x509 -in "$CASA/$DOMINIO.crt" -noout -subject -issuer -dates -ext subjectAltName | sed 's/^/   /'

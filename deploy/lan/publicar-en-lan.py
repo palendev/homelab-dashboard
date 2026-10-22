@@ -103,19 +103,22 @@ def main():
                 if c.get("nice_name") == f"*.{dominio} (JMTS HomeLab CA)"), None)
     if mio:
         cert_id = mio["id"]
-        print(f"  el certificado ya estaba subido (id {cert_id})")
     else:
-        cod, nuevo = pide(f"{NPM}/api/nginx/certificates", token=token,
-                          datos={"provider": "other", "nice_name": f"*.{dominio} (JMTS HomeLab CA)"})
-        if not isinstance(nuevo, dict) or "id" not in nuevo:
-            raise SystemExit(f"No pude crear el certificado en NPM ({cod}): {nuevo}")
-        cert_id = nuevo["id"]
-        cuerpo, tipo = multipart({"certificate": (f"{dominio}.crt", cert.read_bytes()),
-                                  "certificate_key": (f"{dominio}.key", clave.read_bytes())})
-        cod, sub = pide(f"{NPM}/api/nginx/certificates/{cert_id}/upload", token=token, crudo=cuerpo, tipo=tipo)
-        if cod >= 400:
-            raise SystemExit(f"No pude subir el certificado ({cod}): {sub}")
-        print(f"  certificado subido (id {cert_id})")
+        cod, nuevo_cert = pide(f"{NPM}/api/nginx/certificates", token=token,
+                               datos={"provider": "other", "nice_name": f"*.{dominio} (JMTS HomeLab CA)"})
+        if not isinstance(nuevo_cert, dict) or "id" not in nuevo_cert:
+            raise SystemExit(f"No pude crear el certificado en NPM ({cod}): {nuevo_cert}")
+        cert_id = nuevo_cert["id"]
+    # Siempre se vuelve a subir: el certificado cambia cada vez que se le añade un nombre nuevo.
+    cuerpo, tipo = multipart({"certificate": (f"{dominio}.crt", cert.read_bytes()),
+                              "certificate_key": (f"{dominio}.key", clave.read_bytes())})
+    cod, sub = pide(f"{NPM}/api/nginx/certificates/{cert_id}/upload", token=token, crudo=cuerpo, tipo=tipo)
+    if cod >= 400:
+        raise SystemExit(f"No pude subir el certificado ({cod}): {sub}")
+    import subprocess
+    nombres = subprocess.run(["openssl", "x509", "-in", str(cert), "-noout", "-ext", "subjectAltName"],
+                             capture_output=True, text=True).stdout.strip().splitlines()[-1].strip()
+    print(f"  certificado subido (id {cert_id}) · {nombres}")
 
     cod, hosts = pide(f"{NPM}/api/nginx/proxy-hosts", token=token)
     ya = next((h for h in (hosts if isinstance(hosts, list) else []) if nombre in (h.get("domain_names") or [])), None)
@@ -136,6 +139,15 @@ def main():
 
     # --- AdGuard: que el nombre resuelva, y solo aquí dentro ---
     print()
+    import socket
+    try:
+        ya_resuelve = socket.gethostbyname(nombre) == NPM_DESTINO
+    except OSError:
+        ya_resuelve = False
+    if ya_resuelve:
+        print(f"  {nombre} ya resuelve a {NPM_DESTINO}: no toco el DNS")
+        print(f"\n✓ Hecho. Pruébalo:  https://{nombre}/api/health")
+        return
     usuario_ag = input("Usuario de AdGuard: ").strip()
     clave_ag = getpass.getpass("Contraseña de AdGuard (no se mostrará): ")
     auth = (usuario_ag, clave_ag)

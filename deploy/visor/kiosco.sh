@@ -46,7 +46,9 @@ cat > /usr/local/bin/panel-kiosco <<SH
 # y, si Chromium se cierra, cage termina y el bucle lo vuelve a abrir.
 URL="$URL"
 while true; do
-  until curl -fsS -m 3 -o /dev/null "\$URL/api/health"; do sleep 5; done
+  # -k a propósito: esto solo comprueba que el panel ya responde. Si se validara el certificado,
+  # un problema de confianza dejaría la pantalla en negro sin abrir Chromium nunca.
+  until curl -fsSk -m 3 -o /dev/null "\$URL/api/health"; do sleep 5; done
   cage -s -- chromium --kiosk "\$URL" \\
     --noerrdialogs --disable-infobars --no-first-run --disable-session-crashed-bubble \\
     --unsafely-treat-insecure-origin-as-secure="\$URL" --use-fake-ui-for-media-stream \\
