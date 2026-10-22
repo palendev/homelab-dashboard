@@ -1611,7 +1611,12 @@ def voice_settings():
     # Semitonos arriba. Sube el tono y también el formante, que es lo que hace que la voz suene más
     # joven en vez de solo aguda. Pasado de +6 empieza a sonar a ardilla.
     semitonos = numero("semitones", PRESET_SEMITONES.get(preset, 0.0), -6.0, 8.0)
-    return piper, model, preset, escala, semitonos
+    # Hay voces con varios locutores (es_ES-sharvard-medium tiene 2): None = el que traiga por defecto.
+    try:
+        hablante = None if cfg.get("speaker") in (None, "") else max(int(cfg["speaker"]), 0)
+    except (TypeError, ValueError):
+        hablante = None
+    return piper, model, preset, escala, semitonos, hablante
 
 
 # Semitonos de cada ajuste con nombre. «nino» sube el tono y el formante para que suene a niño; se
@@ -1666,12 +1671,12 @@ def synthesize(text, adelanto=False):
     text = re.sub(r"\s+", " ", str(text or "")).strip()[:VOICE_MAX_CHARS]
     if not text:
         raise VoiceError("Texto vacío")
-    piper, model, preset, escala, semitonos = voice_settings()
+    piper, model, preset, escala, semitonos, hablante = voice_settings()
     if not piper.exists() or not model.exists():
         raise VoiceError("Voz local no instalada: corre deploy/lxc/instalar-voz.sh en el CT")
     ffmpeg = shutil.which("ffmpeg")
     kind, ext = ("audio/mpeg", "mp3") if ffmpeg else ("audio/wav", "wav")
-    key = hashlib.sha256(f"{model.name}|{preset}|{escala}|{semitonos}|{text}".encode()).hexdigest()[:32]
+    key = hashlib.sha256(f"{model.name}|{preset}|{escala}|{semitonos}|{hablante}|{text}".encode()).hexdigest()[:32]
     out = VOICE_DIR / f"{key}.{ext}"
     if out.exists():
         os.utime(out)
@@ -1684,9 +1689,11 @@ def synthesize(text, adelanto=False):
     elif not VOICE_SLOTS.acquire(timeout=40):
         raise VoiceError("Yayen está ocupado hablando; inténtalo de nuevo")
     try:
-        run = subprocess.run([str(piper), "-m", str(model), "-f", str(wav), "--length-scale", f"{escala:g}",
-                              "--sentence-silence", "0.15"],
-                             input=pronounce(text).encode(), capture_output=True, timeout=40)
+        orden = [str(piper), "-m", str(model), "-f", str(wav), "--length-scale", f"{escala:g}",
+                 "--sentence-silence", "0.15"]
+        if hablante is not None:
+            orden += ["--speaker", str(hablante)]
+        run = subprocess.run(orden, input=pronounce(text).encode(), capture_output=True, timeout=40)
         if run.returncode or not wav.exists():
             raise VoiceError(f"Piper falló: {run.stderr.decode(errors='replace')[-200:].strip() or run.returncode}")
         if ffmpeg:

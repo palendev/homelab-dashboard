@@ -657,6 +657,12 @@ class VoiceTests(unittest.TestCase):
                               lambda v=valor: {"yayen": {"voice": {"preset": "nino", "semitones": v}}}):
                 self.assertEqual(server.voice_settings()[4], espera)
 
+    def test_elige_hablante_en_las_voces_con_varios(self):
+        """es_ES-sharvard-medium trae dos locutores; sin «speaker» se usa el que traiga por defecto."""
+        for valor, espera in ((None, None), ("", None), (1, 1), ("2", 2), (-3, 0), ("ups", None)):
+            with patch.object(server, "read_config", lambda v=valor: {"yayen": {"voice": {"speaker": v}}}):
+                self.assertEqual(server.voice_settings()[5], espera)
+
     def test_lee_el_nombre_de_jordan_como_se_pronuncia(self):
         """En pantalla se escribe «Jordan»; en voz alta se dice «Yordan», no con jota española."""
         self.assertEqual(server.pronounce("Mira, Jordan: todo en orden."), "Mira, Yordan: todo en orden.")

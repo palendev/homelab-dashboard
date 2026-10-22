@@ -21,6 +21,9 @@ Ajustes en `config.json → yayen.voice` (los pone `config.lab.json`, no son sec
 | `preset` | `natural` (0 semitonos, la que mejor se entiende), `digital` (+1) o `nino` (+4) |
 | `semitones` | Afina el tono sin tocar el código; manda sobre el `preset`. Sube tono **y formante**, que es lo que hace que suene a niño y no a ardilla. Más de +6 suena a ardilla |
 | `length_scale` | Ritmo. `1.0` = el propio de la voz; menos de 1 la acelera |
+| `speaker` | Locutor, en las voces que traen varios (`es_ES-sharvard-medium` tiene 2). Vacío = el de siempre |
+
+La que está puesta: **`es_ES-sharvard-medium`, locutor 1, +4 semitonos** — la que eligió Jordan buscando voz de niño.
 
 **Nada de coro ni de eco.** El ajuste viejo encadenaba `chorus` y un `aecho` de 18 ms sobre +2 semitonos de una voz
 de 16 kHz: el coro duplica la voz desafinada y un eco de 18 ms produce filtro de peine. Resultado, ininteligible en la
