@@ -703,6 +703,16 @@ class FakeHermes(BaseHTTPRequestHandler):
             if (body.get("username"), body.get("password")) != ("jordan", "clave"):
                 return self.responder(401, {"error": "credenciales"})
             return self.responder(200, {"next": "/"}, cookie=f"s{type(self).entradas}")
+        if self.path == "/api/audio/transcribe":
+            if "sesion=" not in (self.headers.get("Cookie") or ""):
+                return self.responder(401, {"error": "sin sesion"})
+            if not str(body.get("data_url", "")).startswith("data:"):
+                return self.responder(422, {"error": "eso no es audio"})
+            type(self).transcritos.append(body.get("mime_type"))
+            return self.responder(200, {"ok": True, "transcript": "¿cómo va el homelab?", "provider": "local"})
+        if self.path == "/api/audio/stt-lease":
+            type(self).leases.append(body.get("active"))
+            return self.responder(200, {"ok": True, "active": body.get("active"), "warmed": True})
         if self.path == "/api/cron/jobs":
             jid = f"job{len(type(self).trabajos) + 1}"
             type(self).trabajos[jid] = {"id": jid, "name": body.get("name"), "prompt": body.get("prompt")}
@@ -738,6 +748,8 @@ class FakeHermes(BaseHTTPRequestHandler):
     trabajos = {}
     ejecuciones = {}
     sesiones = {}
+    transcritos = []
+    leases = []
 
     def sesion(self):
         return (self.headers.get("Cookie") or "")
@@ -929,6 +941,49 @@ class HermesTests(unittest.TestCase):
         self.assertEqual(server.hermes_ultima_respuesta({"messages": [{"role": "assistant", "content": "[SILENT]"}]}), "")
         self.assertEqual(server.hermes_ultima_respuesta(
             {"messages": [{"role": "assistant", "content": [{"text": "en trozos"}]}]}), "en trozos")
+
+    def oir(self, payload, ruta="/api/yayen/escucha", header=True):
+        req = Request(self.base + ruta, data=json.dumps(payload).encode(), method="POST",
+                      headers={"Content-Type": "application/json", **({"X-Panel": "1"} if header else {})})
+        try:
+            response = urlopen(req, timeout=10)
+        except error.HTTPError as err:
+            response = err
+        self.addCleanup(response.close)
+        return response, json.loads(response.read() or b"{}")
+
+    def test_escucha_manda_el_audio_al_whisper_de_hermes(self):
+        """La pantalla graba; el panel no transcribe: se lo pasa al Whisper local que Hermes ya tiene."""
+        self.olvidar_sesion()
+        FakeHermes.transcritos.clear()
+        self.ajustes(auth="session", user="jordan", password="clave")
+        response, data = self.oir({"audio": "data:audio/webm;base64,AAAA", "mime": "audio/webm"})
+        self.assertEqual(response.status, 200)
+        self.assertEqual(data["text"], "¿cómo va el homelab?")
+        self.assertEqual(FakeHermes.transcritos, ["audio/webm"])
+
+    def test_escucha_rechaza_lo_que_no_es_audio(self):
+        self.ajustes(auth="session", user="jordan", password="clave")
+        self.assertEqual(self.oir({"audio": "hola"})[0].status, 400)
+        self.assertEqual(self.oir({"texto": "hola"})[0].status, 400)
+        self.assertEqual(self.oir({"audio": "data:audio/webm;base64,AA"}, header=False)[0].status, 403)
+
+    def test_calienta_whisper_antes_de_hablar(self):
+        """Mientras Jordan habla, Hermes va cargando el modelo para que la transcripción no lo pague."""
+        self.olvidar_sesion()
+        FakeHermes.leases.clear()
+        self.ajustes(auth="session", user="jordan", password="clave")
+        self.assertEqual(self.oir({"active": True}, "/api/yayen/escucha/calienta")[1], {"ready": True})
+        self.assertEqual(self.oir({"active": False}, "/api/yayen/escucha/calienta")[1], {"ready": True})
+        self.assertEqual(FakeHermes.leases, [True, False])
+
+    def test_sin_hermes_no_hay_oido(self):
+        with patch.object(server, "hermes_settings", lambda: {"url": "", "chat_path": "", "token": "", "model": "",
+                                                              "user": "", "password": "", "login_path": "/x",
+                                                              "auth": "auto", "mode": "openai", "job": "y"}):
+            response, data = self.oir({"audio": "data:audio/webm;base64,AA"})
+            self.assertEqual(response.status, 503)
+            self.assertIn("HERMES_URL", data["error"])
 
     def test_contrasena_mala(self):
         self.olvidar_sesion()

@@ -807,6 +807,13 @@ body.narrow .sn{grid-template-columns:1fr;height:auto}body.narrow .sn-grid{grid-
 .yy-ov.hermes .yy-via{border-color:#a35cff88;color:#e2c8ff;background:#1d0f33}
 .yy-heard{display:block;margin:0 0 3px;font:italic 500 12px var(--sans);color:#7a3df0}
 .yy-heard[hidden]{display:none}
+/* Oído: barra que sube con tu voz mientras Yayen escucha. --n (0 a 1) lo mueve yayen.js. */
+.yy-nivel{display:none;height:6px;margin:6px auto 2px;width:150px;border-radius:99px;background:#e8e0fb;overflow:hidden}
+.yy-ov.oyendo .yy-nivel{display:block}
+.yy-nivel i{display:block;height:100%;width:100%;border-radius:99px;transform:scaleX(var(--n,.04));transform-origin:left;
+  background:linear-gradient(90deg,#2fb6ff,#a35cff);transition:transform .1s linear}
+.yy-ov.oyendo .yy-cloud{box-shadow:0 16px 44px -14px #a35cffaa,0 0 0 3px #2fb6ff55}
+.yy-lite .yy-nivel i{transition:none}
 .yy-puffs,.yy-dots{display:none}
 .yy-ov.answer .yy-cloud{background:#fff;border-color:#fff;border-radius:56px;padding:16px 34px 14px;box-shadow:0 16px 44px -14px #a35cffaa,0 0 46px -12px #2fb6ff77;
   animation:yy-cloud-in .45s cubic-bezier(.3,1.5,.5,1),yy-cloud-float 4.5s ease-in-out .45s infinite}

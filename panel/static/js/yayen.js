@@ -325,6 +325,7 @@
         <span class="yy-puffs" aria-hidden="true"><i class="p1"></i><i class="p2"></i><i class="p3"></i><i class="p4"></i><i class="p5"></i><i class="p6"></i><i class="p7"></i><i class="t1"></i><i class="t2"></i><i class="t3"></i></span>
         <b><span data-k="t">¿Qué hacemos, Jordan?</span><span class="yy-dots"><i></i><i></i><i></i></span></b>
         <span class="yy-heard" data-k="heard" hidden></span>
+        <span class="yy-nivel" data-k="nivel" aria-hidden="true"><i></i></span>
         <p data-k="p">Toca una opción.</p>
         <form class="yy-ask" data-k="ask" hidden><input data-k="q" type="text" autocomplete="off" enterkeyhint="send" placeholder="Escríbele a Hermes…" aria-label="Mensaje para Hermes"><button type="submit" aria-label="Enviar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></svg></button></form>
       </div>
@@ -336,12 +337,15 @@
     stage = ov.querySelector('.yy-stage');
     const q = k => ov.querySelector(`[data-k="${k}"]`);
     q('voice').addEventListener('click', () => { S.voice = !S.voice; store.set('yayen.voz', S.voice); if (!S.voice) stopVoice(); syncVoice(); });
-    ov.addEventListener('click', e => { if (e.target === ov || e.target === stage) close(); });
+    ov.addEventListener('click', e => {
+      if (oyendo) return oyendo.parar();          // mientras escucha, un toque manda lo dicho
+      if (e.target === ov || e.target === stage) close();
+    });
     ov.querySelector('.yy-opts').addEventListener('click', e => { const b = e.target.closest('[data-opt]'); if (b) act(b.dataset.opt); });
     q('ask').addEventListener('submit', e => { e.preventDefault(); sendHermes(); });
     ov.querySelector('.yy-cloud').addEventListener('click', e => {
       if (e.target.closest('.yy-ask')) return; const go = S.target; close(); if (go) Dash.go(...go); });
-    press(q('big'), close, () => { touchIdle(); hermesHold(); });
+    press(q('big'), () => { if (oyendo) return oyendo.parar(); close(); }, () => { touchIdle(); hermesHold(); });
     syncVoice();
     window.addEventListener('resize', layout);
   }
@@ -399,6 +403,8 @@
     S.menu = false; S.hermes = false; S.temp = null; S.target = null;
     clearTimeout(thinkTimer); clearTimeout(idleTimer);
     aheadRun++; prepared.clear();  // deja de pedir audio por adelantado; lo ya guardado se conserva
+    if (oyendo) oyendo.cancelar();
+    ov.classList.remove('oyendo');
     stopVoice();
     ov.classList.remove('on', 'answer', 'thinking', 'hermes', 'linked');
     ov.setAttribute('aria-hidden', 'true');
@@ -471,10 +477,16 @@
     ask.hidden = false;
     setTimeout(() => ov.querySelector('[data-k="q"]').focus(), 50);
   }
-  async function sendHermes() {
+  function sendHermes() {
     const input = ov.querySelector('[data-k="q"]'), text = input.value.trim();
     if (!text) return;
-    input.value = ''; ov.querySelector('[data-k="ask"]').hidden = true; touchIdle();
+    input.value = '';
+    preguntarHermes(text);
+  }
+
+  /* Lo que le llega a Hermes, venga del micrófono o del campo de texto. */
+  async function preguntarHermes(text) {
+    ov.querySelector('[data-k="ask"]').hidden = true; touchIdle();
     const heard = ov.querySelector('[data-k="heard"]');
     heard.hidden = false; heard.textContent = `«${text}»`;
     S.temp = 'think'; paint(); cloud(true, true); say({ t: 'Hermes está pensando', p: '' }, false);

@@ -49,6 +49,7 @@ while true; do
   until curl -fsS -m 3 -o /dev/null "\$URL/api/health"; do sleep 5; done
   cage -s -- chromium --kiosk "\$URL" \\
     --noerrdialogs --disable-infobars --no-first-run --disable-session-crashed-bubble \\
+    --unsafely-treat-insecure-origin-as-secure="\$URL" --use-fake-ui-for-media-stream \\
     --disable-features=Translate,TouchpadOverscrollHistoryNavigation --overscroll-history-navigation=0 \\
     --disable-pinch --touch-events=enabled --password-store=basic --check-for-update-interval=31536000 \\
     --disable-background-networking --disable-component-update --disable-sync --no-default-browser-check \\
@@ -85,17 +86,32 @@ if [ -s "$PRUEBA" ]; then
   done
   rm -f "$PRUEBA"
 fi
-if [ -n "$ELEGIDA" ]; then
-  NOMBRE="$(aplay -l 2>/dev/null | sed -n "s/^card $ELEGIDA: \([^ ]*\).*/\1/p" | head -1)"
-  cat > /etc/asound.conf <<CONF
-# Lo pone deploy/visor/kiosco.sh: la primera tarjeta que de verdad reproduce ($NOMBRE).
-defaults.pcm.card $ELEGIDA
-defaults.ctl.card $ELEGIDA
-CONF
-  echo "  salida por la tarjeta $ELEGIDA ($NOMBRE)"
-  amixer -q -c "$ELEGIDA" sset Master 80% unmute 2>/dev/null || amixer -q -c "$ELEGIDA" sset PCM 80% unmute 2>/dev/null || true
+# La entrada se busca aparte: el micrófono suele ser otra tarjeta (USB) distinta de la de salida, y
+# si se fija una sola tarjeta por defecto, el micrófono apunta a la que no graba.
+GRABA=""
+for N in $(arecord -l 2>/dev/null | sed -n 's/^card \([0-9]\+\):.*/\1/p' | sort -u); do
+  if arecord -q -D "plughw:$N,0" -d 1 -f S16_LE -r 16000 -c 1 /dev/null >/dev/null 2>&1; then GRABA="$N"; break; fi
+done
+
+if [ -n "$ELEGIDA" ] || [ -n "$GRABA" ]; then
+  NOMBRE="$(aplay -l 2>/dev/null | sed -n "s/^card ${ELEGIDA:-x}: \([^ ]*\).*/\1/p" | head -1)"
+  {
+    echo "# Lo pone deploy/visor/kiosco.sh: salida y entrada por separado (asym), cada una a la"
+    echo "# tarjeta que de verdad funciona en este equipo."
+    echo "pcm.!default {"
+    echo "  type asym"
+    [ -n "$ELEGIDA" ] && echo "  playback.pcm \"plug:hw:$ELEGIDA,0\""
+    [ -n "$GRABA" ] && echo "  capture.pcm \"plug:hw:$GRABA,0\""
+    echo "}"
+    [ -n "$ELEGIDA" ] && echo "defaults.pcm.card $ELEGIDA"
+    [ -n "$ELEGIDA" ] && echo "defaults.ctl.card $ELEGIDA"
+  } > /etc/asound.conf
+  [ -n "$ELEGIDA" ] && echo "  salida: tarjeta $ELEGIDA ($NOMBRE)" || echo "  AVISO: ninguna tarjeta reproduce; Yayen no sonará aquí."
+  [ -n "$GRABA" ] && echo "  micrófono: tarjeta $GRABA" || echo "  AVISO: no hay micrófono que grabe. Enchufa uno USB y vuelve a correr este script."
+  [ -n "$ELEGIDA" ] && { amixer -q -c "$ELEGIDA" sset Master 80% unmute 2>/dev/null || amixer -q -c "$ELEGIDA" sset PCM 80% unmute 2>/dev/null || true; }
+  [ -n "$GRABA" ] && { amixer -q -c "$GRABA" sset Mic 80% cap 2>/dev/null || amixer -q -c "$GRABA" sset Capture 80% cap 2>/dev/null || true; }
 else
-  echo "  AVISO: ninguna tarjeta de sonido aceptó reproducir. Yayen no sonará aquí."
+  echo "  AVISO: ni salida ni entrada de audio utilizables en este equipo."
 fi
 
 # Un gestor de sesión gráfica (lightdm) se queda corriendo un Xorg en otra consola y compite por CPU y

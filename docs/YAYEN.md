@@ -9,7 +9,7 @@ Código: `panel/static/js/yayen.js` (lo monta la pestaña Inicio) y el bloque «
 |---|---|
 | Un toque sobre Yayen | Abre sus opciones en órbita. Responden **en local**, con los datos de `/api/status`, dentro de una nube blanca. |
 | Otro toque (Yayen, la nube o el fondo) | Cierra el panel. Si la nube lleva a una pestaña, tocarla te lleva allí. |
-| Mantener pulsado (0,45 s) | Modo **Hermes**: aparece un campo para escribirle; la respuesta sale en la nube y en voz alta. Sin `HERMES_URL` solo avisa que falta. El micrófono llegará con Whisper local. |
+| Mantener pulsado (0,45 s) | Modo **Hermes**: **abre el micrófono y te escucha**. Hablas, y cuando callas (1,2 s) se envía solo; un toque lo manda ya. La respuesta sale en la nube y en voz alta. Sin micrófono (o sin permiso) cae al campo de texto. |
 
 ## Voz
 
@@ -63,6 +63,32 @@ niño se parte de una voz adulta de 22 kHz y se sube el tono con el formante. Cl
 que es lo que le gustaría) **Piper no lo hace**: haría falta entrenar un modelo con grabaciones suyas y una GPU.
 
 La mini PC necesita una salida de audio (altavoz USB o el conector de 3,5 mm) para oírla.
+
+## Oído: hablarle en vez de escribirle
+
+La pantalla del rack es táctil y no tiene teclado, así que mantener pulsado a Yayen **abre el micrófono**:
+
+1. `getUserMedia` + `MediaRecorder` graban en el navegador (webm/opus). Una barra en la nube se mueve con tu voz.
+2. Se corta sola tras **1,2 s de silencio** (o a los 15 s, o si tocas la pantalla). Si no se oyó nada, no manda nada.
+3. El audio va al panel (`POST /api/yayen/escucha`, data URL) y el panel se lo pasa al **Whisper local que Hermes ya
+   tiene dentro** (`/api/audio/transcribe`). El panel no transcribe: no cabría en 512 MB.
+4. Lo transcrito se muestra entre comillas y se le manda a Hermes como si lo hubieras escrito.
+
+Mientras hablas, el panel llama a `POST /api/yayen/escucha/calienta` → `/api/audio/stt-lease` de Hermes, que **carga el
+modelo por adelantado** para que la transcripción no pague el arranque. Medido: **1,8 s** por frase con el modelo caliente.
+
+**Hace falta un origen seguro.** Chromium no abre el micrófono en una página `http://`. En el kiosco lo resuelve
+`kiosco.sh` con `--unsafely-treat-insecure-origin-as-secure` y `--use-fake-ui-for-media-stream` (en modo quiosco no hay
+manera de pulsar «Permitir»). En una computadora cualquiera, o se añade el origen en
+`chrome://flags/#unsafely-treat-insecure-origin-as-secure`, o **se sirve el panel por HTTPS desde NPM**, que es lo limpio.
+Sin eso, Yayen enseña el campo de texto y lo dice.
+
+**El idioma lo pone Hermes.** La transcripción sale en el idioma de `stt.language` de su configuración: con `en` traduce
+al inglés lo que digas en español. Para que entienda español va `stt.language: es` (y `stt.local.model: small` se entiende
+bastante mejor que `base`, a cambio de algo más de CPU en el LXC 102).
+
+**En la mini PC hace falta un micrófono USB**: su tarjeta integrada (`cht-bsw-rt5672`) no graba ni reproduce. `kiosco.sh`
+detecta por separado qué tarjeta reproduce y cuál graba y las fija con un `asym` en `/etc/asound.conf`.
 
 ## Hermes
 

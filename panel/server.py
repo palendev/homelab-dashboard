@@ -1875,6 +1875,48 @@ def hermes_ultima_respuesta(mensajes):
     return ""
 
 
+# ---------------- Oído: lo que le dices a Yayen con la voz ----------------
+# Hermes ya trae Whisper local («Speech-to-text: Local faster-whisper»). El panel no transcribe nada:
+# recoge el audio de la pantalla y se lo pasa a `/api/audio/transcribe`, que lo acepta como data URL.
+# `/api/audio/stt-lease` carga el modelo por adelantado mientras Jordan todavía está hablando.
+VOICE_IN_MAX = 3 * 1024 * 1024   # un data URL de ~30 s de opus cabe de sobra
+
+
+def hermes_escucha(audio_url, mime=None):
+    """Audio (data URL) → lo que dijo, en texto."""
+    cfg = hermes_settings()
+    if not cfg["url"]:
+        raise VoiceError("Para escucharte falta HERMES_URL: el panel usa el Whisper de Hermes")
+    try:
+        opener = hermes_login(cfg)
+        datos = hermes_api(opener, cfg, "/api/audio/transcribe",
+                           {"data_url": audio_url, "mime_type": mime or "audio/webm"})
+    except HTTPError as error:
+        codigo = error.code
+        error.close()
+        raise VoiceError("Hermes rechazó la sesión (HERMES_USER/HERMES_PASSWORD)" if codigo in (401, 403)
+                         else f"Hermes respondió {codigo} al transcribir")
+    except (URLError, OSError, ValueError) as error:
+        raise VoiceError(f"No pude mandarle tu voz a Hermes: {getattr(error, 'reason', error)}")
+    texto = str(datos.get("transcript") or datos.get("text") or "").strip()
+    if not texto:
+        raise VoiceError("No te entendí; prueba otra vez")
+    return texto
+
+
+def hermes_calienta(activo):
+    """Avisa a Hermes de que va a llegar audio, para que cargue Whisper antes y no se note."""
+    cfg = hermes_settings()
+    if not cfg["url"]:
+        return False
+    try:
+        hermes_api(hermes_login(cfg), cfg, "/api/audio/stt-lease",
+                   {"lease": "yayen", "active": bool(activo)})
+        return True
+    except (HTTPError, URLError, OSError, ValueError):
+        return False   # si falla, solo significa que la primera frase tardará un poco más
+
+
 def ask_hermes(text):
     """Texto → respuesta. `mode` decide con quién se habla:
 
@@ -2002,6 +2044,10 @@ class Handler(SimpleHTTPRequestHandler):
             return self.handle_panel_action(path)
         if path in ("/api/yayen/voz", "/api/yayen/hermes"):
             return self.handle_voice(hermes=path.endswith("hermes"))
+        if path == "/api/yayen/escucha":
+            return self.handle_escucha()
+        if path == "/api/yayen/escucha/calienta":
+            return self.handle_calienta()
         self.send_error(404)
 
     def handle_voice(self, hermes=False):
@@ -2036,6 +2082,49 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
+
+    def leer_json(self, maximo):
+        """Cuerpo JSON de la petición, o (None, respuesta ya enviada) si no vale."""
+        if self.headers.get("X-Panel") != "1":
+            self.send_json({"error": "Cabecera X-Panel requerida"}, 403)
+            return None
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            self.send_json({"error": "Longitud inválida"}, 400)
+            return None
+        if length < 1 or length > maximo:
+            self.send_json({"error": "Cuerpo inválido"}, 413)
+            return None
+        try:
+            cuerpo = json.loads(self.rfile.read(length))
+        except (ValueError, UnicodeDecodeError):
+            self.send_json({"error": "JSON inválido"}, 400)
+            return None
+        if not isinstance(cuerpo, dict):
+            self.send_json({"error": "Se esperaba un objeto JSON"}, 400)
+            return None
+        return cuerpo
+
+    def handle_escucha(self):
+        """POST {"audio": "data:audio/webm;base64,…"} → {"text": "lo que dijiste"}."""
+        cuerpo = self.leer_json(VOICE_IN_MAX)
+        if cuerpo is None:
+            return
+        audio = cuerpo.get("audio")
+        if not isinstance(audio, str) or not audio.startswith("data:"):
+            return self.send_json({"error": "Se esperaba {\"audio\": \"data:…\"}"}, 400)
+        try:
+            return self.send_json({"text": hermes_escucha(audio, cuerpo.get("mime"))})
+        except VoiceError as error:
+            return self.send_json({"error": str(error)}, 503)
+
+    def handle_calienta(self):
+        """POST {"active": true|false} → prepara (o suelta) el Whisper de Hermes."""
+        cuerpo = self.leer_json(256)
+        if cuerpo is None:
+            return
+        return self.send_json({"ready": hermes_calienta(cuerpo.get("active") is True)})
 
     def handle_settings(self):
         if self.headers.get("X-Panel") != "1":
