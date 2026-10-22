@@ -113,6 +113,41 @@ Si SSH no está disponible, despliega desde la consola de LAB01 con el mecanismo
 
 Hace `git pull`, copia al CT y reinstala. **`config.lab.json` del repo se instala como `/etc/homelab-panel/config.json`** (la anterior queda en `config.json.anterior`): las páginas, APIs y servidores se cambian en el repo, no en el CT. `secrets.env` nunca se toca. La pantalla recoge la versión nueva sola en el siguiente sondeo o al recargar.
 
+## HTTPS local: https://panel.lan
+
+El micrófono de Yayen **solo funciona en un origen seguro**: en `http://192.168.1.30:8080` el navegador no lo abre. La
+solución que no expone nada a internet es un dominio interno `.lan` servido por NPM con una CA propia.
+
+Por qué una CA propia y no Let's Encrypt: `.lan` no es un dominio público, así que nadie lo firma. A cambio, el nombre
+**no existe fuera de la LAN** (lo resuelve AdGuard, no el DNS público) y el comodín `*.lan` sirve para todos los
+servicios internos que vengan, no solo el panel.
+
+Una vez, desde esta computadora:
+
+```sh
+bash deploy/lan/crear-ca.sh                                   # CA + certificado comodín de *.lan
+python3 deploy/lan/publicar-en-lan.py panel.lan 192.168.1.30:8080   # sube el cert a NPM y añade el DNS
+sudo bash deploy/lan/confiar-ca.sh                            # confía la CA en este equipo
+```
+
+El segundo pide por terminal el usuario y la contraseña de NPM y de AdGuard (no se muestran, no se guardan) y hace
+tres cosas: sube el certificado comodín a NPM, crea el *proxy host* `panel.lan → 192.168.1.30:8080` con SSL forzado,
+HTTP/2 y websockets, y añade en AdGuard la reescritura `panel.lan → 192.168.1.221`. La clave de la CA se queda en
+`~/.local/share/jmts-lan-ca` con permisos 600 y **nunca entra en git**.
+
+En cada equipo que vaya a abrir el panel (tu computadora, la mini PC, lo que conectes a la Xeneon Edge) hay que confiar la
+CA una vez. Chromium en Linux no usa el almacén del sistema sino la base NSS de cada usuario, y `confiar-ca.sh` escribe
+en los dos. En la mini PC, con el usuario del kiosco:
+
+```sh
+scp ~/.local/share/jmts-lan-ca/ca.crt jordan@192.168.1.113:/tmp/
+ssh -t jordan@192.168.1.113 'sudo CA=/tmp/ca.crt USUARIOS="kiosco jordan" bash /home/usuario/confiar-ca.sh'
+sudo sh /home/usuario/kiosco.sh https://panel.lan        # y la URL del kiosco pasa a ser la segura
+```
+
+Con eso el kiosco ya no necesita `--unsafely-treat-insecure-origin-as-secure`, aunque no estorba. El panel sigue
+respondiendo en `http://192.168.1.30:8080` para lo de siempre.
+
 ## Abrir el panel
 
 Desde cualquier navegador de la LAN: `http://IP-DEL-CT:8080/`. Las pestañas `?tab=workflows` y `?tab=canal` también se pueden abrir directamente; si falta una credencial, muestran los pasos de configuración. El HTML abierto como `file://` no consulta el estado local del servidor.
