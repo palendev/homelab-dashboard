@@ -26,10 +26,10 @@ from pathlib import Path
 
 CASA = Path(os.environ.get("CASA", Path.home() / ".local/share/jmts-lan-ca"))
 NPM = os.environ.get("NPM_URL", "http://192.168.1.221:81").rstrip("/")
-# Hay dos AdGuard sirviendo DNS en la casa (la Raspberry y el LXC 101) y los equipos usan los dos:
-# si el nombre solo se añade en uno, resuelve de forma intermitente. Se escriben ambos.
+# Hay dos AdGuard, pero AdGuardSync replica del principal (192.168.1.45) al segundo (192.168.1.46):
+# se escribe solo en el principal y la copia llega sola. Con ADGUARD_URLS se puede forzar otra cosa.
 ADGUARD = [u.rstrip("/") for u in
-           os.environ.get("ADGUARD_URLS", "http://192.168.1.45,http://192.168.1.46").split(",") if u.strip()]
+           os.environ.get("ADGUARD_URLS", "http://192.168.1.45").split(",") if u.strip()]
 NPM_DESTINO = "192.168.1.221"          # a dónde apunta el DNS: el proxy, no el servicio
 
 
