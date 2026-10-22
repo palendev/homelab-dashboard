@@ -83,9 +83,12 @@ manera de pulsar «Permitir»). En una computadora cualquiera, o se añade el or
 `chrome://flags/#unsafely-treat-insecure-origin-as-secure`, o **se sirve el panel por HTTPS desde NPM**, que es lo limpio.
 Sin eso, Yayen enseña el campo de texto y lo dice.
 
-**El idioma lo pone Hermes.** La transcripción sale en el idioma de `stt.language` de su configuración: con `en` traduce
-al inglés lo que digas en español. Para que entienda español va `stt.language: es` (y `stt.local.model: small` se entiende
-bastante mejor que `base`, a cambio de algo más de CPU en el LXC 102).
+**El idioma lo pone Hermes** (`/root/.hermes/config.yaml`, editable por `GET`/`PUT /api/config/raw`). Venía en `en` y
+**traducía al inglés** lo que dijeras en español; el 22-oct quedó en `stt.language: es`. Además se le dio a Whisper el
+vocabulario de la casa en `stt.local.initial_prompt` (homelab, Hermes, Yayen, Proxmox, TrueNAS, OPNsense, palen.dev,
+sunny, lab01…), porque sin eso «homelab» salía como «omelado». Con las dos cosas, de tres frases de prueba dos salieron
+exactas; la que falla lleva nombres de equipo («sunny», «lab01»). Si molesta, `stt.local.model: small` reconoce bastante
+mejor que `base` a cambio de ~0,5 GB de RAM y el doble de tiempo en el LXC 102.
 
 **En la mini PC hace falta un micrófono USB**: su tarjeta integrada (`cht-bsw-rt5672`) no graba ni reproduce. `kiosco.sh`
 detecta por separado qué tarjeta reproduce y cuál graba y las fija con un `asym` en `/etc/asound.conf`.
