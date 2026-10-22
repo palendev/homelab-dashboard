@@ -841,7 +841,7 @@ body.narrow .sn{grid-template-columns:1fr;height:auto}body.narrow .sn-grid{grid-
 @keyframes yy-dot{0%,100%{opacity:.25}50%{opacity:1}}
 
 /* modo ligero (la mini PC): sin animaciones continuas ni brillos; parpadeo, boca y respuestas siguen */
-body.yy-lite :is(.yy-float,.yy-shadow,.yy-wing,.yy-star,.yy-orbit ellipse,.yy-puffs i){animation:none!important}
+body.yy-lite :is(.yy-float,.yy-shadow,.yy-wing,.yy-star,.yy-orbit ellipse,.yy-puffs i,.yy .yy-e-open,.yy-zzz text){animation:none!important}
 body.yy-lite .yy-glow{display:none}
 /* El modo ligero no es solo cosa de Yayen: en un equipo flojo lo que cuesta es TODO lo que se mueve
    sin parar. El marco de alerta ocupa la pantalla entera y las bolitas de estado son veintitantas. */
