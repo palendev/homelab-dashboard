@@ -65,6 +65,22 @@ if [ "$(tty)" = "/dev/tty1" ]; then exec /usr/local/bin/panel-kiosco; fi
 PROFILE
 chown "$USUARIO:$USUARIO" "/home/$USUARIO/.bash_profile"
 
+# La mini PC pregunta al router por DNS y el router no conoce los nombres .lan, así que el kiosco se
+# los apunta en /etc/hosts y deja de depender de quién resuelva. Con LAN_PROXY se cambia el destino.
+LAN_PROXY="${LAN_PROXY:-192.168.1.221}"
+HOST_URL="$(printf '%s' "$URL" | sed -E 's#^[a-z]+://([^/:]+).*#\1#')"
+case "$HOST_URL" in
+  *.lan)
+    if getent hosts "$HOST_URL" >/dev/null 2>&1; then
+      echo "» $HOST_URL ya resuelve por DNS"
+    else
+      sed -i "/# kiosco-panel$/d" /etc/hosts
+      echo "$LAN_PROXY $HOST_URL # kiosco-panel" >> /etc/hosts
+      echo "» $HOST_URL apuntado a $LAN_PROXY en /etc/hosts (el DNS de este equipo no lo conocía)"
+    fi
+    ;;
+esac
+
 # Si la URL es https con un nombre interno, el kiosco necesita confiar en la CA del homelab: Chromium
 # no mira el almacén del sistema sino la base NSS del usuario. Se busca ca.crt al lado del script.
 CA="${CA:-$(dirname "$0")/ca.crt}"
