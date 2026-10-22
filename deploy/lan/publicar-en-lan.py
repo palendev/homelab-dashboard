@@ -95,7 +95,9 @@ def main():
     del clave_npm
     token = res.get("token") if isinstance(res, dict) else None
     if not token:
-        raise SystemExit(f"NPM no me dejó entrar ({cod}): {res}")
+        pista = ("\n  NPM identifica a sus usuarios por CORREO, no por nombre de usuario: usa el mismo correo\n"
+                 "  con el que entras a su interfaz web." if cod in (400, 401) else "")
+        raise SystemExit(f"NPM no me dejó entrar ({cod}): {res}{pista}")
     print("  entrado en NPM")
 
     cod, certs = pide(f"{NPM}/api/nginx/certificates", token=token)
