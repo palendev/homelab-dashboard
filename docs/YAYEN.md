@@ -3,6 +3,26 @@
 Voz elegida: **Digital**.
 Código: `panel/static/js/yayen.js` (lo monta la pestaña Inicio) y el bloque «Yayen» de `static/css/app.css`.
 
+## Personalidad, emociones y movimiento
+
+El personaje ahora usa `YayenVivo` del repo [`palendev/yayen`](https://github.com/palendev/yayen), commits `2794974` y `61e0e79` (MIT). Se integra como SVG local en `static/js/lib/vendor/`; no descarga recursos externos. El dashboard conserva su menú, Hermes, micrófono y voz Piper.
+
+Los estados salen de señales reales: todo en orden → contenta; aviso → preocupada; fallo → enfadada; noche/reposo → dormida; sondeo → buscando; modo grabación → gafas y REC; escucha, pensamiento y voz usan sus poses correspondientes. Cuando Hermes falla, Yayen muestra enfado durante unos segundos.
+
+Las futuras funciones locales pueden comunicar su actividad mientras ocurre, y limpiar el estado al terminar:
+
+```js
+Dash.yayen.estado('compilando', { items: ['server.py', 'yayen.js'] });
+// Al terminar la compilación/despliegue/sincronización:
+Dash.yayen.normal();
+// Alternativa temporal (máximo 2 minutos):
+Dash.yayen.estado('desplegando', { duracionMs: 30000 });
+```
+
+Estados incluidos: `revisando`, `compilando`, `desplegando`, `descargando`, `subiendo`, `sincronizando`, `analizando`, `trabajando`, `leyendo`, `esperando`, `grabando`, `hablando`, `celebrando`, `pensando` y `escuchando`. `Dash.yayen.gesto(id, duracionMs)` permite las emociones del catálogo (alegre, curioso, escéptico, sorprendido, enamorado, preocupado, triste, enfadado, furioso, dormido, entre otras); `Dash.yayen.accion(id, opciones)` permite acciones con objetos. También se puede emitir el evento local `yayen:estado` con `{estado, opciones, duracionMs}`; `yayen:normal` restaura el estado derivado del panel.
+
+En la mini PC, el modo ligero omite filtros y animación ambiental, desactiva la vida autónoma y limita el movimiento a 12 fps. El personaje se pausa al salir de Inicio. Ninguna operación futura se representa hasta que el flujo local la anuncie.
+
 ## Cómo se usa
 
 | Gesto | Qué hace |

@@ -728,43 +728,11 @@ body.narrow .sn{grid-template-columns:1fr;height:auto}body.narrow .sn-grid{grid-
 .yy-bub span{font-size:17px;line-height:1.3;color:var(--soft);display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
 .hero.night .yy-bub{opacity:.75}
 
-/* el personaje */
-.yy svg{width:100%;height:100%;overflow:visible;display:block}
-.yy-shadow{fill:#000;opacity:.5;transform-box:fill-box;transform-origin:center;animation:yy-shadow 4s ease-in-out infinite}
-.yy-glow{opacity:.3}
-.yy-float{transform-box:view-box;transform-origin:100px 100px;animation:yy-float 4s ease-in-out infinite}
-.yy.hop .yy-float{animation:yy-hop .55s cubic-bezier(.3,1.6,.5,1) 2}
-.yy-wing{transform-box:view-box;transform-origin:46px 74px;animation:yy-wing 3.4s ease-in-out infinite}
-.yy-wing-r{transform-origin:154px 74px;animation-name:yy-wing-r}
-.yy.flap .yy-wing{animation:yy-flap .24s ease-in-out 4}.yy.flap .yy-wing-r{animation-name:yy-flap-r}
-.yy :is([class^="yy-e-"],[class^="yy-m-"],.yy-glasses,.yy-sweat,.yy-zzz){display:none}
-.yy[data-face="ok"] :is(.yy-e-happy,.yy-m-smile),
-.yy[data-face="happy"] :is(.yy-e-happy,.yy-m-grin),
-.yy[data-face="warn"] :is(.yy-e-open,.yy-m-flat),
-.yy[data-face="error"] :is(.yy-e-worry,.yy-m-frown,.yy-sweat),
-.yy[data-face="sleep"] :is(.yy-e-closed,.yy-m-flat,.yy-zzz),
-.yy[data-face="think"] :is(.yy-e-open,.yy-m-flat),
-.yy[data-face="listen"] :is(.yy-e-open,.yy-m-o),
-.yy[data-face="cool"] :is(.yy-glasses,.yy-m-smile){display:inline}
-.yy .yy-e-open{transform-box:fill-box;transform-origin:center;animation:yy-blink 5.5s infinite}
-.yy-star{transform-box:fill-box;transform-origin:center;animation:yy-twinkle 2.2s ease-in-out infinite}
-.yy-s2{animation-delay:.7s}.yy-s3{animation-delay:1.4s}
-.yy[data-face="sleep"] .yy-star{opacity:0;animation:none}
-.yy[data-face="sleep"] :is(.yy-float,.yy-wing){animation-duration:8s}
-.yy[data-face="happy"] .yy-star{animation-duration:.6s}
-.yy[data-face="error"] .yy-sweat{animation:yy-sweat 1.6s ease-in infinite}
-.yy-zzz text{font:700 18px var(--sans);fill:var(--accent-2);animation:yy-zzz 2.6s infinite}.yy-zzz text:nth-child(2){animation-delay:.9s}
-.yy.talk :is([class^="yy-m-"]){transform-box:fill-box;transform-origin:center;animation:yy-talk .16s ease-in-out infinite alternate}
-@keyframes yy-float{50%{transform:translateY(-6px)}}
-@keyframes yy-shadow{50%{transform:scaleX(.82);opacity:.3}}
-@keyframes yy-hop{40%{transform:translateY(-22px) scaleY(1.05)}70%{transform:translateY(2px) scaleY(.94)}}
-@keyframes yy-wing{50%{transform:rotate(-7deg)}}@keyframes yy-wing-r{50%{transform:rotate(7deg)}}
-@keyframes yy-flap{50%{transform:rotate(-20deg)}}@keyframes yy-flap-r{50%{transform:rotate(20deg)}}
-@keyframes yy-blink{0%,93%,100%{transform:scaleY(1)}96%{transform:scaleY(.08)}}
-@keyframes yy-twinkle{0%,100%{transform:scale(.6) rotate(0);opacity:.5}50%{transform:scale(1.15) rotate(45deg);opacity:1}}
-@keyframes yy-sweat{0%{transform:translateY(-3px);opacity:0}30%{opacity:1}100%{transform:translateY(7px);opacity:0}}
-@keyframes yy-zzz{0%{opacity:0;transform:translate(0,0)}30%{opacity:1}100%{opacity:0;transform:translate(10px,-22px)}}
-@keyframes yy-talk{to{transform:scaleY(1.9)}}
+/* Personaje SVG vivo integrado desde palendev/yayen. Su movimiento lo gobierna el estado real del panel. */
+.yy-avatar{overflow:visible;touch-action:none;-webkit-tap-highlight-color:transparent}
+.yy-avatar svg.yv{display:block;width:100%;height:100%;overflow:visible}
+.yy-avatar:focus-visible{outline:2px solid var(--accent);outline-offset:4px;border-radius:50%}
+.yy-big.yy-avatar{width:170px;height:170px}
 
 /* capa de opciones (unidades de 1280×400) */
 .yy-ov{position:fixed;inset:0;z-index:30;overflow:hidden;background:radial-gradient(ellipse 42% 68% at 50% 55%,#10204a99 0,#2a104266 38%,#000000ee 74%);opacity:0;pointer-events:none;transition:opacity .25s}
@@ -841,8 +809,7 @@ body.narrow .sn{grid-template-columns:1fr;height:auto}body.narrow .sn-grid{grid-
 @keyframes yy-dot{0%,100%{opacity:.25}50%{opacity:1}}
 
 /* modo ligero (la mini PC): sin animaciones continuas ni brillos; parpadeo, boca y respuestas siguen */
-body.yy-lite :is(.yy-float,.yy-shadow,.yy-wing,.yy-star,.yy-orbit ellipse,.yy-puffs i,.yy .yy-e-open,.yy-zzz text){animation:none!important}
-body.yy-lite .yy-glow{display:none}
+body.yy-lite .yy-orbit ellipse{animation:none!important}
 /* El modo ligero no es solo cosa de Yayen: en un equipo flojo lo que cuesta es TODO lo que se mueve
    sin parar. El marco de alerta ocupa la pantalla entera y las bolitas de estado son veintitantas. */
 body.yy-lite :is(.app.alert-active::after,.recording-label:before,.dot.error,.dot.run,

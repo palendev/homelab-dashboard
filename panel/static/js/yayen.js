@@ -24,66 +24,66 @@
   const lite = store.get('yayen.ligero', !!porHardware);
   document.body.classList.toggle('yy-lite', !!lite);
 
-  /* ---------- el personaje (SVG 200×200) ---------- */
-  function svg(n) {
-    const W = '#f5f5f7';
-    const eye = (d, cls) => `<g class="${cls}" fill="none" stroke-linecap="round" stroke-linejoin="round">
-      <path d="${d}" stroke="#8ee8ff" stroke-opacity=".22" stroke-width="12"/><path d="${d}" stroke="${W}" stroke-width="5.5"/></g>`;
-    const star = (x, y, r, c, cls) => `<path class="yy-star ${cls}" fill="${c}" d="M${x} ${y - r}Q${x} ${y} ${x + r} ${y}Q${x} ${y} ${x} ${y + r}Q${x} ${y} ${x - r} ${y}Q${x} ${y} ${x} ${y - r}Z"/>`;
-    const id = s => `yy${n}-${s}`;
-    let stripes = '';
-    for (let k = -4; k <= 4; k++) stripes += `<rect x="${100 + k * 18 - 5.5}" y="90" width="11" height="120" fill="url(#${id(k % 2 ? 'cy' : 'pu')})"/>`;
-    return `<svg viewBox="0 0 200 200" aria-hidden="true"><defs>
-      <radialGradient id="${id('glow')}" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#8a2be2" stop-opacity=".5"/><stop offset="1" stop-color="#8a2be2" stop-opacity="0"/></radialGradient>
-      <radialGradient id="${id('head')}" cx="34%" cy="26%" r="80%"><stop offset="0" stop-color="#4c4566"/><stop offset=".42" stop-color="#1c1928"/><stop offset="1" stop-color="#08070c"/></radialGradient>
-      <radialGradient id="${id('spec')}" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
-      <linearGradient id="${id('rim')}" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#2fb6ff"/><stop offset="1" stop-color="#a35cff"/></linearGradient>
-      <linearGradient id="${id('visor')}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0f0d1c"/><stop offset=".7" stop-color="#030308"/><stop offset="1" stop-color="#0a1230"/></linearGradient>
-      <clipPath id="${id('vclip')}"><rect x="60" y="40" width="80" height="52" rx="22"/></clipPath>
-      <linearGradient id="${id('wing')}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#c8f6ff"/><stop offset=".35" stop-color="#5fd0ff"/><stop offset="1" stop-color="#1f62ff"/></linearGradient>
-      <linearGradient id="${id('arm')}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3d3854"/><stop offset="1" stop-color="#121019"/></linearGradient>
-      <linearGradient id="${id('pu')}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#cfa6ff"/><stop offset="1" stop-color="#7a3df0"/></linearGradient>
-      <linearGradient id="${id('cy')}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9af0ff"/><stop offset="1" stop-color="#1f8cff"/></linearGradient>
-      <radialGradient id="${id('ball')}" cx="34%" cy="28%" r="78%"><stop offset="0" stop-color="#fff" stop-opacity=".38"/><stop offset=".32" stop-color="#fff" stop-opacity="0"/><stop offset=".72" stop-color="#000" stop-opacity=".2"/><stop offset="1" stop-color="#000" stop-opacity=".65"/></radialGradient>
-      <clipPath id="${id('bclip')}"><circle cx="100" cy="148" r="33"/></clipPath>
-    </defs>
-    <circle class="yy-glow" cx="100" cy="100" r="96" fill="url(#${id('glow')})"/>
-    <ellipse class="yy-shadow" cx="100" cy="186" rx="44" ry="6"/>
-    <g class="yy-float">
-      <g class="yy-wing"><g id="${id('wingref')}" transform="translate(30 62) rotate(-28)">
-        <path d="M0-38C15-26 21-5 17 15C14 30 5 39 0 39C-7 35-17 23-18 4C-19-14-11-29 0-38Z" fill="url(#${id('wing')})" stroke="#bff3ff" stroke-opacity=".7" stroke-width="1.4"/>
-        <g stroke="#e6fbff" stroke-opacity=".55" stroke-width="1.6" stroke-linecap="round" fill="none">
-          <path d="M0-30C2-8 2 14 0 33"/><path d="M-13-8L0 2"/><path d="M-15 8L0 17"/><path d="M-11 23L0 29"/><path d="M12-12L1-3"/><path d="M14 4L1 12"/></g>
-        <path d="M-6-30C-13-20-15-6-14 6" stroke="#fff" stroke-opacity=".6" stroke-width="2.5" stroke-linecap="round" fill="none"/></g></g>
-      <g class="yy-wing yy-wing-r"><use href="#${id('wingref')}" transform="translate(200 0) scale(-1 1)"/></g>
-      <ellipse cx="50" cy="113" rx="16" ry="8" transform="rotate(30 50 113)" fill="url(#${id('arm')})" stroke="#6a5f92" stroke-width="1.4"/>
-      <ellipse cx="150" cy="113" rx="16" ry="8" transform="rotate(-30 150 113)" fill="url(#${id('arm')})" stroke="#6a5f92" stroke-width="1.4"/>
-      <circle cx="100" cy="148" r="34" fill="#15121e"/>
-      <g clip-path="url(#${id('bclip')})"><g transform="rotate(-42 100 148)">${stripes}</g><circle cx="100" cy="148" r="33" fill="url(#${id('ball')})"/></g>
-      <circle cx="100" cy="148" r="33.5" fill="none" stroke="#2c2840" stroke-width="1.5"/>
-      <ellipse cx="86" cy="130" rx="9" ry="4.5" transform="rotate(-35 86 130)" fill="#fff" opacity=".35"/>
-      <circle cx="100" cy="66" r="54" fill="url(#${id('head')})"/>
-      <circle cx="100" cy="66" r="53.2" fill="none" stroke="url(#${id('rim')})" stroke-opacity=".5" stroke-width="1.6"/>
-      <ellipse cx="74" cy="28" rx="20" ry="9" transform="rotate(-28 74 28)" fill="url(#${id('spec')})"/>
-      <rect x="60" y="40" width="80" height="52" rx="22" fill="url(#${id('visor')})" stroke="#2e2848" stroke-width="1.6"/>
-      <g clip-path="url(#${id('vclip')})" fill="#fff"><path d="M70 92L96 40H108L82 92Z" opacity=".05"/><path d="M88 92L114 40H118L92 92Z" opacity=".04"/>
-        <rect x="60" y="84" width="80" height="8" fill="#2f7bff" opacity=".12"/></g>
-      <g class="yy-face">
-        ${eye('M73 68Q81 56 89 68M111 68Q119 56 127 68', 'yy-e-happy')}
-        ${eye('M73 62Q81 70 89 62M111 62Q119 70 127 62', 'yy-e-closed')}
-        <g class="yy-e-open"><rect x="76" y="56" width="9" height="14" rx="4.5" fill="${W}"/><rect x="115" y="56" width="9" height="14" rx="4.5" fill="${W}"/>
-          <rect x="78" y="58" width="3" height="4" rx="1.5" fill="#0a0812" opacity=".5"/><rect x="117" y="58" width="3" height="4" rx="1.5" fill="#0a0812" opacity=".5"/></g>
-        <g class="yy-e-worry"><rect x="77" y="60" width="8" height="10" rx="4" fill="${W}"/><rect x="115" y="60" width="8" height="10" rx="4" fill="${W}"/>
-          <path d="M71 51L87 56M129 51L113 56" stroke="${W}" stroke-width="4.5" stroke-linecap="round"/></g>
-        <g class="yy-glasses"><rect x="66" y="54" width="30" height="16" rx="6" fill="#120a20" stroke="url(#${id('rim')})" stroke-width="2.5"/><rect x="104" y="54" width="30" height="16" rx="6" fill="#120a20" stroke="url(#${id('rim')})" stroke-width="2.5"/>
-          <path d="M96 60h8" stroke="#a35cff" stroke-width="2.5"/><path d="M71 58h8" stroke="#fff" stroke-opacity=".5" stroke-width="2" stroke-linecap="round"/></g>
-        ${eye('M93 79Q100 86 107 79', 'yy-m-smile')}${eye('M93 82H107', 'yy-m-flat')}${eye('M93 84Q100 78 107 84', 'yy-m-frown')}
-        <g class="yy-m-o"><ellipse cx="100" cy="81" rx="4.5" ry="5" fill="${W}"/></g>
-        <g class="yy-m-grin"><path d="M90 77Q100 91 110 77Z" fill="${W}" stroke="${W}" stroke-width="2" stroke-linejoin="round"/></g>
-        <path class="yy-sweat" d="M150 86C146 92 146 96 150 97C154 96 154 92 150 86Z" fill="#7cc8ff"/></g>
-      ${star(22, 16, 8, '#5fd0ff', 'yy-s1')}${star(176, 18, 8, '#b07aff', 'yy-s2')}${star(188, 42, 4, '#e2c8ff', 'yy-s3')}
-      <g class="yy-zzz"><text x="160" y="40">z</text><text x="172" y="24">z</text></g>
-    </g></svg>`;
+  /* El personaje vivo viene de palendev/yayen; la instancia gráfica no controla el menú ni el audio. */
+  const catalogoVivo = window.YayenVivo?.catalogo();
+  const avatares = [];
+  const gestosValidos = new Set((catalogoVivo?.gestos || []).map(x => x.id));
+  const accionesValidas = new Set((catalogoVivo?.acciones || []).map(x => x.id));
+  const estadosVivos = catalogoVivo?.estados || {};
+  let actividadViva = null, actividadTimer = null, hablando = false, pantallaActiva = 'inicio';
+
+  function crearAvatar(el, slot) {
+    if (!window.YayenVivo || !el) return null;
+    const api = YayenVivo.crear(el, { vida: !lite, seguir: !lite, majestuoso: !lite, ligero: lite, interactivo: false, logo: true });
+    const avatar = { el, slot, api, key: '' };
+    avatares.push(avatar);
+    syncAvatarVisibility();
+    return avatar;
+  }
+  function syncAvatarVisibility() {
+    avatares.forEach(a => a.api.activo(pantallaActiva === 'inicio' && (a.slot === 'overlay') === !!S.menu));
+  }
+  function estadoVisual(m) {
+    if (actividadViva) return actividadViva;
+    if (hablando) return { gesto: 'contento', accion: 'hablando' };
+    if (Dash.data?.summary?.checking) return { accion: 'buscando' };
+    if (S.temp === 'think') return { gesto: 'piensa' };
+    if (S.temp === 'listen') return { gesto: 'escucha' };
+    if (S.temp === 'happy') return { gesto: 'alegre' };
+    if (S.temp === 'error') return { gesto: 'enfadado' };
+    if (Dash.settings.recording) return { gesto: 'cool', accion: 'grabando' };
+    if (m.sleeping) return { gesto: 'dormido' };
+    if (m.o?.level === 'error') return { gesto: 'enfadado' };
+    if (m.o?.level === 'warn') return { gesto: 'preocupado' };
+    return { gesto: 'contento' };
+  }
+  function aplicarEstadoVisual(m) {
+    const state = estadoVisual(m), opts = state.opciones || {};
+    const key = JSON.stringify([state.gesto || 'neutral', state.accion || '', opts.items || []]);
+    avatares.forEach(a => {
+      if (a.key === key) return;
+      a.api.accion(state.accion || null, opts);
+      a.api.gesto(state.gesto || 'neutral');
+      a.key = key;
+    });
+  }
+  function hablarConPersonaje(on) {
+    hablando = !!on;
+    avatares.forEach(a => a.api.hablar(hablando));
+    if (hero) paint();
+  }
+  function estadoExterno(id, opciones = {}) {
+    clearTimeout(actividadTimer);
+    if (id == null || id === 'normal') actividadViva = null;
+    else if (gestosValidos.has(id)) actividadViva = { gesto: id };
+    else if (accionesValidas.has(id)) actividadViva = { accion: id, opciones: opciones.opciones || opciones };
+    else if (estadosVivos[id]) actividadViva = { ...estadosVivos[id], opciones: opciones.opciones || {} };
+    else return false;
+    if (actividadViva && opciones.duracionMs > 0) {
+      actividadTimer = setTimeout(() => { actividadViva = null; paint(); }, Math.min(120000, opciones.duracionMs));
+    }
+    paint();
+    return true;
   }
 
   /* ---------- datos → qué dice ---------- */
@@ -222,7 +222,7 @@
      Primero la voz propia de Yayen («Digital», Piper en el servidor: POST /api/yayen/voz → audio).
      Si el servidor no la tiene instalada (503), usa la del navegador y vuelve a probar a los 5 min. */
   const synth = window.speechSynthesis;
-  const talking = on => document.querySelectorAll('.yy').forEach(y => y.classList.toggle('talk', on));
+  const talking = hablarConPersonaje;
   let speakSeq = 0, audio = null, serverVoice = true;
   function stopVoice() {
     speakSeq++;
@@ -318,13 +318,14 @@
         <p data-k="p">Toca una opción.</p>
         <form class="yy-ask" data-k="ask" hidden><input data-k="q" type="text" autocomplete="off" enterkeyhint="send" placeholder="Escríbele a Hermes…" aria-label="Mensaje para Hermes"><button type="submit" aria-label="Enviar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></svg></button></form>
       </div>
-      <div class="yy yy-big" data-k="big" role="button" tabindex="0" aria-label="Yayen">${svg('b')}</div>
+      <div class="yy yy-big yy-avatar" data-k="big" role="button" tabindex="0" aria-label="Yayen"></div>
       <div class="yy-opts">${OPTS.map((o, i) => `<button class="yy-opt ${i < 3 ? 'l' : i === 3 ? 'b' : 'r'}" type="button" data-opt="${o.id}"><i>${o.icon}<s></s></i><span>${o.label}</span></button>`).join('')}</div>
       <button class="yy-voice" type="button" data-k="voice" aria-pressed="true" aria-label="Voz de Yayen">${I.speaker}<span>Voz</span></button>
     </div>`;
     document.body.appendChild(ov);
     stage = ov.querySelector('.yy-stage');
     const q = k => ov.querySelector(`[data-k="${k}"]`);
+    crearAvatar(q('big'), 'overlay');
     q('voice').addEventListener('click', () => { S.voice = !S.voice; store.set('yayen.voz', S.voice); if (!S.voice) stopVoice(); syncVoice(); });
     ov.addEventListener('click', e => {
       if (oyendo) return oyendo.parar();          // mientras escucha, un toque manda lo dicho
@@ -370,7 +371,7 @@
     if (asAnswer) { cloud(true); if (r.hermes) speak(r.voz || r.p || r.t); }
   }
   function bump(cls) {
-    document.querySelectorAll('.yy').forEach(y => { y.classList.remove(cls); void y.getBoundingClientRect(); y.classList.add(cls); setTimeout(() => y.classList.remove(cls), 1200); });
+    avatares.forEach(a => { if (cls === 'hop') { a.api.saltar(); a.api.efecto('chispas', 650); } else if (cls === 'flap') a.api.saludar(); });
   }
 
   function open(hermes) {
@@ -379,6 +380,7 @@
     ov.classList.add('on'); ov.setAttribute('aria-hidden', 'false');
     ov.querySelector('[data-k="heard"]').hidden = true; ov.querySelector('[data-k="ask"]').hidden = true;
     layout(); touchIdle();
+    syncAvatarVisibility();
     if (hermes) return hermesHold();
     via(false); cloud(false);
     S.temp = 'happy'; paint(); bump('hop'); bump('flap');
@@ -396,7 +398,7 @@
     stopVoice();
     ov.classList.remove('on', 'answer', 'thinking', 'hermes', 'linked');
     ov.setAttribute('aria-hidden', 'true');
-    layout(); paint();
+    layout(); syncAvatarVisibility(); paint();
   }
 
   function think(then, ms = 1100) {
@@ -530,7 +532,7 @@
 
   async function hermesHold() {
     S.hermes = true; via(true); cloud(true);
-    S.temp = 'listen'; paint(); bump('flap');
+    S.temp = 'listen'; paint();
     const ask = ov.querySelector('[data-k="ask"]');
     let ready = false;
     try { ready = (await (await fetch('/api/yayen/hermes', { cache: 'no-store' })).json()).configured; } catch (_) { /* sin servidor */ }
@@ -574,7 +576,8 @@
                  : { t: 'Hermes no respondió', p: data.error || `Error ${res.status}` };
     } catch (_) { r = { t: 'Hermes no respondió', p: 'No pude llegar al panel.' }; }
     if (!S.menu) return;
-    S.temp = null; cloud(true); say(r); paint(); touchIdle();
+    S.temp = r.hermes ? 'happy' : 'error'; cloud(true); say(r); paint(); touchIdle();
+    setTimeout(() => { if (S.menu && S.temp === 'error') { S.temp = null; paint(); } }, 2400);
   }
 
   /* Toque corto / pulsación larga sobre un elemento. */
@@ -596,7 +599,7 @@
   function paint() {
     const d = Dash.data;
     const m = d ? mood(d) : { face: 'think', badge: ['night', '…'], o: { level: 'ok', list: [] } };
-    document.querySelectorAll('.yy').forEach(y => { y.dataset.face = m.face; });
+    aplicarEstadoVisual(m);
     if (!hero) return;
     const badge = hero.querySelector('.yy-badge');
     badge.className = `yy-badge ${m.badge[0]}`; badge.textContent = m.badge[1];
@@ -611,17 +614,25 @@
     mount(el) {
       hero = el;
       el.innerHTML = `<div class="yy-hero">
-        <div class="yy-wrap"><div class="yy" role="button" tabindex="0" aria-label="Yayen: toca para ver opciones, mantén pulsado para hablar con Hermes">${svg('a')}</div><span class="yy-badge ok">✓</span></div>
+        <div class="yy-wrap"><div class="yy yy-avatar" role="button" tabindex="0" aria-label="Yayen: toca para ver opciones, mantén pulsado para hablar con Hermes"></div><span class="yy-badge ok">✓</span></div>
         <button class="yy-say" type="button" data-hero><span class="yy-who">Yayen</span><span class="yy-bub"><b data-k="yt">Conectando…</b><span data-k="yp">Esperando datos del panel.</span></span></button>
       </div>`;
+      crearAvatar(el.querySelector('.yy-avatar'), 'hero');
       press(el.querySelector('.yy'), () => open(false), () => open(true));
       setInterval(() => { if (Dash.data && !S.menu && Dash.overall(Dash.data).level === 'ok') { S.line++; paint(); } }, 9000);
       Dash.on('settings', paint);
-      Dash.on('navigate', () => { if (S.menu) close(); });
+      Dash.on('navigate', ({ id }) => { pantallaActiva = id; if (S.menu) close(); syncAvatarVisibility(); });
       document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.menu) close(); });
       paint();
     },
     render() { paint(); },
     open, close,
+    estado: estadoExterno,
+    normal: () => estadoExterno('normal'),
+    gesto: (id, duracionMs) => gestosValidos.has(id) && estadoExterno(id, { duracionMs }),
+    accion: (id, opciones) => accionesValidas.has(id) && estadoExterno(id, opciones || {}),
+    catalogo: () => catalogoVivo,
   };
+  window.addEventListener('yayen:estado', e => { const d = e.detail || {}; estadoExterno(d.estado, d); });
+  window.addEventListener('yayen:normal', () => estadoExterno('normal'));
 })();
