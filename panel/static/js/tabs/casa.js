@@ -71,22 +71,56 @@
     finally { enviando.delete(e.id); repintar(); }
   }
 
-  /* Cámaras: solo se cambia el src de cada <img> (sin redibujar la pestaña) y cuando la imagen nueva ya cargó. */
-  function refrescarCamaras() {
-    if (Dash.current !== 'casa' || Dash.settings.recording || document.hidden) return;
+  /* Cámaras (T-89): cada imagen se pide con fetch y se guarda en memoria (blob). Así un redibujo de la pestaña
+     vuelve a poner la última imagen al instante, y si Home Assistant falla una vez no se ve nada raro: se queda
+     la última buena. Solo tras 15 s sin imagen nueva se avisa «Sin señal». Una petición por cámara a la vez. */
+  const fotos = new Map();   // id → { url, at, pidiendo }
+  async function pedirFoto(id) {
+    const f = fotos.get(id) || { url: '', at: 0, pidiendo: false };
+    fotos.set(id, f);
+    if (f.pidiendo) return;
+    f.pidiendo = true;
+    try {
+      const r = await fetch(camUrl(id), { cache: 'no-store' });
+      if (!r.ok) throw new Error(r.status);
+      const edad = Number(r.headers.get('X-Camara-Edad')) || 0;
+      if (!edad || !f.url) {
+        const vieja = f.url;
+        const nueva = URL.createObjectURL(await r.blob()), im = new Image();
+        im.src = nueva;
+        try { await im.decode(); } catch (_) { URL.revokeObjectURL(nueva); throw new Error('imagen rota'); }
+        f.url = nueva;   // se cambia ya decodificada: sin fotograma en blanco
+        if (vieja) setTimeout(() => URL.revokeObjectURL(vieja), 5000);
+      }
+      f.at = Math.max(f.at, Date.now() - edad * 1000);
+    } catch (_) { /* se queda la última imagen; pintarFotos avisa si pasa mucho rato */ }
+    finally { f.pidiendo = false; pintarFotos(); }
+  }
+  function pintarFotos() {
     document.querySelectorAll('[data-view="casa"] img[data-cam], .casa-full img[data-cam]').forEach(img => {
-      const nueva = new Image();
-      nueva.onload = () => { img.src = nueva.src; img.closest('.casa-cam')?.classList.remove('sin-imagen'); };
-      nueva.onerror = () => img.closest('.casa-cam')?.classList.add('sin-imagen');
-      nueva.src = camUrl(img.dataset.cam);
+      const f = fotos.get(img.dataset.cam), caja = img.closest('.casa-cam, .casa-full');
+      if (f?.url && img.getAttribute('src') !== f.url) img.src = f.url;
+      const seg = f?.at ? Math.round((Date.now() - f.at) / 1000) : null;
+      const sin = !f?.pidiendo && (seg == null ? f && !f.url : seg > 15);
+      caja?.classList.toggle('sin-imagen', !!sin);
+      const aviso = caja?.querySelector('[data-cam-aviso]');
+      if (aviso) aviso.textContent = !sin ? '' : seg == null ? 'Sin imagen de la cámara' : `Sin señal · última imagen hace ${seg < 90 ? `${seg} s` : `${Math.round(seg / 60)} min`}`;
     });
   }
+  function refrescarCamaras() {
+    if (Dash.current !== 'casa' || Dash.settings.recording || document.hidden) return;
+    const ids = new Set([...document.querySelectorAll('[data-view="casa"] img[data-cam], .casa-full img[data-cam]')].map(i => i.dataset.cam));
+    ids.forEach(pedirFoto);
+    pintarFotos();
+  }
+  const fotoSrc = id => (fotos.get(id)?.url ? `src="${fotos.get(id).url}"` : '');
   function ritmoCamaras() {
     clearInterval(camTimer); camTimer = null;
     const hay = document.querySelector('[data-view="casa"] img[data-cam]');
     if (Dash.current === 'casa' && hay && !Dash.settings.recording) {
       const lento = document.body.classList.contains('yy-lite');
       camTimer = setInterval(refrescarCamaras, visorId ? 1000 : lento ? 5000 : 3000);
+      refrescarCamaras();   // sin esperar al primer intervalo
     }
   }
   /* Cámara a pantalla completa: un toque en cualquier sitio la cierra. Se refresca cada segundo. */
@@ -95,7 +129,8 @@
     visorId = e.id;
     const capa = document.createElement('div');
     capa.className = 'casa-full'; capa.setAttribute('role', 'dialog'); capa.setAttribute('aria-label', e.nombre);
-    capa.innerHTML = `<img data-cam="${esc(e.id)}" src="${camUrl(e.id)}" alt="${esc(e.nombre)}">
+    capa.innerHTML = `<img data-cam="${esc(e.id)}" ${fotoSrc(e.id)} alt="">
+      <span class="casa-cam-aviso" data-cam-aviso></span>
       <span class="casa-full-pie"><b>${esc(e.nombre)}</b><small>Toca para cerrar</small></span>`;
     capa.addEventListener('click', cerrarVisor);
     document.body.appendChild(capa);
@@ -112,7 +147,7 @@
     if (e.dominio === 'camera') {
       return `<button class="casa-cam ${e.estado === 'unavailable' ? 'off-line' : ''}" data-camara="${esc(e.id)}" type="button">
         ${Dash.settings.recording ? `<span class="casa-cam-oculta">${I.eyeOff}<b>Oculta mientras grabas</b></span>`
-          : `<img data-cam="${esc(e.id)}" src="${camUrl(e.id)}" alt="${esc(e.nombre)}">`}
+          : `<img data-cam="${esc(e.id)}" ${fotoSrc(e.id)} alt=""><span class="casa-cam-aviso" data-cam-aviso></span>`}
         <span class="casa-cam-pie"><b>${esc(e.nombre)}</b><small>${textoEstado(e)}</small></span></button>`;
     }
     const temp = e.dominio === 'climate' && e.objetivo != null ? `<div class="casa-temp">

@@ -1915,6 +1915,9 @@ def _ha_ready(entity, domains=None):
     if entity not in (read_settings().get("haEntities") or []):
         return None, None, "Ese equipo no está elegido en la pestaña Casa", 403
     known = next((e for e in ((ha.snapshot().get("data") or {}).get("entidades") or []) if e["id"] == entity), None)
+    if not known and domains == ("camera",) and entity.startswith("camera."):
+        # Un sondeo fallido de HA no debe apagar las cámaras: basta con que esté elegida.
+        known = {"id": entity, "dominio": "camera", "nombre": entity, "estado": "unknown"}
     if not known:
         return None, None, "Home Assistant no informa de ese equipo ahora mismo", 409
     if domains and known["dominio"] not in domains:
@@ -1963,37 +1966,68 @@ def ha_action(entity, action):
     return f"{known['nombre']}: listo", 200
 
 
-CAMARA_CACHE = {}           # entity → (instante, tipo, bytes): como mucho una imagen por segundo y cámara
+CAMARA_CACHE = {}           # entity → (instante, tipo, bytes): la última imagen buena de cada cámara
 CAMARA_LOCK = threading.Lock()
+CAMARA_EN_CURSO = {}        # entity → Event: una sola petición a HA por cámara aunque miren la mini PC y el iPad
+CAMARA_FRESCA = 1.5         # s: dentro de este margen se reutiliza la última imagen
+CAMARA_VIEJA = 60           # s: si HA falla, se sigue sirviendo la última imagen hasta este límite
 
 
 def ha_camera(entity):
-    """Imagen actual de una cámara elegida (HA /api/camera_proxy). → (bytes, tipo, error, código)."""
+    """Imagen actual de una cámara elegida (HA /api/camera_proxy). → (bytes, tipo, error, código, edad en s).
+
+    Las cámaras de Home Assistant (RTSP, ONVIF, nube) a veces tardan o fallan una petición suelta. Para que en la
+    pantalla no parpadeen: una sola petición en curso por cámara (las demás esperan su resultado) y, si falla,
+    se devuelve la última imagen buena con su edad, en vez de un error."""
     cfg, known, problem, code = _ha_ready(entity, ("camera",))
     if problem:
-        return None, None, problem, code
+        return None, None, problem, code, None
     with CAMARA_LOCK:
         cached = CAMARA_CACHE.get(entity)
-        if cached and time.monotonic() - cached[0] < 1:
-            return cached[2], cached[1], None, 200
+        if cached and time.monotonic() - cached[0] < CAMARA_FRESCA:
+            return cached[2], cached[1], None, 200, 0
+        waiting = CAMARA_EN_CURSO.get(entity)
+        leader = waiting is None
+        if leader:
+            waiting = CAMARA_EN_CURSO[entity] = threading.Event()
+    if not leader:
+        # Otra petición ya va a HA: se usa lo que traiga (o la última buena si falló).
+        done = waiting.wait(10)
+        return _camara_vieja(entity, "La cámara no responde" if done else "La cámara está tardando en responder", 502 if done else 504)
     try:
-        base, token = require(cfg, "url", "token")
-        req = Request(f"{base.rstrip('/')}/api/camera_proxy/{entity}", headers={"User-Agent": USER_AGENT, "Authorization": f"Bearer {token}"})
-        with opener(cfg.get("verify_tls", True) is not False).open(req, timeout=8) as response:
-            kind = response.headers.get("Content-Type", "image/jpeg").split(";")[0].strip()
-            data = response.read(4 * 1024 * 1024)
-    except IntegrationError as error:
-        return None, None, str(error), 409
-    except HTTPError as error:
-        error.close()
-        return None, None, f"Home Assistant respondió {auth_message(error.code)}", 502
-    except (URLError, OSError, TimeoutError) as error:
-        return None, None, f"La cámara no responde: {getattr(error, 'reason', error)}", 502
-    if kind not in ("image/jpeg", "image/png", "image/webp"):
-        return None, None, "La cámara no devolvió una imagen", 502
+        problem = None
+        try:
+            base, token = require(cfg, "url", "token")
+            req = Request(f"{base.rstrip('/')}/api/camera_proxy/{entity}", headers={"User-Agent": USER_AGENT, "Authorization": f"Bearer {token}"})
+            with opener(cfg.get("verify_tls", True) is not False).open(req, timeout=8) as response:
+                kind = response.headers.get("Content-Type", "image/jpeg").split(";")[0].strip()
+                data = response.read(4 * 1024 * 1024)
+        except IntegrationError as error:
+            return None, None, str(error), 409, None
+        except HTTPError as error:
+            error.close()
+            problem, code = f"Home Assistant respondió {auth_message(error.code)}", 502
+        except (URLError, OSError, TimeoutError) as error:
+            problem, code = f"La cámara no responde: {getattr(error, 'reason', error)}", 502
+        if not problem and kind not in ("image/jpeg", "image/png", "image/webp"):
+            problem, code = "La cámara no devolvió una imagen", 502
+        if problem:
+            return _camara_vieja(entity, problem, code)
+        with CAMARA_LOCK:
+            CAMARA_CACHE[entity] = (time.monotonic(), kind, data)
+        return data, kind, None, 200, 0
+    finally:
+        with CAMARA_LOCK:
+            CAMARA_EN_CURSO.pop(entity, None)
+        waiting.set()
+
+
+def _camara_vieja(entity, problem, code):
     with CAMARA_LOCK:
-        CAMARA_CACHE[entity] = (time.monotonic(), kind, data)
-    return data, kind, None, 200
+        cached = CAMARA_CACHE.get(entity)
+    if cached and time.monotonic() - cached[0] < CAMARA_VIEJA:
+        return cached[2], cached[1], None, 200, round(time.monotonic() - cached[0])
+    return None, None, problem, code, None
 
 
 class Negocio(Integration):
@@ -2836,11 +2870,12 @@ class Handler(SimpleHTTPRequestHandler):
         entity = (parse_qs(urlsplit(self.path).query).get("id") or [""])[0]
         if not HA_ENTITY.match(entity) or not entity.startswith("camera."):
             return self.send_json({"error": "Cámara no válida"}, 400)
-        data, kind, problem, code = ha_camera(entity)
+        data, kind, problem, code, edad = ha_camera(entity)
         if problem:
             return self.send_json({"error": problem}, code)
         self.send_response(200)
         self.send_header("Content-Type", kind)
+        self.send_header("X-Camara-Edad", str(edad or 0))   # > 0: HA falló y esta es la última imagen buena
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
         self.end_headers()

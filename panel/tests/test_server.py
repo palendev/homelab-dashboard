@@ -746,6 +746,7 @@ class FakeHA(BaseHTTPRequestHandler):
     """Home Assistant simulado: /api/states y /api/services/<dominio>/<servicio> con Bearer."""
     TOKEN = "ha-" + "x" * 40
     llamadas = []
+    camaras, cam_lenta, cam_falla = 0, 0, False
     STATES = [{"entity_id": "light.rack_19", "state": "off", "attributes": {"friendly_name": "Luces rack 19″", "brightness": None}},
               {"entity_id": "switch.ventilador_rack", "state": "on", "attributes": {"friendly_name": "Ventilador del rack"}},
               {"entity_id": "scene.grabar", "state": "unknown", "attributes": {"friendly_name": "Grabar"}},
@@ -764,6 +765,10 @@ class FakeHA(BaseHTTPRequestHandler):
         if not self._auth():
             return
         if self.path.startswith("/api/camera_proxy/"):
+            FakeHA.camaras += 1
+            time.sleep(FakeHA.cam_lenta)
+            if FakeHA.cam_falla:
+                self.send_response(500); self.end_headers(); return
             self.send_response(200); self.send_header("Content-Type", "image/jpeg"); self.end_headers(); self.wfile.write(b"\xff\xd8jpeg")
             return
         self.send_response(200); self.end_headers(); self.wfile.write(json.dumps(self.STATES).encode())
@@ -861,10 +866,31 @@ class AireYCamarasTests(HomeAssistantTests):
             ("/api/services/climate/set_hvac_mode", {"entity_id": "climate.aire_rack", "hvac_mode": "off"})])
 
     def test_camara_solo_si_esta_elegida(self):
-        data, kind, _, code = self.run_with(["camera.rack"], lambda: server.ha_camera("camera.rack"))
+        data, kind, _, code, _ = self.run_with(["camera.rack"], lambda: server.ha_camera("camera.rack"))
         self.assertEqual((code, kind, data[:2]), (200, "image/jpeg", b"\xff\xd8"))
         self.assertEqual(self.run_with([], lambda: server.ha_camera("camera.rack"))[3], 403)
         self.assertEqual(self.run_with(["camera.rack"], lambda: server.ha_action("camera.rack", "toggle"))[1], 400)   # no se controla
+
+
+    def test_camara_una_peticion_y_ultima_imagen_si_falla(self):
+        """T-89: varias pantallas a la vez → una sola petición a HA; si HA falla, la última imagen buena."""
+        server.CAMARA_CACHE.clear()
+        FakeHA.camaras, FakeHA.cam_lenta = 0, 0.3
+        self.addCleanup(setattr, FakeHA, "cam_lenta", 0)
+        self.addCleanup(setattr, FakeHA, "cam_falla", False)
+        resultados = []
+        def todos():   # los parches van por fuera: patch no es seguro entre hilos
+            hilos = [threading.Thread(target=lambda: resultados.append(server.ha_camera("camera.rack")[3])) for _ in range(4)]
+            [h.start() for h in hilos]; [h.join() for h in hilos]
+        self.run_with(["camera.rack"], todos)
+        self.assertEqual((resultados, FakeHA.camaras), ([200] * 4, 1))
+        FakeHA.cam_lenta, FakeHA.cam_falla = 0, True
+        server.CAMARA_CACHE["camera.rack"] = (time.monotonic() - 5, "image/jpeg", b"\xff\xd8vieja")
+        data, _, problema, code, edad = self.run_with(["camera.rack"], lambda: server.ha_camera("camera.rack"))
+        self.assertEqual((code, data, problema, edad), (200, b"\xff\xd8vieja", None, 5))
+        server.CAMARA_CACHE["camera.rack"] = (time.monotonic() - 120, "image/jpeg", b"\xff\xd8vieja")
+        self.assertEqual(self.run_with(["camera.rack"], lambda: server.ha_camera("camera.rack"))[3], 502)   # demasiado vieja
+        server.CAMARA_CACHE.clear()
 
 
 class RssSummaryTests(unittest.TestCase):
