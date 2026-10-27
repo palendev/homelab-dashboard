@@ -5,7 +5,7 @@ Código: `panel/static/js/yayen.js` (lo monta la pestaña Inicio) y el bloque «
 
 ## Personalidad, emociones y movimiento
 
-El personaje ahora usa `YayenVivo` del repo [`palendev/yayen`](https://github.com/palendev/yayen), commits `2794974` y `61e0e79` (MIT). Se integra como SVG local en `static/js/lib/vendor/`; no descarga recursos externos. El dashboard conserva su menú, Hermes, micrófono y voz Piper.
+El personaje ahora usa `YayenVivo` del repo [`palendev/yayen`](https://github.com/palendev/yayen), commits `2794974`, `61e0e79` y `8abcfb5` (MIT). Se integra como SVG local en `static/js/lib/vendor/`; no descarga recursos externos. El commit `8abcfb5` añade `encuadre: cerca`, usado por el dashboard para llenar mejor las cajas compactas de Inicio y el menú; los efectos pueden sobresalir dentro del contenedor visual. El dashboard conserva su menú, Hermes, micrófono y voz Piper.
 
 Los estados salen de señales reales: todo en orden → contenta; aviso → preocupada; fallo → enfadada; noche/reposo → dormida; sondeo → buscando; modo grabación → gafas y REC; escucha, pensamiento y voz usan sus poses correspondientes. Cuando Hermes falla, Yayen muestra enfado durante unos segundos. Si Inicio está en orden y no hay actividad, entra de vez en cuando (cada 24–42 segundos) en una pose breve de curiosidad, guiño, timidez o majestuosidad; vuelve sola a su expresión normal. No lo hace mientras hay una alerta, grabación, descanso, diálogo, pregunta a Hermes o acción local activa. Es personalidad ambiental, no un indicador de trabajo.
 

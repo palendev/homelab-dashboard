@@ -35,7 +35,7 @@
 
   function crearAvatar(el, slot) {
     if (!window.YayenVivo || !el) return null;
-    const api = YayenVivo.crear(el, { vida: !lite, seguir: !lite, majestuoso: !lite, ligero: lite, interactivo: false, logo: true });
+    const api = YayenVivo.crear(el, { vida: !lite, seguir: !lite, majestuoso: !lite, ligero: lite, interactivo: false, logo: true, encuadre: 'cerca' });
     const avatar = { el, slot, api, key: '' };
     avatares.push(avatar);
     syncAvatarVisibility();
