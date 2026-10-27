@@ -169,7 +169,8 @@ Servidor: `SystemSampler` (2 s), `CheckMonitor` paralelo con latencia alta confi
   },
   "pendientes": [{"id": 1, "texto": "Poner luces al rack", "prioridad": "normal|alta", "creado": 0, "hecho": null}],   // T-82; abiertos y hechos de 7 días
   "activity": {"today": 0, "by_source": {}, "hours": [0], "events": [], "latest_backup": null},
-  "settings": {"checkInterval": 30, "recording": false, "retentionDays": 30, "hiddenTabs": ["negocio"], "haEntities": ["light.rack_19"]},   // T-83 / T-77
+  "settings": {"checkInterval": 30, "recording": false, "retentionDays": 30, "hiddenTabs": ["negocio"], "haEntities": ["light.rack_19"],   // T-83 / T-77
+               "silenced": {"check:jordan-pc": {"nombre": "PC de Jordan", "hasta": null, "desde": 0}}},   // T-86: hasta = epoch o null (hasta que vuelva)
   "events": [{"ts": 0, "source": "page|api|server|workflow|proxmox|accion|backup",   // accion con id "settings" = ajustes guardados "id": "api-web | repo#workflowId | lab01/105",
               "service": "", "from": "up", "to": "down", "level": "ok|warn|error", "detail": ""}]   // más reciente primero
 }
@@ -328,7 +329,7 @@ Estados: `pendiente` · `en curso` · `bloqueada` · `hecho` · `descartada`. *S
 | T-83 | **Activar o desactivar pestañas desde Ajustes** | Jordan | Jordan | hecho | Negocio queda oculto por defecto (Jordan no quiere mezclar el negocio con el homelab). Ajuste `hiddenTabs` (servidor; valida ids y no deja ocultar Inicio ni Ajustes). Fila «Pestañas visibles» en Ajustes → Pantalla, con hoja que guarda al momento. 3 tests. |
 | T-84 | **palen.dev: rellenar el hueco de la tarjeta «Noticias · Al día»** con datos reales | Jordan | Jordan | hecho | Visto en `real-t37-palendev.png`. `palendev.por_dia` (7 días, hora de RD) y gráfica de barras en la tarjeta; «Hoy» usa la barra de hoy. |
 | T-85 | **La PC de Jordan salía caída estando encendida**: el check era solo TCP al 22 (SSH) | Jordan | Jordan | hecho | Un `server` que no contesta en su puerto no se da por caído si responde su agente de métricas o si su MAC (`mac` en el check) está en la red (ARP tras un datagrama UDP). La PC lleva `"mac": "aa:bb:cc:00:00:03"`. 3 tests. |
-| T-86 | **Omitir un fallo**: silenciar una alerta conocida (p. ej. la PC apagada a propósito) hasta que vuelva o unas horas, para que el marco no quede rojo | Jordan | Jordan | en curso | Pedido de Jordan del 27-oct. |
+| T-86 | **Omitir un fallo**: silenciar una alerta conocida (p. ej. la PC apagada a propósito) hasta que vuelva o unas horas, para que el marco no quede rojo | Jordan | Jordan | hecho | Pedido de Jordan del 27-oct. Botón de campana tachada en cada aviso de «Requiere atención»: hasta que vuelva, 8 h, 1 día o 1 semana. Ajuste `silenced` en el servidor (compartido); `Dash.overall` deja fuera lo omitido (marco, píldora, pitido, Yayen). Fila «N avisos omitidos» para volver a avisar; lo de «hasta que vuelva» se borra solo cuando el aviso desaparece. Sigue viéndose en su pestaña. 1 test. |
 | T-87 | **Pendientes desde el vault de Obsidian**, sin depender de que la PC esté encendida: copia sincronizada con Syncthing en el CT 111 | Jordan | Jordan | en curso | El panel lee y marca las tareas `- [ ]` del vault; Syncthing lo lleva a la PC cuando esté encendida. |
 | T-19 | **Última copia**: tareas `vzdump` de Proxmox (`/nodes/{n}/tasks?typefilter=vzdump`) para la tarjeta de Actividad | Codex | Codex | hecho | Verificado que Proxmox devuelve tareas `vzdump` correctas; se consulta en ambos nodos. |
 

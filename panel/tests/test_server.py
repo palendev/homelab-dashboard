@@ -589,6 +589,15 @@ class PestanasYCasaAjustesTests(unittest.TestCase):
         self.assertEqual(self.save({"hiddenTabs": ["<script>"]})[0], 400)
         self.assertEqual(self.save({"hiddenTabs": []})[1]["settings"]["hiddenTabs"], [])
 
+    def test_omitir_avisos(self):
+        code, body = self.save({"silenced": {"check:jordan-pc": {"nombre": "PC de Jordan", "hasta": None},
+                                             "Fecha clave:x": {"nombre": "x", "hasta": 1793200000}}})
+        self.assertEqual(code, 200)
+        self.assertEqual(body["settings"]["silenced"]["check:jordan-pc"]["hasta"], None)
+        self.assertEqual(self.save({"silenced": {"<script>": {"hasta": None}}})[0], 400)
+        self.assertEqual(self.save({"silenced": {"check:a": {"hasta": "mañana"}}})[0], 400)
+        self.assertEqual(self.save({"silenced": {}})[1]["settings"]["silenced"], {})
+
     def test_solo_equipos_controlables(self):
         code, body = self.save({"haEntities": ["light.rack_19", "switch.ventilador"]})
         self.assertEqual((code, body["settings"]["haEntities"]), (200, ["light.rack_19", "switch.ventilador"]))

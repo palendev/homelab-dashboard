@@ -141,7 +141,7 @@
       if (c.status === 'up' || (offline && Dash.isExternal(c))) continue;
       if (c.id === 'internet') continue;   // la salida a Internet ya tiene su aviso «Sin Internet»
       const [source, tab] = c.kind === 'api' ? ['API', 'apis'] : c.kind === 'server' ? ['Servidor', 'proxmox'] : c.kind === 'net' ? ['Red', 'red'] : ['Página', 'paginas'];
-      out.push({ level: checkLevel(c.status), name: c.name, source,
+      out.push({ key: `check:${c.id}`, level: checkLevel(c.status), name: c.name, source,
         text: c.detail || checkText(c.status), end: checkText(c.status), ts: c.changed_at, critical: c.critical,
         go: ['server', 'net'].includes(c.kind) ? [tab] : [tab, { open: c.id, filter: c.hidden ? 'hidden' : undefined }] });
     }
@@ -166,12 +166,26 @@
       }
     }
     const rank = { error: 0, warn: 1 };
+    out.forEach(x => { x.key = x.key || `${x.source}:${x.name}`; });   // clave estable para poder omitirlo (T-86)
     return out.sort((a, b) => rank[a.level] - rank[b.level] || (b.critical || 0) - (a.critical || 0));
   };
+  /* Avisos omitidos (T-86): siguen viéndose en su pestaña, pero no cuentan para el marco rojo, la píldora,
+     el pitido ni Yayen. «hasta» null = hasta que vuelva a estar bien; si no, hasta esa hora. */
+  Dash.isSilenced = key => { const s = (settings.silenced || {})[key]; return !!s && (s.hasta == null || s.hasta * 1000 > Date.now()); };
   Dash.overall = d => {
-    const list = Dash.issues(d);
+    const all = Dash.issues(d);
+    const list = all.filter(x => !Dash.isSilenced(x.key)), silenced = all.filter(x => Dash.isSilenced(x.key));
     const errors = list.filter(x => x.level === 'error').length;
-    return { list, errors, warns: list.length - errors, level: errors ? 'error' : list.length ? 'warn' : 'ok' };
+    return { list, silenced, errors, warns: list.length - errors, level: errors ? 'error' : list.length ? 'warn' : 'ok' };
+  };
+  Dash.silence = (issue, hastaSegundos) => Dash.saveSettings({ silenced: { ...(settings.silenced || {}),
+    [issue.key]: { nombre: issue.name, hasta: hastaSegundos ? Math.round(Date.now() / 1000 + hastaSegundos) : null } } });
+  Dash.unsilence = key => { const s = { ...(settings.silenced || {}) }; delete s[key]; return Dash.saveSettings({ silenced: s }); };
+  /* Limpia lo omitido que ya no aplica: venció su hora, o era «hasta que vuelva» y el aviso ya no existe. */
+  Dash.pruneSilenced = d => {
+    const now = Date.now() / 1000, keys = new Set(Dash.issues(d).map(x => x.key)), cur = settings.silenced || {};
+    const keep = Object.fromEntries(Object.entries(cur).filter(([k, s]) => s.hasta == null ? keys.has(k) : s.hasta > now));
+    if (Object.keys(keep).length !== Object.keys(cur).length) Dash.saveSettings({ silenced: keep }).catch(() => {});
   };
 
   /* ---------- iconos (24×24, trazo) ---------- */
@@ -221,7 +235,7 @@
   };
 
   /* ---------- ajustes de esta pantalla ---------- */
-  const settings = { autoHome: true, autoHomeMinutes: 5, nightDim: true, nightFrom: 22, nightTo: 7, pollSeconds: 5, recording: false, hiddenTabs: ['negocio'], haEntities: [] };
+  const settings = { autoHome: true, autoHomeMinutes: 5, nightDim: true, nightFrom: 22, nightTo: 7, pollSeconds: 5, recording: false, hiddenTabs: ['negocio'], haEntities: [], silenced: {} };
   Dash.tabHidden = id => id !== 'inicio' && id !== 'ajustes' && (settings.hiddenTabs || []).includes(id);
   Dash.settings = settings;
   Dash.applySettings = incoming => {

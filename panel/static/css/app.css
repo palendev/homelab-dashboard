@@ -1016,3 +1016,16 @@ body.narrow .casa-elegir{grid-template-columns:1fr}
 .casa-full-pie b{font-size:22px}.casa-full-pie small{font-size:15px;color:var(--muted)}
 .casa-eq.clima{grid-column:span 2}
 body.narrow .casa.con-camaras{grid-template-columns:1fr}
+
+/* Inicio · omitir avisos (T-86) */
+.arow-wrap{display:grid;grid-template-columns:minmax(0,1fr) 56px;gap:6px;align-items:stretch}
+.arow-omit{border-radius:12px;border:1px solid var(--line);background:#16161a;color:var(--dim);display:grid;place-items:center;min-height:56px}
+.arow-omit svg{width:24px;height:24px}
+.arow-omit:active{color:var(--text);border-color:var(--brand)}
+.arow.omitidos{opacity:.75}.arow.omitidos .circ{background:#1c1c22;color:var(--muted)}.arow.omitidos .circ svg{width:20px;height:20px}
+.omitir-ops{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:16px 0 4px}
+.omitir-ops .btn{min-height:64px;white-space:normal;line-height:1.2}
+.omitidos-lista{display:flex;flex-direction:column;gap:8px;margin:12px 0}
+.omitido{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px;padding:8px 10px;border-radius:12px;background:var(--sunken);border:1px solid var(--line)}
+.omitido .circ svg{width:20px;height:20px}.omitido b{display:block;font-size:18px}.omitido small{color:var(--muted);font-size:14px}
+body.narrow .omitir-ops{grid-template-columns:1fr 1fr}

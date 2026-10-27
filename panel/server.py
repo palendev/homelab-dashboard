@@ -138,7 +138,10 @@ DEFAULT_SETTINGS = {
     "hiddenTabs": ["negocio"],
     # Equipos de Home Assistant que se ven y se controlan desde la pestaña Casa (se eligen en la pantalla).
     "haEntities": [],
+    # Avisos omitidos (T-86): clave del aviso → {"nombre", "hasta": epoch o null = hasta que vuelva a estar bien}.
+    "silenced": {},
 }
+SILENCE_KEY = re.compile(r"^[\w:./#@ -]{1,120}$")
 TAB_ID = re.compile(r"^[a-z0-9-]{1,24}$")
 HA_ENTITY = re.compile(r"^(climate|light|switch|scene|script|fan|input_boolean|camera)\.[a-z0-9_]{1,64}$")
 
@@ -2472,7 +2475,7 @@ class Handler(SimpleHTTPRequestHandler):
         allowed = {"checkInterval", "manualRefreshSeconds", "requestPin", "brightness", "nightMode", "theme", "hideIPs", "recording",
                    "autoHome", "autoHomeMinutes", "nightDim", "nightFrom", "nightTo", "pollSeconds",
                    "retentionDays", "alertSound", "notificationChannel", "confirmRestart", "confirmShutdown", "newPin",
-                   "hiddenTabs", "haEntities"}
+                   "hiddenTabs", "haEntities", "silenced"}
         if set(patch) - allowed:
             return self.send_json({"error": "Ajuste desconocido"}, 400)
         security_keys = {"requestPin", "confirmRestart", "confirmShutdown", "newPin"}
@@ -2504,6 +2507,16 @@ class Handler(SimpleHTTPRequestHandler):
                 if not isinstance(tabs, list) or len(tabs) > 30 or not all(isinstance(t, str) and TAB_ID.match(t) for t in tabs) \
                         or {"inicio", "ajustes"} & set(tabs): raise ValueError("hiddenTabs")
                 settings["hiddenTabs"] = sorted(set(tabs))
+            if "silenced" in patch:
+                quiet = patch["silenced"]
+                if not isinstance(quiet, dict) or len(quiet) > 50: raise ValueError("silenced")
+                clean = {}
+                for key, item in quiet.items():
+                    if not isinstance(key, str) or not SILENCE_KEY.match(key) or not isinstance(item, dict): raise ValueError("silenced")
+                    until = item.get("hasta")
+                    if until is not None and (isinstance(until, bool) or not isinstance(until, (int, float))): raise ValueError("silenced")
+                    clean[key] = {"nombre": str(item.get("nombre") or key)[:80], "hasta": until, "desde": time.time()}
+                settings["silenced"] = clean
             if "haEntities" in patch:
                 ids = patch["haEntities"]
                 if not isinstance(ids, list) or len(ids) > 40 or not all(isinstance(t, str) and HA_ENTITY.match(t) for t in ids): raise ValueError("haEntities")

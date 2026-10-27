@@ -82,7 +82,47 @@
           </section>
         </div>`;
       Dash.yayen.mount(el.querySelector('[data-k="yayen"]'));
+      // T-86: omitir un aviso conocido (p. ej. la PC apagada a propósito) para que el panel no quede en rojo.
+      const OMITIR = 'omitir-aviso';
+      const BELL_OFF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M8.7 3.6A6 6 0 0 1 18 9c0 3.2.8 5.3 1.7 6.6M6 6.3C6 7.1 6 8 6 9c0 5-2 7-2 7h12M10.3 20a1.9 1.9 0 0 0 3.4 0M3 3l18 18"/></svg>';
+      let omitiendo = null;
+      const hojaOmitir = x => `<div class="label">Omitir aviso</div><h2>${esc(x.name)}</h2>
+        <p class="sub" style="white-space:normal">Deja de contar para el marco rojo, la alerta de arriba, el pitido y Yayen. Sigue viéndose en su pestaña.</p>
+        <div class="omitir-ops">
+          <button class="btn primary" data-omitir-hasta="0" type="button">Hasta que vuelva a funcionar</button>
+          <button class="btn" data-omitir-hasta="${8 * 3600}" type="button">8 horas</button>
+          <button class="btn" data-omitir-hasta="${24 * 3600}" type="button">1 día</button>
+          <button class="btn" data-omitir-hasta="${7 * 86400}" type="button">1 semana</button>
+        </div>
+        <div class="actions"><button class="btn" data-omitir-cancel type="button">Cancelar</button></div>`;
+      const hojaOmitidos = () => {
+        const o = Dash.data ? Dash.overall(Dash.data) : { silenced: [] }, quiet = Dash.settings.silenced || {};
+        return `<div class="label">Avisos omitidos</div><h2>Omitidos (${o.silenced.length})</h2>
+          <div class="omitidos-lista">${o.silenced.map(x => { const s = quiet[x.key] || {};
+            return `<div class="omitido"><div class="circ ${x.level}">${BELL_OFF}</div><div class="rm"><b>${esc(x.name)}</b>
+              <small>${esc(x.source)} · ${s.hasta ? `hasta ${new Date(s.hasta * 1000).toLocaleString('es-DO', { weekday: 'short', hour: 'numeric', minute: '2-digit' })}` : 'hasta que vuelva a funcionar'}</small></div>
+              <button class="btn" data-reactivar="${esc(x.key)}" type="button">Volver a avisar</button></div>`; }).join('') || '<div class="empty">No hay nada omitido.</div>'}</div>
+          <div class="actions"><button class="btn" data-omitir-cancel type="button">Cerrar</button></div>`;
+      };
+      Dash.inicioOmitir = { BELL_OFF };
+      document.getElementById('sheet-body').addEventListener('click', async e => {
+        if (Dash.sheet.owner !== OMITIR) return;
+        try {
+          if (e.target.closest('[data-omitir-cancel]')) return Dash.sheet.close();
+          const h = e.target.closest('[data-omitir-hasta]');
+          if (h && omitiendo) { await Dash.silence(omitiendo, Number(h.dataset.omitirHasta)); Dash.sheet.close(); Dash.toast(`Omitido: ${omitiendo.name}`, 'ok'); }
+          const r = e.target.closest('[data-reactivar]');
+          if (r) { await Dash.unsilence(r.dataset.reactivar); Dash.sheet.update(hojaOmitidos(), OMITIR); }
+          if (Dash.data) this.render(Dash.data, el);
+        } catch (err) { Dash.toast(err.message, 'error'); }
+      });
       el.addEventListener('click', e => {
+        const om = e.target.closest('[data-omit]');
+        if (om) {
+          omitiendo = Dash.data && Dash.overall(Dash.data).list.find(x => x.key === om.dataset.omit);
+          return omitiendo && Dash.sheet.open(hojaOmitir(omitiendo), OMITIR);
+        }
+        if (e.target.closest('[data-omitidos]')) return Dash.sheet.open(hojaOmitidos(), OMITIR);
         const act = e.target.closest('[data-act]')?.dataset.act;
         if (act === 'check') return Dash.emit('check');
         if (act === 'recording') return Promise.resolve(Dash.saveSettings({ recording: !Dash.settings.recording })).catch(err => Dash.toast(err.message, 'error'));
@@ -99,6 +139,10 @@
 
     render(d, el) {
       const k = n => el.querySelector(`[data-k="${n}"]`);
+      const omitidos = o => o.silenced.length ? `<button class="arow omitidos" data-omitidos type="button">
+            <div class="circ">${Dash.inicioOmitir.BELL_OFF}</div>
+            <div class="rm"><b>${o.silenced.length} ${o.silenced.length === 1 ? 'aviso omitido' : 'avisos omitidos'}</b><small>${esc(o.silenced.map(x => x.name).join(' · '))}</small></div>
+            <div class="st">Ver</div></button>` : '';
       const o = Dash.overall(d);
       Dash.yayen.render(d);
       const pve = d.integrations.proxmox?.data;
@@ -125,10 +169,11 @@
         k('att-title').textContent = 'Requiere atención';
         k('att-n').textContent = o.list.length;
         k('att').innerHTML = o.list.map(x => `
-          <button class="arow" data-issue="${esc(JSON.stringify(x.go))}" type="button">
+          <div class="arow-wrap"><button class="arow" data-issue="${esc(JSON.stringify(x.go))}" type="button">
             <div class="circ ${x.level}">${I[SOURCE_ICON[x.source] || 'alert']}</div>
             <div class="rm"><b>${esc(x.name)}</b><small>${esc(x.source)} · ${esc(x.text || '')}</small></div>
-            <div class="st ${x.level}">${x.level === 'warn' ? '⚠ ' : ''}${esc(x.end)}</div></button>`).join('');
+            <div class="st ${x.level}">${x.level === 'warn' ? '⚠ ' : ''}${esc(x.end)}</div></button>
+            <button class="arow-omit" data-omit="${esc(x.key)}" type="button" aria-label="Omitir ${esc(x.name)}">${Dash.inicioOmitir.BELL_OFF}</button></div>`).join('') + omitidos(o);
       } else {
         k('att-title').textContent = 'Sin incidencias';
         k('att-n').textContent = '';
@@ -144,7 +189,7 @@
             <div class="circ p">${I.database}</div>
             <div class="rm"><b>Última copia · ${ago(backup.starttime)}</b><small>vzdump · ${esc(backup.node || '')}</small></div>
             <div class="st ${backup.status === 'OK' ? 'ok' : backup.status === 'running' ? 'run' : 'warn'}">${backup.status === 'OK' ? '✓ Completada' : esc(backup.status || '—')}</div></button>`);
-        k('att').innerHTML = rows.join('') || '<div class="empty">Todo estable</div>';
+        k('att').innerHTML = (omitidos(o) + rows.join('')) || '<div class="empty">Todo estable</div>';
       }
     },
   });

@@ -172,6 +172,7 @@
     app.dataset.alertCount = String(alerts.length + saturated.length);
     app.title = [...alerts, ...pressure].join(' · ');
     Dash.applySettings(d.settings);
+    Dash.pruneSilenced(d);
     const tab = Dash.tabs.find(t => t.id === Dash.current);
     if (tab) { tab.render(d, tab.el); heading(tab); }
     railTabs.forEach(t => {
