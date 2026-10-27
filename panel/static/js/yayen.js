@@ -2,7 +2,8 @@
    - En la tarjeta de estado: personaje con dos hojas y su globo, con la cara y el mensaje según Dash.overall().
    - Un toque: abre sus opciones en órbita y responde EN LOCAL con los datos de /api/status, en una nube
      blanca de pensamiento y en voz alta (voz del navegador; la voz propia con Piper llega después).
-   - Mantener pulsado: hablar con Hermes. Hasta que Hermes esté enlazado lo dice y no escucha nada.
+   - Mantener pulsado: hablar con Hermes. El cerebro es Gemini (T-88; Hermes de respaldo): contesta con el
+     estado del homelab y elige el gesto con el que Yayen lo dice. Sin cerebro configurado, lo dice y no escucha.
    - Modo ligero automático en equipos con poca RAM o pocos núcleos (la mini PC): Yayen sigue vivo a 12 fps,
      sin desenfoques ni partículas de ambiente, y se apagan las demás animaciones continuas del panel.
    No guarda nada en el servidor; la preferencia de voz vive en este navegador. */
@@ -58,7 +59,7 @@
     if (Dash.data?.summary?.checking) return { accion: 'buscando' };
     if (S.temp === 'think') return { gesto: 'piensa' };
     if (S.temp === 'listen') return { gesto: 'escucha' };
-    if (S.temp === 'happy') return { gesto: 'alegre' };
+    if (S.temp === 'happy') return { gesto: S.gestoRespuesta || 'alegre' };
     if (S.temp === 'error') return { gesto: 'enfadado' };
     if (Dash.settings.recording) return { gesto: 'cool', accion: 'grabando' };
     if (m.sleeping) return { gesto: 'dormido' };
@@ -410,7 +411,8 @@
   const later = (fn, ms) => { clearTimeout(thinkTimer); thinkTimer = setTimeout(fn, ms); };
   function touchIdle() { clearTimeout(idleTimer); idleTimer = setTimeout(close, 45000); }
   function cloud(on, thinking = false) { ov.classList.toggle('answer', on); ov.classList.toggle('thinking', on && thinking); }
-  function via(hermes) { ov.classList.toggle('hermes', hermes); ov.querySelector('[data-k="via"]').textContent = hermes ? 'Hermes' : 'Local'; }
+  let cerebro = 'Hermes';   // quién contesta de verdad: «Gemini» o «Hermes» (lo dice GET /api/yayen/hermes)
+  function via(hermes) { ov.classList.toggle('hermes', hermes); ov.querySelector('[data-k="via"]').textContent = hermes ? cerebro : 'Local'; }
   function say(r, asAnswer = true) {
     ov.querySelector('[data-k="t"]').textContent = r.t || '';
     ov.querySelector('[data-k="p"]').textContent = r.p || '';
@@ -685,11 +687,14 @@
     S.temp = 'listen'; paint();
     const ask = ov.querySelector('[data-k="ask"]');
     let ready = false;
-    try { ready = (await (await fetch('/api/yayen/hermes', { cache: 'no-store' })).json()).configured; } catch (_) { /* sin servidor */ }
+    try {
+      const c = await (await fetch('/api/yayen/hermes', { cache: 'no-store' })).json();
+      ready = c.configured; if (c.via) { cerebro = c.via; via(true); }
+    } catch (_) { /* sin servidor */ }
     if (!S.menu || !S.hermes) return;
     if (!ready) {
       ask.hidden = true;
-      say({ t: 'Todavía no hablo con Hermes', p: 'Falta configurar Hermes en el panel. Por ahora, toca una opción.' });
+      say({ t: 'Todavía no tengo cerebro', p: 'Falta la clave de Gemini (GEMINI_API_KEY) en el panel. Por ahora, toca una opción.' });
       return later(() => { S.temp = null; paint(); }, 1600);
     }
     if (!puedeOir()) return campoDeTexto('Aquí no puedo abrir el micrófono. Escríbele.');
@@ -717,14 +722,16 @@
     ov.querySelector('[data-k="ask"]').hidden = true; touchIdle();
     const heard = ov.querySelector('[data-k="heard"]');
     heard.hidden = false; heard.textContent = `«${text}»`;
-    S.temp = 'think'; paint(); cloud(true, true); say({ t: 'Hermes está pensando', p: '' }, false);
+    S.temp = 'think'; S.gestoRespuesta = null; paint(); cloud(true, true); say({ t: 'Pensando…', p: '' }, false);
     let r;
     try {
       const res = await fetch('/api/yayen/hermes', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Panel': '1' }, body: JSON.stringify({ text }) });
       const data = await res.json().catch(() => ({}));
-      r = res.ok ? { t: '', p: data.reply || 'Hermes no dijo nada.', hermes: true }
-                 : { t: 'Hermes no respondió', p: data.error || `Error ${res.status}` };
-    } catch (_) { r = { t: 'Hermes no respondió', p: 'No pude llegar al panel.' }; }
+      if (res.ok && data.via) { cerebro = data.via; via(true); }
+      S.gestoRespuesta = data.gesto || null;   // Gemini elige cómo lo dice Yayen (alegre, esceptico, preocupado…)
+      r = res.ok ? { t: '', p: data.reply || 'No me salió nada.', hermes: true }
+                 : { t: `${cerebro} no respondió`, p: data.error || `Error ${res.status}` };
+    } catch (_) { r = { t: `${cerebro} no respondió`, p: 'No pude llegar al panel.' }; }
     if (!S.menu) return;
     S.temp = r.hermes ? 'happy' : 'error'; cloud(true); say(r); paint(); touchIdle();
     setTimeout(() => { if (S.menu && S.temp === 'error') { S.temp = null; paint(); } }, 2400);

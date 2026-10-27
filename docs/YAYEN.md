@@ -125,6 +125,40 @@ mejor que `base` a cambio de ~0,5 GB de RAM y el doble de tiempo en el LXC 102.
 **En la mini PC hace falta un micrófono USB**: su tarjeta integrada (`cht-bsw-rt5672`) no graba ni reproduce. `kiosco.sh`
 detecta por separado qué tarjeta reproduce y cuál graba y las fija con un `asym` en `/etc/asound.conf`.
 
+## Cerebro: Gemini (T-88)
+
+Lo que le preguntas manteniéndolo pulsado lo contesta **Gemini**, con la API gratis de Google AI Studio. Junto a la
+pregunta, el panel le manda un resumen del homelab: chequeos caídos o lentos, nodos y VMs de Proxmox, último backup,
+equipos de Casa, pendientes y suscriptores. Así puede contestar «¿cómo va sunny?» con datos de verdad.
+
+Cómo responde Yayen:
+
+- Empieza cada respuesta con un gesto (`[esceptico]`, `[preocupado]`, `[risa]`…). La pantalla lo quita del texto y
+  Yayen pone esa cara mientras lo dice.
+- Recuerda los últimos 3 intercambios durante 10 minutos, así que «¿y la otra?» tiene sentido.
+- Puede buscar en Internet (Google Search) para preguntas de fuera del homelab: clima, noticias, dudas.
+- No enciende ni apaga nada: para eso están las pestañas, con PIN.
+
+Privacidad:
+
+- En el plan gratis, Google puede usar lo enviado para mejorar sus modelos.
+- Antes de salir del CT se quitan del resumen las IPs, las MACs, las URLs y cualquier cadena con forma de token.
+- La clave vive solo en `secrets.env`; la pantalla nunca la ve.
+
+Respaldos:
+
+- Si Gemini falla o se acaba la cuota del día, contesta Hermes (si está configurado). La etiqueta de la nube dice
+  quién respondió: «Gemini» o «Hermes».
+- Si no hay Whisper de Hermes para entender la voz, la transcribe Gemini.
+
+Configuración en `/etc/homelab-panel/secrets.env` (después, `systemctl restart homelab-panel`):
+
+```sh
+GEMINI_API_KEY=      # https://aistudio.google.com/apikey → Create API key
+GEMINI_MODEL=        # vacío = gemini-flash-latest
+YAYEN_CEREBRO=auto   # auto · gemini · hermes
+```
+
 ## Hermes
 
 El panel hace de puente: `GET /api/yayen/hermes` → `{"configured": true|false}` y `POST /api/yayen/hermes` (cabecera `X-Panel: 1`,

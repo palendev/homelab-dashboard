@@ -2462,6 +2462,191 @@ def hermes_calienta(activo):
         return False   # si falla, solo significa que la primera frase tardará un poco más
 
 
+# ---------------- Cerebro de Yayen: Gemini (T-88) ----------------
+# Lo que Jordan le pregunta manteniéndolo pulsado lo contesta Gemini (API gratis de Google AI Studio), con un
+# resumen del homelab como contexto. La clave vive solo aquí (GEMINI_API_KEY en secrets.env). Al resumen se le
+# quitan IPs, MACs, URLs y tokens antes de salir del CT: en el plan gratis Google puede usar lo enviado para
+# mejorar sus productos. Si Gemini falla o se acaba la cuota del día, contesta Hermes (si está configurado).
+GEMINI_API = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+GEMINI_MODELO = "gemini-flash-latest"
+GESTOS_YAYEN = ("contento", "alegre", "risa", "orgulloso", "curioso", "esceptico", "confundido", "sorpresa", "idea",
+                "piensa", "concentrado", "guino", "timido", "preocupado", "triste", "enfadado", "mareado", "sueno", "cool")
+GEMINI_SYSTEM = (
+    "Eres Yayen, la mascota y asistente del panel HomeLab de Jordan (JM Transcend Solutions, República Dominicana). "
+    "Hablas español dominicano neutro, cercano y con chispa, como si hablaras en voz alta frente al rack. "
+    "**Máximo 35 palabras**, una o dos frases cortas: te leen en voz alta. Nada de listas, markdown ni emojis. "
+    "Empieza SIEMPRE con tu gesto entre corchetes, uno de: " + ", ".join(GESTOS_YAYEN) + ". Ejemplo: «[alegre] Todo verde, jefe.» "
+    "Para preguntas del homelab usa SOLO el estado de abajo; si no está ahí, dilo, no inventes. "
+    "No puedes encender, apagar ni reiniciar nada: si te lo piden, di que se hace desde su pestaña con el PIN. "
+    "Para lo demás (dudas, cultura, clima, noticias) contesta normal; puedes buscar en Internet.")
+GEMINI_MEMORIA = {"at": 0.0, "turnos": []}   # la conversación reciente, para que «¿y la otra?» tenga sentido
+GEMINI_LOCK = threading.Lock()
+SENSIBLE = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\b|\b(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}\b|https?://\S+|\b[A-Za-z0-9_-]{32,}\b", re.I)
+
+
+def gemini_settings():
+    cfg = (read_config().get("yayen") or {})
+    g = cfg.get("gemini") or {}
+    valor = lambda clave, defecto="": expand(g.get(clave, ""))[0].strip() or defecto
+    cerebro = (expand(cfg.get("cerebro", ""))[0].strip() or "auto").lower()
+    return {"key": valor("api_key"), "model": valor("model", GEMINI_MODELO),
+            "buscar": str(g.get("buscar", True)).lower() not in ("false", "0", "no"),
+            "cerebro": cerebro if cerebro in ("auto", "gemini", "hermes") else "auto"}
+
+
+def contexto_homelab():
+    """Resumen corto del estado para el modelo: nombres y estados, nunca direcciones ni credenciales."""
+    snap, out = snapshot(), []
+    out.append(f"Ahora: {datetime.now(timezone(timedelta(hours=-4))).strftime('%A %d/%m/%Y %H:%M')} (hora de RD).")
+    silenced = (snap.get("settings") or {}).get("silenced") or {}
+    checks = [c for c in snap.get("checks") or [] if not c.get("hidden")]
+    malos = [c for c in checks if c.get("status") != "up"]
+    out.append(f"Chequeos: {len(checks) - len(malos)} de {len(checks)} bien.")
+    for c in malos[:12]:
+        nota = " (aviso omitido por Jordan)" if f"check:{c.get('id')}" in silenced else ""
+        out.append(f"- {c.get('name')} ({c.get('group') or c.get('kind')}): {c.get('status')}. {str(c.get('detail') or '')[:80]}{nota}")
+    lentos = [c for c in checks if c.get("status") == "up" and (c.get("latency") or 0) > (c.get("slow_ms") or 800)]
+    if lentos:
+        out.append("Lentos: " + ", ".join(f"{c.get('name')} {c.get('latency')} ms" for c in lentos[:6]))
+    ints = snap.get("integrations") or {}
+    px = (ints.get("proxmox") or {}).get("data") or {}
+    for n in px.get("nodes") or []:
+        mem = round(100 * (n.get("mem") or 0) / (n.get("maxmem") or 1))
+        out.append(f"Nodo Proxmox {n.get('node')}: {n.get('status')}, CPU {round(100 * (n.get('cpu') or 0))} %, RAM {mem} %.")
+    guests = px.get("guests") or []
+    if guests:
+        parados = [g.get("name") for g in guests if g.get("status") != "running"]
+        out.append(f"VMs y LXC: {len(guests) - len(parados)} de {len(guests)} encendidas" + (f"; apagadas: {', '.join(map(str, parados[:10]))}." if parados else "."))
+    if px.get("latest_backup"):
+        b = px["latest_backup"]
+        out.append(f"Último backup: {b.get('status')}, hace {round((time.time() - (b.get('starttime') or time.time())) / 3600)} h.")
+    caidas = [k for k, v in ints.items() if v.get("enabled") and v.get("configured") and v.get("ok") is False and k != "negocio"]
+    if caidas:
+        out.append("Integraciones con error: " + ", ".join(caidas) + ".")
+    ha = (ints.get("homeassistant") or {}).get("data") or {}
+    elegidos = set((snap.get("settings") or {}).get("haEntities") or [])
+    casa = [e for e in ha.get("entidades") or [] if e.get("id") in elegidos]
+    if casa:
+        out.append("Casa: " + "; ".join(f"{e.get('nombre')} {e.get('estado')}" + (f" ({e.get('actual')} °C)" if e.get("actual") is not None else "") for e in casa[:12]) + ".")
+    yt = (ints.get("youtube") or {}).get("data") or {}
+    if yt.get("subscribers") is not None:
+        out.append(f"Canal de YouTube: {yt.get('subscribers')} suscriptores.")
+    abiertos = [x for x in snap.get("pendientes") or [] if not x.get("hecho")]
+    if abiertos:
+        out.append("Pendientes del homelab: " + "; ".join(("¡" if x.get("prioridad") == "alta" else "") + str(x.get("texto"))[:80] for x in abiertos[:10]) + ".")
+    return SENSIBLE.sub("[oculto]", "\n".join(out))[:4000]
+
+
+def gemini_call(cfg, contents, system=None, herramientas=True, tokens=300):
+    """→ texto de la respuesta. Reintenta una vez sin búsqueda ni ajustes de razonamiento si el modelo no los admite."""
+    body = {"contents": contents, "generationConfig": {"maxOutputTokens": tokens, "temperature": 0.8, "thinkingConfig": {"thinkingBudget": 0}}}
+    if system:
+        body["systemInstruction"] = {"parts": [{"text": system}]}
+    if herramientas and cfg["buscar"]:
+        body["tools"] = [{"google_search": {}}]
+    url = GEMINI_API.format(model=quote(cfg["model"], safe="-._"))
+    for intento in (1, 2, 3):
+        req = Request(url, data=json.dumps(body).encode(), method="POST",
+                      headers={"Content-Type": "application/json", "x-goog-api-key": cfg["key"], "User-Agent": USER_AGENT})
+        try:
+            with build_opener().open(req, timeout=30) as res:
+                data = json.loads(res.read(1024 * 1024) or b"{}")
+            break
+        except HTTPError as error:
+            try:
+                detalle = (json.loads(error.read(65536) or b"{}").get("error") or {}).get("message", "")
+            except ValueError:
+                detalle = ""
+            error.close()
+            # Un modelo que no admite apagar el razonamiento o la búsqueda: se quita primero lo uno y luego lo otro.
+            # Con razonamiento, sus tokens cuentan en el máximo: se sube para que quede sitio a la respuesta.
+            if error.code == 400 and "thinkingConfig" in body["generationConfig"]:
+                body["generationConfig"].pop("thinkingConfig"); body["generationConfig"]["maxOutputTokens"] = 2048
+                continue
+            if error.code == 400 and "tools" in body:
+                body.pop("tools")
+                continue
+            raise VoiceError({400: f"Gemini no aceptó la pregunta: {detalle[:120]}",
+                              403: "Gemini rechazó la clave (GEMINI_API_KEY)",
+                              404: f"Gemini no tiene el modelo «{cfg['model']}» (GEMINI_MODEL)",
+                              429: "Gemini llegó al límite gratis por ahora; prueba en un rato"}.get(error.code, f"Gemini respondió {error.code}"))
+        except (URLError, OSError, ValueError) as error:
+            raise VoiceError(f"No pude llegar a Gemini: {getattr(error, 'reason', error)}")
+    cand = (data.get("candidates") or [{}])[0]
+    texto = " ".join(str(part.get("text", "")) for part in (cand.get("content") or {}).get("parts") or [] if not part.get("thought")).strip()
+    if not texto:
+        motivo = (data.get("promptFeedback") or {}).get("blockReason") or cand.get("finishReason") or ""
+        raise VoiceError("Gemini no quiso contestar eso" if motivo in ("SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST") else "Gemini no dijo nada")
+    return texto
+
+
+def separar_gesto(texto):
+    """«[alegre] Todo bien» → ("alegre", "Todo bien"). Limpia markdown que se cuele."""
+    m = re.match(r"\s*\[([a-zñ]+)\]\s*", texto, re.I)
+    gesto = m.group(1).lower() if m and m.group(1).lower() in GESTOS_YAYEN else None
+    texto = texto[m.end():] if m else texto
+    texto = re.sub(r"[*_#`]+", "", re.sub(r"\[[a-zñ]+\]\s*", "", texto)).strip()
+    return gesto, texto
+
+
+def ask_gemini(cfg, text):
+    with GEMINI_LOCK:
+        if time.time() - GEMINI_MEMORIA["at"] > 600:
+            GEMINI_MEMORIA["turnos"] = []
+        previos = list(GEMINI_MEMORIA["turnos"])
+    contents = previos + [{"role": "user", "parts": [{"text": str(text)[:1000]}]}]
+    respuesta = gemini_call(cfg, contents, GEMINI_SYSTEM + "\n\nEstado del homelab ahora mismo:\n" + contexto_homelab())
+    gesto, limpio = separar_gesto(respuesta)
+    with GEMINI_LOCK:
+        GEMINI_MEMORIA["turnos"] = (previos + [contents[-1], {"role": "model", "parts": [{"text": respuesta}]}])[-6:]
+        GEMINI_MEMORIA["at"] = time.time()
+    return limpio or "No sé qué decirte.", gesto
+
+
+def gemini_escucha(cfg, audio_url, mime=None):
+    """Audio (data URL) → texto, con Gemini. Se usa si el Whisper de Hermes no está o falla."""
+    cabecera, _, datos = audio_url.partition(",")
+    tipo = (mime or cabecera[5:].split(";")[0] or "audio/webm").split(";")[0].strip()
+    texto = gemini_call(cfg, [{"role": "user", "parts": [
+        {"inline_data": {"mime_type": tipo, "data": datos}},
+        {"text": "Transcribe literalmente lo que se dice en este audio, en español. Devuelve solo el texto, sin comillas. Si no se entiende nada, devuelve vacío."}]}],
+        herramientas=False, tokens=200)
+    return texto.strip().strip("«»\"")
+
+
+def hermes_listo():
+    h = hermes_settings()
+    return bool(h["url"]) and (h.get("auth", "auto") == "none" or any(hermes_auth(h)))
+
+
+def cerebro():
+    """Quién contesta: «gemini» o «hermes» (o None si no hay ninguno)."""
+    g, hay_hermes = gemini_settings(), hermes_listo()
+    if g["cerebro"] == "hermes" and hay_hermes:
+        return "hermes"
+    if g["key"]:
+        return "gemini"
+    return "hermes" if hay_hermes else None
+
+
+def ask_yayen(text):
+    """Pregunta de Jordan → {reply, via, gesto}. Gemini primero (si hay clave); Hermes de respaldo."""
+    quien = cerebro()
+    if quien is None:
+        if hermes_settings()["url"]:
+            ask_hermes(text)   # dice exactamente qué le falta a Hermes
+        raise VoiceError("Falta configurar el cerebro de Yayen: GEMINI_API_KEY o HERMES_URL en secrets.env")
+    if quien == "gemini":
+        try:
+            reply, gesto = ask_gemini(gemini_settings(), text)
+            return {"reply": reply, "via": "Gemini", "gesto": gesto}
+        except VoiceError as error:
+            if not hermes_listo():
+                raise
+            print(f"yayen: Gemini falló ({error}); pregunto a Hermes")
+    return {"reply": ask_hermes(text), "via": "Hermes", "gesto": None}
+
+
 def ask_hermes(text):
     """Texto → respuesta. `mode` decide con quién se habla:
 
@@ -2539,9 +2724,8 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/api/casa/camara":
             return self.handle_camera()
         if path == "/api/yayen/hermes":
-            cfg = hermes_settings()
-            listo = bool(cfg["url"]) and (cfg.get("auth", "auto") == "none" or any(hermes_auth(cfg)))
-            return self.send_json({"configured": listo})
+            quien = cerebro()
+            return self.send_json({"configured": quien is not None, "via": {"gemini": "Gemini", "hermes": "Hermes"}.get(quien)})
         if path == "/":
             self.path = "/index.html"
         super().do_GET()
@@ -2621,7 +2805,7 @@ class Handler(SimpleHTTPRequestHandler):
             if hermes:
                 if not body["text"].strip():
                     return self.send_json({"error": "Mensaje vacío"}, 400)
-                return self.send_json({"reply": ask_hermes(body["text"])})
+                return self.send_json(ask_yayen(body["text"]))
             data, kind = synthesize(body["text"], adelanto=body.get("prefetch") is True)
         except VoiceBusy as error:
             return self.send_json({"error": str(error)}, 409)  # la pantalla lo reintenta luego
@@ -2665,8 +2849,15 @@ class Handler(SimpleHTTPRequestHandler):
         audio = cuerpo.get("audio")
         if not isinstance(audio, str) or not audio.startswith("data:"):
             return self.send_json({"error": "Se esperaba {\"audio\": \"data:…\"}"}, 400)
+        gemini = gemini_settings()
         try:
             return self.send_json({"text": hermes_escucha(audio, cuerpo.get("mime"))})
+        except VoiceError as error:
+            if not gemini["key"]:
+                return self.send_json({"error": str(error)}, 503)
+        try:   # sin Whisper de Hermes, transcribe Gemini
+            texto = gemini_escucha(gemini, audio, cuerpo.get("mime"))
+            return self.send_json({"text": texto} if texto else {"error": "No te entendí; prueba otra vez"}, 200 if texto else 503)
         except VoiceError as error:
             return self.send_json({"error": str(error)}, 503)
 

@@ -79,6 +79,8 @@
 
   "youtube": {"enabled": true, "api_key": "${YOUTUBE_API_KEY}", "channel": "@JordanTechRD"},
   "yayen": {
+    "cerebro": "${YAYEN_CEREBRO}",
+    "gemini": {"api_key": "${GEMINI_API_KEY}", "model": "${GEMINI_MODEL}", "buscar": true},
     "hermes": {"url": "${HERMES_URL}", "chat_path": "${HERMES_CHAT_PATH}", "token": "${HERMES_TOKEN}", "model": "${HERMES_MODEL}",
                "user": "${HERMES_USER}", "password": "${HERMES_PASSWORD}", "login_path": "${HERMES_LOGIN_PATH}",
                "auth": "${HERMES_AUTH}", "mode": "${HERMES_MODE}", "job": "${HERMES_JOB}"},
