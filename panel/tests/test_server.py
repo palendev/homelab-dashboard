@@ -3,6 +3,7 @@
 import json
 import io
 import os
+import shutil
 import sqlite3
 import sys
 import tempfile
@@ -660,6 +661,85 @@ class PendientesTests(unittest.TestCase):
         with server.database() as db:
             db.execute("UPDATE pendientes SET hecho = ?", (time.time() - 8 * 86400,))
         self.assertEqual(server.pendientes(), [])
+
+
+class ObsidianPendientesTests(PendientesTests):
+    """T-87: los pendientes salen del vault de Obsidian sincronizado en el CT."""
+    def setUp(self):
+        super().setUp()
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.vault = Path(tmp.name) / "vault"
+        cfg = patch.object(server, "read_config", lambda: {"pendientes": {"obsidian": str(self.vault), "nota": "Homelab/Pendientes.md"}})
+        cfg.start()
+        self.addCleanup(cfg.stop)
+        server.VAULT_CACHE["at"] = 0
+        (self.vault / "Homelab").mkdir(parents=True)
+        (self.vault / ".obsidian").mkdir()
+        (self.vault / ".obsidian" / "x.md").write_text("- [ ] no debe salir\n")
+        hoy = datetime.now().date().isoformat()
+        (self.vault / "Proyectos.md").write_text(
+            "# Proyectos\r\n- [ ] Montar NAS 📅 2026-12-01\r\n- [x] Hecho viejo\r\n- [x] Cambiar pasta ✅ " + hoy + "\r\ntexto\r\n")
+        (self.vault / "Homelab" / "Pendientes.md").write_text("# Pendientes\n\n- [ ] Renovar UPS ⏫ ➕ 2026-10-01\n")
+
+    def lista(self):
+        server.VAULT_CACHE["at"] = 0
+        items, origen = server.pendientes_estado()
+        return items, origen
+
+    def test_lee_solo_tareas_del_vault(self):
+        items, origen = self.lista()
+        self.assertEqual(origen["tipo"], "obsidian")
+        self.assertEqual([x["texto"] for x in items if not x["hecho"]], ["Renovar UPS", "Montar NAS"])
+        self.assertEqual(items[0]["prioridad"], "alta")
+        self.assertEqual(items[1]["vence"], "2026-12-01")
+        self.assertEqual(items[1]["nota"], "Proyectos")
+        self.assertEqual([x["texto"] for x in items if x["hecho"]], ["Cambiar pasta"])   # sin ✅ no sale
+
+    def test_marcar_en_otra_nota_conserva_crlf(self):
+        items, _ = self.lista()
+        nas = next(x for x in items if x["texto"] == "Montar NAS")
+        self.assertEqual(self.send({"accion": "hecho", "id": nas["id"]})[0], 200)
+        texto = (self.vault / "Proyectos.md").read_bytes().decode()
+        self.assertIn("- [x] Montar NAS 📅 2026-12-01 ✅ ", texto)
+        self.assertNotIn("\n", texto.replace("\r\n", ""))   # sin saltos sueltos
+        self.assertEqual(texto.count("\r\n"), 5)
+        nas = next(x for x in self.lista()[0] if x["texto"] == "Montar NAS")
+        self.assertEqual(self.send({"accion": "reabrir", "id": nas["id"]})[0], 200)
+        self.assertIn("- [ ] Montar NAS 📅 2026-12-01\r\n", (self.vault / "Proyectos.md").read_bytes().decode())
+        self.assertEqual(self.send({"accion": "borrar", "id": nas["id"]})[0], 404)   # la línea cambió: id viejo
+        nas = next(x for x in self.lista()[0] if x["texto"] == "Montar NAS")
+        self.assertEqual(self.send({"accion": "borrar", "id": nas["id"]})[0], 403)   # solo se borra en su nota
+
+    def test_crear_prioridad_y_borrar_en_la_nota(self):
+        code, body = self.send({"accion": "crear", "texto": "Luces del rack", "prioridad": "alta"})
+        self.assertEqual(code, 201)
+        self.assertEqual(body["pendientes_origen"]["tipo"], "obsidian")
+        nota = (self.vault / "Homelab" / "Pendientes.md").read_text()
+        self.assertRegex(nota, r"- \[ \] Luces del rack ⏫ ➕ \d{4}-\d{2}-\d{2}\n$")
+        luces = next(x for x in self.lista()[0] if x["texto"] == "Luces del rack")
+        self.assertEqual(self.send({"accion": "prioridad", "id": luces["id"], "prioridad": "normal"})[0], 200)
+        luces = next(x for x in self.lista()[0] if x["texto"] == "Luces del rack")
+        self.assertEqual(luces["prioridad"], "normal")
+        self.assertEqual(self.send({"accion": "borrar", "id": luces["id"]})[0], 200)
+        self.assertNotIn("Luces", (self.vault / "Homelab" / "Pendientes.md").read_text())
+        self.assertEqual(self.send({"accion": "borrar", "id": "0" * 12})[0], 404)
+
+    def test_filtra_por_carpeta_y_etiqueta(self):
+        (self.vault / "Diario.md").write_text("- [ ] Llamar al cliente\n- [ ] Comprar cable #homelab\n")
+        conf = {"pendientes": {"obsidian": str(self.vault), "carpetas": ["Homelab"], "etiqueta": "#homelab"}}
+        with patch.object(server, "read_config", lambda: conf):
+            textos = [x["texto"] for x in self.lista()[0]]
+        self.assertEqual(textos, ["Renovar UPS", "Comprar cable #homelab"])
+
+    def test_sin_carpeta_usa_los_del_panel(self):
+        shutil.rmtree(self.vault)
+        items, origen = self.lista()
+        self.assertEqual(origen["tipo"], "panel")
+        self.assertIn("aviso", origen)
+
+    # Las pruebas heredadas son del modo SQLite: aquí no aplican.
+    test_crear_completar_reabrir_y_borrar = test_valida_texto_y_accion = test_hechos_viejos_no_salen = None
 
 
 class FakeHA(BaseHTTPRequestHandler):

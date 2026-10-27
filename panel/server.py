@@ -353,8 +353,195 @@ def pendientes(now=None):
     return [{"id": i, "texto": t, "prioridad": p, "creado": c, "hecho": h} for i, t, p, c, h in rows]
 
 
+# ---------------- Pendientes desde Obsidian (T-87) ----------------
+# El vault vive en la PC de Jordan; Syncthing deja una copia en el CT (deploy/lxc/obsidian-syncthing.sh), así
+# que el panel no depende de que la PC esté encendida. Se leen las tareas Markdown («- [ ] …», formato de
+# Obsidian y del plugin Tasks: ⏫/🔺 = importante, ✅ AAAA-MM-DD = hecha, 📅 = vence). Al marcar o añadir
+# solo se cambia esa línea del archivo (escritura atómica); Syncthing lo lleva de vuelta a la PC.
+TASK_LINE = re.compile(r"^(\s*[-*+] \[)([ xX])(\] )(.*?)\s*$")
+TASK_META = re.compile(r"\s*(?:⏫|🔺|🔼|🔽|⏬|(?:✅|📅|➕|⏳|🛫)\s*\d{4}-\d{2}-\d{2})")
+DONE_MARK = re.compile(r"\s*✅\s*\d{4}-\d{2}-\d{2}")
+PRIO_MARK = re.compile(r"\s*(?:⏫|🔺)")
+VAULT_SKIP = {".obsidian", ".trash", ".stfolder", ".stversions", ".git"}
+VAULT_LOCK = threading.Lock()
+VAULT_CACHE = {"at": 0.0, "key": None, "items": [], "files": 0}
+
+
+def vault_settings():
+    """→ dict con la carpeta del vault, la nota donde se añaden y los filtros, o None si no está activo."""
+    cfg = read_config().get("pendientes")
+    if not isinstance(cfg, dict) or not cfg.get("obsidian"):
+        return None
+    root = Path(str(cfg["obsidian"]))
+    nota = str(cfg.get("nota") or "Homelab/Pendientes.md").strip("/")
+    if not nota.endswith(".md") or ".." in Path(nota).parts:
+        nota = "Homelab/Pendientes.md"
+    folders = [str(f).strip("/") for f in cfg.get("carpetas") or [] if str(f).strip("/")]
+    return {"root": root, "nota": nota, "carpetas": folders, "etiqueta": str(cfg.get("etiqueta") or "").strip()}
+
+
+def vault_files(root):
+    files = []
+    for folder, dirs, names in os.walk(root):
+        dirs[:] = sorted(d for d in dirs if d not in VAULT_SKIP and not d.startswith("."))
+        for name in sorted(names):
+            # «.sync-conflict-…» son copias de Syncthing cuando PC y panel cambian la misma nota a la vez.
+            if name.endswith(".md") and not name.startswith(".") and ".sync-conflict-" not in name:
+                files.append(Path(folder) / name)
+                if len(files) >= 3000:
+                    return files
+    return files
+
+
+def task_id(rel, raw):
+    return hashlib.sha1(f"{rel}\0{raw.strip()}".encode("utf-8", "surrogateescape")).hexdigest()[:12]
+
+
+def parse_task(rel, raw, cfg):
+    m = TASK_LINE.match(raw)
+    if not m:
+        return None
+    body = m.group(4)
+    done = re.search(r"✅\s*(\d{4}-\d{2}-\d{2})", body)
+    due = re.search(r"📅\s*(\d{4}-\d{2}-\d{2})", body)
+    text = TASK_META.sub("", body).strip()
+    if not text:
+        return None
+    hecho = None
+    if m.group(2) != " ":
+        try:
+            hecho = datetime.strptime(done.group(1), "%Y-%m-%d").replace(hour=12).timestamp() if done else 0.0
+        except ValueError:
+            hecho = 0.0
+    return {"id": task_id(rel, raw), "texto": text[:300], "prioridad": "alta" if ("⏫" in body or "🔺" in body) else "normal",
+            "creado": None, "hecho": hecho, "vence": due.group(1) if due else None, "nota": rel[:-3]}
+
+
+def vault_pendientes(cfg, force=False):
+    """Tareas abiertas del vault y las hechas de la última semana. Caché de 10 s (o hasta que cambie un archivo)."""
+    root = cfg["root"]
+    with VAULT_LOCK:
+        if not force and time.time() - VAULT_CACHE["at"] < 10 and VAULT_CACHE["key"] == repr(cfg):
+            return VAULT_CACHE["items"], VAULT_CACHE["files"]
+        files = vault_files(root)
+        since = time.time() - PENDIENTES_HECHOS_DIAS * 86400
+        items = []
+        for path in files:
+            rel = path.relative_to(root).as_posix()
+            # Sin filtros sale todo el vault; con «carpetas» o «etiqueta», solo esas carpetas, las tareas con la
+            # etiqueta (p. ej. #homelab) en cualquier nota, y siempre la nota de pendientes.
+            filtered = bool(cfg["carpetas"] or cfg["etiqueta"])
+            whole = not filtered or rel == cfg["nota"] or any(rel.startswith(f + "/") for f in cfg["carpetas"])
+            try:
+                if path.stat().st_size > 1024 * 1024:
+                    continue
+                lines = path.read_text(encoding="utf-8", errors="surrogateescape").splitlines()
+            except OSError:
+                continue
+            for raw in lines:
+                if not whole and not (cfg["etiqueta"] and cfg["etiqueta"] in raw):
+                    continue
+                task = parse_task(rel, raw, cfg)
+                # Las hechas sin fecha ✅ (hecho = 0) son viejas: no se muestran.
+                if task and (task["hecho"] is None or task["hecho"] >= since):
+                    items.append(task)
+        opened = sorted((t for t in items if t["hecho"] is None),
+                        key=lambda t: (t["prioridad"] != "alta", t["vence"] or "9999", t["nota"] != cfg["nota"][:-3]))
+        done = sorted((t for t in items if t["hecho"] is not None), key=lambda t: -t["hecho"])
+        VAULT_CACHE.update(at=time.time(), key=repr(cfg), items=(opened + done)[:300], files=len(files))
+        return VAULT_CACHE["items"], VAULT_CACHE["files"]
+
+
+def read_raw(path):
+    """Lee sin traducir los saltos de línea (las notas de Windows llevan CRLF y deben conservarlo)."""
+    with open(path, encoding="utf-8", errors="surrogateescape", newline="") as fh:
+        return fh.read()
+
+
+def write_atomic(path, text):
+    tmp = path.with_name(f".{path.name}.panel-{secrets.token_hex(4)}")
+    with open(tmp, "w", encoding="utf-8", errors="surrogateescape", newline="") as fh:
+        fh.write(text)
+    os.replace(tmp, path)
+
+
+def vault_change(cfg, body):
+    """Las mismas acciones que los pendientes del panel, sobre el vault. → (error, código)."""
+    with VAULT_LOCK:
+        return _vault_change(cfg, body)
+
+
+def _vault_change(cfg, body):
+    root, accion = cfg["root"], body.get("accion")
+    today = datetime.now(timezone(timedelta(hours=-4))).date().isoformat()
+    if accion == "crear":
+        texto = re.sub(r"\s+", " ", str(body.get("texto") or "")).strip()
+        if not texto or len(texto) > PENDIENTES_MAX_TEXTO:
+            return f"El texto debe tener entre 1 y {PENDIENTES_MAX_TEXTO} caracteres", 400
+        if body.get("prioridad", "normal") not in ("normal", "alta"):
+            return "Prioridad no válida", 400
+        path = root / cfg["nota"]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        old = read_raw(path) if path.exists() else "# Pendientes del homelab\n\n"
+        nl = "\r\n" if "\r\n" in old else "\n"
+        line = f"- [ ] {texto}{' ⏫' if body.get('prioridad') == 'alta' else ''} ➕ {today}"
+        write_atomic(path, old + ("" if old.endswith(("\n", "\r\n")) or not old else nl) + line + nl)
+        VAULT_CACHE["at"] = 0
+        return None, 201
+    item = str(body.get("id") or "")
+    if not re.fullmatch(r"[0-9a-f]{12}", item):
+        return "Falta el id", 400
+    for path in vault_files(root):
+        rel = path.relative_to(root).as_posix()
+        try:
+            text = read_raw(path)
+        except OSError:
+            continue
+        nl = "\r\n" if "\r\n" in text else "\n"
+        lines = text.split(nl)
+        for i, raw in enumerate(lines):
+            if not TASK_LINE.match(raw) or task_id(rel, raw) != item:
+                continue
+            m = TASK_LINE.match(raw)
+            head, mark, mid, rest = m.group(1), m.group(2), m.group(3), m.group(4)
+            if accion == "hecho":
+                if mark != " ":
+                    return "Ese pendiente ya estaba hecho", 404
+                lines[i] = f"{head}x{mid}{rest} ✅ {today}"
+            elif accion == "reabrir":
+                lines[i] = head + " " + mid + DONE_MARK.sub("", rest)
+            elif accion == "prioridad" and body.get("prioridad") in ("normal", "alta"):
+                plain = PRIO_MARK.sub("", rest)
+                lines[i] = f"{head}{mark}{mid}{plain}{' ⏫' if body['prioridad'] == 'alta' else ''}"
+            elif accion == "borrar":
+                if rel != cfg["nota"]:
+                    return f"Desde el panel solo se borran las tareas de «{cfg['nota'][:-3]}»; las demás, en Obsidian", 403
+                del lines[i]
+            else:
+                return "Acción no permitida", 400
+            write_atomic(path, nl.join(lines))
+            VAULT_CACHE["at"] = 0
+            return None, 200
+    return "Ese pendiente ya no existe (¿cambió en Obsidian?)", 404
+
+
+def pendientes_estado():
+    """→ (lista, origen) para /api/status: del vault si está activo y sincronizado; si no, los del panel."""
+    cfg = vault_settings()
+    if cfg and cfg["root"].is_dir():
+        items, files = vault_pendientes(cfg)
+        return items, {"tipo": "obsidian", "nota": cfg["nota"][:-3], "archivos": files}
+    origin = {"tipo": "panel"}
+    if cfg:
+        origin["aviso"] = "Obsidian está activado pero su carpeta todavía no existe: falta sincronizar el vault (docs/OBSIDIAN.md)."
+    return pendientes(), origin
+
+
 def cambiar_pendiente(body):
     """crear {texto, prioridad?} · hecho/reabrir/borrar {id} · prioridad {id, prioridad}. Devuelve (error, código)."""
+    cfg = vault_settings()
+    if cfg and cfg["root"].is_dir():
+        return vault_change(cfg, body)
     accion = body.get("accion")
     if accion == "crear":
         texto = re.sub(r"\s+", " ", str(body.get("texto") or "")).strip()
@@ -1890,7 +2077,7 @@ def snapshot():
         "integrations": {i.key: i.snapshot() for i in INTEGRATIONS},
         "events": events(),
         "activity": STORE.activity(),
-        "pendientes": pendientes(),
+        **dict(zip(("pendientes", "pendientes_origen"), pendientes_estado())),
         "settings": {k: v for k, v in read_settings().items() if not k.startswith("_")},
     }
 
@@ -2690,7 +2877,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json({"error": f"No se pudo guardar: {error}"}, 500)
         if problem:
             return self.send_json({"error": problem}, code)
-        return self.send_json({"ok": True, "pendientes": pendientes()}, code)
+        items, origin = pendientes_estado()
+        return self.send_json({"ok": True, "pendientes": items, "pendientes_origen": origin}, code)
 
     def clear_events(self, body):
         """Borra registros de Actividad: todos, los de un filtro de la pestaña o uno concreto. Ya pasó el PIN."""

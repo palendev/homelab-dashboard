@@ -1,5 +1,6 @@
-/* Pestaña Pendientes (T-82): la lista de tareas del homelab. Se guarda en el CT (SQLite, POST /api/pendientes)
-   y la comparten la mini PC y el iPad. Tocar el círculo la marca como hecha; la papelera pide un segundo toque.
+/* Pestaña Pendientes (T-82, T-87): las tareas del homelab. Con «pendientes.obsidian» en config.json salen del
+   vault de Obsidian que Syncthing copia al CT (docs/OBSIDIAN.md); si no, se guardan en el CT (SQLite).
+   POST /api/pendientes las cambia en uno u otro sitio; la comparten la mini PC y el iPad. Tocar el círculo la marca como hecha; la papelera pide un segundo toque.
    Para escribir hace falta teclado: en la mini PC no hay, así que se añaden desde el iPad o la PC (panel.lan). */
 (function () {
   'use strict';
@@ -10,13 +11,24 @@
     mas: p('<path d="M12 5v14M5 12h14"/>'),
     flecha: p('<path d="M12 19V5M5 12l7-7 7 7"/>'),
   });
+  const fecha = iso => new Date(`${iso}T12:00`).toLocaleDateString('es-DO', { day: 'numeric', month: 'short' });
+  const hoyISO = () => new Date().toLocaleDateString('sv');
+  // Debajo de cada tarea: en Obsidian, la nota de donde sale y cuándo vence; en el panel, cuándo se anotó.
+  function detalle(x, vault) {
+    const partes = [];
+    if (x.hecho) partes.push(vault ? `Hecho el ${fecha(new Date(x.hecho * 1000).toLocaleDateString('sv'))}` : `Hecho ${ago(x.hecho)}`);   // Obsidian solo guarda el día
+    else if (!vault) partes.push(`Anotado ${ago(x.creado)}`);
+    if (vault) partes.push(esc(x.nota));
+    if (x.vence && !x.hecho) partes.push(`<i class="${x.vence < hoyISO() ? 't-error' : x.vence === hoyISO() ? 't-warn' : ''}">vence ${fecha(x.vence)}</i>`);
+    return partes.join(' · ');
+  }
   let vista = 'abiertos', borrando = null, alta = false, ultimo = [];
 
   async function enviar(cuerpo) {
     const r = await fetch('/api/pendientes', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Panel': '1' }, body: JSON.stringify(cuerpo) });
     const data = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(data.error || `Error ${r.status}`);
-    if (Dash.data) Dash.data.pendientes = data.pendientes;   // se ve al instante, sin esperar al sondeo
+    if (Dash.data) Object.assign(Dash.data, { pendientes: data.pendientes, pendientes_origen: data.pendientes_origen });   // se ve al instante, sin esperar al sondeo
     return data;
   }
 
@@ -66,7 +78,7 @@
         if (v) { vista = v.dataset.vista; borrando = null; return repintar(); }
         const fila = t.closest('[data-id]');
         if (!fila) return;
-        const id = Number(fila.dataset.id);
+        const id = /^\d+$/.test(fila.dataset.id) ? Number(fila.dataset.id) : fila.dataset.id;   // SQLite: número · Obsidian: hash
         try {
           if (t.closest('[data-check]')) { await enviar({ accion: fila.dataset.hecho ? 'reabrir' : 'hecho', id }); borrando = null; }
           else if (t.closest('[data-borrar]')) {
@@ -88,16 +100,21 @@
       k('n-hechos').textContent = hechos.length;
       el.querySelector('[data-alta]').setAttribute('aria-pressed', String(alta));
       el.querySelectorAll('[data-vista]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.vista === vista)));
+      const origen = d.pendientes_origen || { tipo: 'panel' }, vault = origen.tipo === 'obsidian';
+      k('nota').innerHTML = vault
+        ? `<b class="t-ok">● Obsidian</b> · ${origen.archivos} notas sincronizadas. Lo que añadas va a «${esc(origen.nota)}». Sin teclado aquí: añade desde el iPad, la PC o Obsidian.`
+        : origen.aviso ? `<b class="t-warn">● ${esc(origen.aviso)}</b>`
+        : 'En la pantalla del rack no hay teclado: añádelos desde el iPad o la PC. Aquí puedes marcarlos y borrarlos.';
       const shown = vista === 'hechos' ? hechos : abiertos;
-      const firma = JSON.stringify([vista, borrando, shown]);
+      const firma = JSON.stringify([vista, borrando, shown, vault]);
       if (firma === ultimo) return;            // no redibujar (ni perder el toque) si nada cambió
       ultimo = firma;
       k('lista').innerHTML = shown.length ? shown.map(x => `
         <div class="pe-item ${x.hecho ? 'hecho' : ''} ${x.prioridad === 'alta' ? 'alta' : ''}" data-id="${x.id}" ${x.hecho ? 'data-hecho="1"' : ''} ${x.prioridad === 'alta' ? 'data-alta="1"' : ''}>
           <button class="pe-check" data-check type="button" aria-label="${x.hecho ? 'Volver a pendiente' : 'Marcar como hecho'}">${x.hecho ? I.check : ''}</button>
-          <span class="pe-txt"><b>${esc(x.texto)}</b><small>${x.hecho ? `Hecho ${ago(x.hecho)}` : `Anotado ${ago(x.creado)}`}</small></span>
+          <span class="pe-txt"><b>${esc(x.texto)}</b><small>${detalle(x, vault)}</small></span>
           ${x.hecho ? '' : `<button class="pe-prio" data-prio type="button" aria-pressed="${x.prioridad === 'alta'}" aria-label="Importante">${I.flecha}</button>`}
-          <button class="pe-borrar ${borrando === x.id ? 'seguro' : ''}" data-borrar type="button" aria-label="Borrar">${borrando === x.id ? '¿Borrar?' : I.trash}</button>
+          ${vault && x.nota !== origen.nota ? '' : `<button class="pe-borrar ${borrando === x.id ? 'seguro' : ''}" data-borrar type="button" aria-label="Borrar">${borrando === x.id ? '¿Borrar?' : I.trash}</button>`}
         </div>`).join('')
         : `<div class="empty">${vista === 'hechos' ? 'Nada completado esta semana.' : 'Nada pendiente. Añade la primera tarea del homelab.'}</div>`;
     },

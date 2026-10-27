@@ -62,6 +62,7 @@
 
   "homeassistant": {"url": "http://192.168.1.230:8123", "token": "${HOMEASSISTANT_TOKEN}"},
 
+  "pendientes": {"obsidian": "/var/lib/homelab-panel/obsidian", "nota": "Homelab/Pendientes.md", "carpetas": ["Homelab"], "etiqueta": "#homelab"},
   "negocio": {"enabled": false, "url": "http://192.168.1.242:3000", "token": "${SISTEMA_PANEL_TOKEN}"},
 
   "palendev": {"url": "http://192.168.1.221", "host": "palen.dev", "token": "${PALENDEV_PANEL_TOKEN}", "stale_hours": 24, "verify_tls": false},

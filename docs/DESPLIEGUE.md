@@ -113,6 +113,10 @@ Si SSH no está disponible, despliega desde la consola de LAB01 con el mecanismo
 
 Hace `git pull`, copia al CT y reinstala. **`config.lab.json` del repo se instala como `/etc/homelab-panel/config.json`** (la anterior queda en `config.json.anterior`): las páginas, APIs y servidores se cambian en el repo, no en el CT. `secrets.env` nunca se toca. La pantalla recoge la versión nueva sola en el siguiente sondeo o al recargar.
 
+## Pendientes desde Obsidian
+
+El vault de la PC se copia al CT con Syncthing: `bash deploy/lxc/obsidian-syncthing.sh 111` y los pasos de [OBSIDIAN.md](OBSIDIAN.md).
+
 ## HTTPS local: https://panel.lan
 
 El micrófono de Yayen **solo funciona en un origen seguro**: en `http://192.168.1.30:8080` el navegador no lo abre. La
