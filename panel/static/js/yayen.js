@@ -31,6 +31,7 @@
   const accionesValidas = new Set((catalogoVivo?.acciones || []).map(x => x.id));
   const estadosVivos = catalogoVivo?.estados || {};
   let actividadViva = null, actividadTimer = null, hablando = false, pantallaActiva = 'inicio';
+  let gestoAmbiental = null, timerAmbiental = null;
 
   function crearAvatar(el, slot) {
     if (!window.YayenVivo || !el) return null;
@@ -55,6 +56,7 @@
     if (m.sleeping) return { gesto: 'dormido' };
     if (m.o?.level === 'error') return { gesto: 'enfadado' };
     if (m.o?.level === 'warn') return { gesto: 'preocupado' };
+    if (gestoAmbiental) return { gesto: gestoAmbiental };
     return { gesto: 'contento' };
   }
   function aplicarEstadoVisual(m) {
@@ -62,6 +64,7 @@
     const key = JSON.stringify([state.gesto || 'neutral', state.accion || '', opts.items || []]);
     avatares.forEach(a => {
       if (a.key === key) return;
+      a.el.dataset.gesto = state.gesto || 'neutral';
       a.api.accion(state.accion || null, opts);
       a.api.gesto(state.gesto || 'neutral');
       a.key = key;
@@ -599,6 +602,19 @@
   function paint() {
     const d = Dash.data;
     const m = d ? mood(d) : { face: 'think', badge: ['night', '…'], o: { level: 'ok', list: [] } };
+    const puedeAmbientar = !!d && pantallaActiva === 'inicio' && !S.menu && !actividadViva && !hablando && !S.temp &&
+      !Dash.settings.recording && !m.sleeping && m.o.level === 'ok' && !d.summary?.checking;
+    if (!puedeAmbientar) {
+      clearTimeout(timerAmbiental); timerAmbiental = null; gestoAmbiental = null;
+    } else if (!gestoAmbiental && !timerAmbiental) {
+      timerAmbiental = setTimeout(() => {
+        timerAmbiental = null;
+        const opciones = ['curioso', 'guino', 'timido', 'orgulloso'];
+        gestoAmbiental = opciones[Math.floor(Math.random() * opciones.length)];
+        paint();
+        timerAmbiental = setTimeout(() => { timerAmbiental = null; gestoAmbiental = null; paint(); }, 3800 + Math.random() * 1400);
+      }, 24000 + Math.random() * 18000);
+    }
     aplicarEstadoVisual(m);
     if (!hero) return;
     const badge = hero.querySelector('.yy-badge');
@@ -621,7 +637,7 @@
       press(el.querySelector('.yy'), () => open(false), () => open(true));
       setInterval(() => { if (Dash.data && !S.menu && Dash.overall(Dash.data).level === 'ok') { S.line++; paint(); } }, 9000);
       Dash.on('settings', paint);
-      Dash.on('navigate', ({ id }) => { pantallaActiva = id; if (S.menu) close(); syncAvatarVisibility(); });
+      Dash.on('navigate', ({ id }) => { pantallaActiva = id; if (S.menu) close(); syncAvatarVisibility(); paint(); });
       document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.menu) close(); });
       paint();
     },

@@ -7,7 +7,7 @@ Código: `panel/static/js/yayen.js` (lo monta la pestaña Inicio) y el bloque «
 
 El personaje ahora usa `YayenVivo` del repo [`palendev/yayen`](https://github.com/palendev/yayen), commits `2794974` y `61e0e79` (MIT). Se integra como SVG local en `static/js/lib/vendor/`; no descarga recursos externos. El dashboard conserva su menú, Hermes, micrófono y voz Piper.
 
-Los estados salen de señales reales: todo en orden → contenta; aviso → preocupada; fallo → enfadada; noche/reposo → dormida; sondeo → buscando; modo grabación → gafas y REC; escucha, pensamiento y voz usan sus poses correspondientes. Cuando Hermes falla, Yayen muestra enfado durante unos segundos.
+Los estados salen de señales reales: todo en orden → contenta; aviso → preocupada; fallo → enfadada; noche/reposo → dormida; sondeo → buscando; modo grabación → gafas y REC; escucha, pensamiento y voz usan sus poses correspondientes. Cuando Hermes falla, Yayen muestra enfado durante unos segundos. Si Inicio está en orden y no hay actividad, entra de vez en cuando (cada 24–42 segundos) en una pose breve de curiosidad, guiño, timidez o majestuosidad; vuelve sola a su expresión normal. No lo hace mientras hay una alerta, grabación, descanso, diálogo, pregunta a Hermes o acción local activa. Es personalidad ambiental, no un indicador de trabajo.
 
 Las futuras funciones locales pueden comunicar su actividad mientras ocurre, y limpiar el estado al terminar:
 
@@ -21,7 +21,7 @@ Dash.yayen.estado('desplegando', { duracionMs: 30000 });
 
 Estados incluidos: `revisando`, `compilando`, `desplegando`, `descargando`, `subiendo`, `sincronizando`, `analizando`, `trabajando`, `leyendo`, `esperando`, `grabando`, `hablando`, `celebrando`, `pensando` y `escuchando`. `Dash.yayen.gesto(id, duracionMs)` permite las emociones del catálogo (alegre, curioso, escéptico, sorprendido, enamorado, preocupado, triste, enfadado, furioso, dormido, entre otras); `Dash.yayen.accion(id, opciones)` permite acciones con objetos. También se puede emitir el evento local `yayen:estado` con `{estado, opciones, duracionMs}`; `yayen:normal` restaura el estado derivado del panel.
 
-En la mini PC, el modo ligero omite filtros y animación ambiental, desactiva la vida autónoma y limita el movimiento a 12 fps. El personaje se pausa al salir de Inicio. Ninguna operación futura se representa hasta que el flujo local la anuncie.
+En la mini PC, el modo ligero omite filtros y la vida ambiental continua, limita el render a 12 fps y conserva los gestos puntuales para que la personalidad siga presente sin una animación constante. El personaje y sus temporizadores se pausan al salir de Inicio. Al preguntar a Hermes, la pose de pensamiento cubre la petición real y termina al recibir su respuesta. Hermes no publica actividad general en segundo plano al panel; trabajos futuros solo se mostrarán cuando un flujo local emita explícitamente su estado, y deben volver a `normal` al terminar.
 
 ## Cómo se usa
 
