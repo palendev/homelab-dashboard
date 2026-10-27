@@ -746,7 +746,39 @@ body.narrow .sn{grid-template-columns:1fr;height:auto}body.narrow .sn-grid{grid-
 @keyframes yy-orbit{to{stroke-dashoffset:-220}}
 .yy-big{position:absolute;left:50%;width:190px;height:190px;transform:translate(-50%,-50%);cursor:pointer;transition:transform .35s cubic-bezier(.3,1.4,.5,1);touch-action:none}
 .yy-ov:not(.on) .yy-big{transform:translate(-50%,-50%) scale(.4)}
-.yy-ov.answer .yy-big{transform:translate(-50%,calc(-50% + 50px)) scale(.88)}
+.yy-ov.answer .yy-big{transform:translate(-50%,calc(-50% + 40px)) scale(.7)}
+
+/* noticiero (T-53): Yayen a la izquierda con su libro y la noticia en una tarjeta blanca grande.
+   Medidas en unidades del escenario (1280×400; .compact = 560×440 en vertical). */
+.yy-news{position:absolute;left:430px;top:34px;width:800px;height:332px;display:none;flex-direction:column;gap:10px;padding:22px 30px 20px;border-radius:34px;
+  background:#fff;color:#17122a;box-shadow:0 18px 50px -16px #a35cffaa,0 0 50px -14px #2fb6ff77}
+.yy-news:before{content:"";position:absolute;left:-16px;top:50%;width:30px;height:30px;background:#fff;border-radius:6px;transform:translateY(-50%) rotate(45deg)}
+.yy-ov.noticiero .yy-news{display:flex;animation:yy-cloud-in .4s cubic-bezier(.3,1.5,.5,1)}
+.yy-ov.noticiero :is(.yy-opts,.yy-orbit,.yy-cloud){display:none}
+.yy-ov.noticiero .yy-big{left:250px;top:200px!important;transform:translate(-50%,-50%) scale(1.15)}
+.yy-news-head{display:flex;align-items:center;gap:12px;font:600 13px var(--mono);letter-spacing:1px;text-transform:uppercase;color:#6b6385;min-height:28px}
+.yy-news-src{display:inline-flex;align-items:center;gap:7px;padding:4px 11px;border-radius:999px;background:#f1eafe;color:#7a3df0}
+.yy-news-src svg{width:16px;height:16px}
+.yy-news-dots{margin-left:auto;display:flex;gap:6px}
+.yy-news-dots i{width:9px;height:9px;border-radius:50%;background:#ddd5f0}.yy-news-dots i.on{background:#7a3df0;width:22px;border-radius:5px}
+.yy-news h2{margin:0;font-size:29px;line-height:1.12;letter-spacing:-.5px;text-wrap:balance;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.yy-news p{margin:0;font-size:18px;line-height:1.42;color:#3b3550;flex:1;min-height:0;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.yy-news-ctl{display:flex;gap:10px;align-items:center}
+.yy-news-ctl button{height:56px;min-width:56px;padding:0 16px;border-radius:18px;border:2px solid #e4dcf6;background:#f7f4fd;color:#2b2340;display:grid;place-items:center;font:600 16px var(--sans);cursor:pointer}
+.yy-news-ctl button svg{width:24px;height:24px}
+.yy-news-ctl button.yy-play{background:linear-gradient(135deg,#2f7bff,#8a2be2);border-color:transparent;color:#fff;min-width:72px}
+.yy-news-ctl button.wide{margin-left:auto;padding:0 22px}
+.yy-news-ctl button.wide+.wide{margin-left:0}
+.yy-news-ctl button.ghost{background:none}
+.yy-news-ctl button:active{border-color:#8a2be2}
+.yy-news-ctl button:disabled{opacity:.35}
+.yy-news-ctl button:focus-visible{outline:2px solid #8a2be2;outline-offset:2px}
+.yy-ov.compact .yy-news{left:20px;top:150px;width:520px;height:275px;padding:16px 20px;gap:8px}
+.yy-ov.compact .yy-news:before{left:50%;top:-12px;transform:translateX(-50%) rotate(45deg)}
+.yy-ov.compact.noticiero .yy-big{left:280px;top:70px!important;transform:translate(-50%,-50%) scale(.7)}
+.yy-ov.compact .yy-news h2{font-size:22px}.yy-ov.compact .yy-news p{font-size:15px;-webkit-line-clamp:3}
+.yy-ov.compact .yy-news-ctl button.wide{padding:0 12px;font-size:14px}
+body.yy-lite .yy-news{box-shadow:none}
 .yy-opt{--oc:#8ee8ff55;position:absolute;display:flex;flex-direction:column;align-items:center;gap:6px;padding:0;background:none;border:0;color:var(--text);font:600 12px var(--sans);cursor:pointer;
   opacity:0;transform:translate(calc(-50% + var(--fx,0px)),calc(-50% + var(--fy,0px))) scale(.15) rotate(-30deg);transition:transform .6s cubic-bezier(.22,1.45,.42,1),opacity .2s;-webkit-tap-highlight-color:transparent}
 .yy-ov.on .yy-opt{opacity:1;transform:translate(-50%,-50%) scale(1) rotate(0)}

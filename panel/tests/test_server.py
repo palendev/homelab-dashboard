@@ -31,7 +31,8 @@ class Fake(BaseHTTPRequestHandler):
         if self.path == "/rss.xml":
             body = (b'<?xml version="1.0"?><rss><channel>'
                     b'<item><title>Vieja</title><link>https://palen.dev/noticias/a/</link><pubDate>Mon, 05 Oct 2026 10:00:00 GMT</pubDate></item>'
-                    b'<item><title>Nueva</title><link>https://palen.dev/noticias/b/</link><pubDate>Wed, 07 Oct 2026 10:00:00 GMT</pubDate><category>Linux</category></item>'
+                    b'<item><title>Nueva</title><link>https://palen.dev/noticias/b/</link><pubDate>Wed, 07 Oct 2026 10:00:00 GMT</pubDate><category>Linux</category>'
+                    b'<description>&lt;p&gt;Linux 6.18 ya   est\xc3\xa1 aqu\xc3\xad. &lt;b&gt;Trae&lt;/b&gt; mejoras.&lt;/p&gt;</description></item>'
                     b'<item><title>Post</title><link>https://palen.dev/blog/c/</link><pubDate>Tue, 06 Oct 2026 10:00:00 GMT</pubDate></item>'
                     b'</channel></rss>')
             self.send_response(200 if self.headers.get("Host") == "palen.dev" else 404)
@@ -415,6 +416,9 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual([p["title"] for p in data["posts"]], ["Nueva", "Vieja", "Entrada C", "Entrada D"])
         self.assertEqual([p["title"] for p in data["blog_posts"]], ["Entrada C", "Entrada D"])
         self.assertGreater(data["last_news"], data["last_blog"])
+        nueva = data["posts"][0]
+        self.assertEqual((nueva["path"], nueva["summary"]), ("/noticias/b/", "Linux 6.18 ya está aquí. Trae mejoras."))
+        self.assertEqual(data["posts"][1]["summary"], "")   # sin description: vacío, nunca inventado
         self.assertIsNone(data["cms"])
         self.assertIn("PALENDEV_PANEL_TOKEN", data["cms_error"])
 
@@ -504,6 +508,16 @@ class ActionEndpointTests(unittest.TestCase):
         response = self.post({"pin": "246810"})
         self.assertEqual(response.code, 200)
         self.assertEqual(json.load(response)["expires_in"], 300)
+
+
+class RssSummaryTests(unittest.TestCase):
+    def test_corta_en_una_frase_completa(self):
+        import xml.etree.ElementTree as ET
+        frase = "Proxmox VE 9.1 llega con copias incrementales mucho más rápidas."
+        item = ET.fromstring(f"<item><description>{frase} {'palabra ' * 80}</description></item>")
+        self.assertEqual(server.rss_summary(item, 120), frase)
+        item = ET.fromstring("<item><description>" + "palabra " * 80 + "</description></item>")
+        self.assertTrue(server.rss_summary(item, 120).endswith("…"))
 
 
 class ClearEventsTests(unittest.TestCase):

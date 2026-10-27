@@ -50,6 +50,9 @@
   }
   function estadoVisual(m) {
     if (actividadViva) return actividadViva;
+    if (S.lector === 'buscando') return { gesto: 'curioso', accion: 'buscando' };
+    if (S.lector === 'leyendo') return { gesto: 'contento', accion: 'leyendo' };
+    if (S.lector === 'fin') return { gesto: 'alegre' };
     if (hablando) return { gesto: 'contento', accion: 'hablando' };
     if (Dash.data?.summary?.checking) return { accion: 'buscando' };
     if (S.temp === 'think') return { gesto: 'piensa' };
@@ -235,8 +238,8 @@
     if (synth) synth.cancel();
     talking(false);
   }
-  function browserSpeak(text) {
-    if (!synth) return;
+  function browserSpeak(text, fin) {
+    if (!synth) return fin && fin(false);
     try {
       // Igual que el servidor: en voz alta «Jordan» se dice «Yordan», no con jota española.
       const dicho = text.replace(/·/g, ',').replace(/(\d+)\s*%/g, '$1 por ciento')
@@ -247,9 +250,10 @@
       if (v) u.voice = v;
       u.lang = v?.lang || 'es-ES'; u.rate = 1; u.pitch = 1.15;
       u.onstart = () => talking(true);
-      u.onend = u.onerror = () => talking(false);
+      u.onend = () => { talking(false); if (fin) fin(true); };
+      u.onerror = () => { talking(false); if (fin) fin(false); };
       synth.speak(u);
-    } catch (_) { talking(false); }
+    } catch (_) { talking(false); if (fin) fin(false); }
   }
   /* El CT tarda unos segundos en sintetizar (1 vCPU), así que el audio se guarda aquí por frase y, al
      abrir el menú, se pide por adelantado el de las opciones más usadas: al tocarlas ya está listo. */
@@ -273,10 +277,12 @@
     return r.status === 409 ? 'ocupado' : null;
   }
 
-  async function speak(text) {
-    if (!S.voice || !text) return;
+  /* alTerminar: se llama cuando acaba de sonar (o si no pudo sonar), nunca si otra frase la cortó. */
+  async function speak(text, alTerminar) {
+    if (!S.voice || !text) return alTerminar && alTerminar(false);
     stopVoice();
     const my = speakSeq;
+    const fin = ok => { if (my === speakSeq && alTerminar) alTerminar(ok); };
     if (serverVoice) {
       try {
         const url = await fetchVoice(text);
@@ -284,28 +290,36 @@
         if (url && url !== 'ocupado') {
           audio = new Audio(url);
           audio.onplaying = () => talking(true);
-          audio.onended = audio.onerror = () => talking(false);
+          audio.onended = () => { talking(false); fin(true); };
+          audio.onerror = () => { talking(false); fin(false); };
           return await audio.play();
         }
       } catch (_) { if (my !== speakSeq) return; }
     }
-    browserSpeak(text);
+    browserSpeak(text, fin);
   }
 
   /* ---------- capa de opciones ---------- */
+  const svgIcon = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+  const NEWS_ICON = svgIcon('<path d="M4 5h13v14H6a2 2 0 0 1-2-2z"/><path d="M17 8h3v9a2 2 0 0 1-2 2"/><path d="M7.5 9h6M7.5 12.5h6M7.5 16h3.5"/>');
+  const LECTOR_ICONS = {
+    prev: svgIcon('<path d="M19 6 9 12l10 6zM5 6v12"/>'), next: svgIcon('<path d="m5 6 10 6-10 6zM19 6v12"/>'),
+    pause: svgIcon('<path d="M8 5v14M16 5v14"/>'), play: svgIcon('<path d="m7 5 12 7-12 7z"/>'),
+  };
   const OPTS = [
     { id: 'check', label: 'Revisar todo', icon: I.refresh },
     { id: 'what', label: '¿Qué hay de nuevo?', icon: I.bell },
     { id: 'srv', label: 'Servidores', icon: I.server },
     { id: 'rec', label: 'Grabar', icon: I.eyeOff },
+    { id: 'leer', label: 'Noticias', icon: NEWS_ICON },
     { id: 'news', label: 'palen.dev', icon: I.file },
     { id: 'redes', label: 'Redes', icon: I.users },
     { id: 'rest', label: 'Descansa', icon: I.moon },
   ];
   // Diseño en unidades de la pantalla del rack (1280×400) o de teléfono (560×440); se escala al tamaño real.
   const SPOTS = {
-    full: { w: 1280, h: 400, cy: 190, rx: 320, ry: 150, p: [[-290, -95], [-330, 0], [-290, 95], [0, 150], [290, 95], [330, 0], [290, -95]] },
-    compact: { w: 560, h: 440, cy: 232, rx: 205, ry: 160, p: [[-185, -105], [-210, 0], [-185, 105], [0, 155], [185, 105], [210, 0], [185, -105]] },
+    full: { w: 1280, h: 400, cy: 190, rx: 320, ry: 150, p: [[-290, -95], [-330, 0], [-290, 95], [-118, 140], [118, 140], [290, 95], [330, 0], [290, -95]] },
+    compact: { w: 560, h: 440, cy: 232, rx: 205, ry: 160, p: [[-185, -105], [-210, 0], [-185, 105], [-80, 148], [80, 148], [185, 105], [210, 0], [185, -105]] },
   };
   let ov, stage, idleTimer = null, thinkTimer = null;
 
@@ -324,8 +338,20 @@
         <form class="yy-ask" data-k="ask" hidden><input data-k="q" type="text" autocomplete="off" enterkeyhint="send" placeholder="Escríbele a Hermes…" aria-label="Mensaje para Hermes"><button type="submit" aria-label="Enviar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></svg></button></form>
       </div>
       <div class="yy yy-big yy-avatar" data-k="big" role="button" tabindex="0" aria-label="Yayen"></div>
-      <div class="yy-opts">${OPTS.map((o, i) => `<button class="yy-opt ${i < 3 ? 'l' : i === 3 ? 'b' : 'r'}" type="button" data-opt="${o.id}"><i>${o.icon}<s></s></i><span>${o.label}</span></button>`).join('')}</div>
+      <div class="yy-opts">${OPTS.map((o, i) => `<button class="yy-opt ${i < 3 ? 'l' : i < 5 ? 'b' : 'r'}" type="button" data-opt="${o.id}"><i>${o.icon}<s></s></i><span>${o.label}</span></button>`).join('')}</div>
       <button class="yy-voice" type="button" data-k="voice" aria-pressed="true" aria-label="Voz de Yayen">${I.speaker}<span>Voz</span></button>
+      <section class="yy-news" data-k="news" aria-live="polite">
+        <div class="yy-news-head"><span class="yy-news-src">${NEWS_ICON}<span>palen.dev</span></span><span data-k="n-meta"></span><span class="yy-news-dots" data-k="n-dots"></span></div>
+        <h2 data-k="n-title"></h2>
+        <p data-k="n-text"></p>
+        <div class="yy-news-ctl">
+          <button type="button" data-news="prev" aria-label="Noticia anterior">${LECTOR_ICONS.prev}</button>
+          <button type="button" data-news="pause" class="yy-play" aria-label="Pausar">${LECTOR_ICONS.pause}</button>
+          <button type="button" data-news="next" aria-label="Siguiente noticia">${LECTOR_ICONS.next}</button>
+          <button type="button" data-news="open" class="wide">Abrir en palen.dev</button>
+          <button type="button" data-news="close" class="wide ghost">Terminar</button>
+        </div>
+      </section>
     </div>`;
     document.body.appendChild(ov);
     stage = ov.querySelector('.yy-stage');
@@ -337,6 +363,7 @@
       if (e.target === ov || e.target === stage) close();
     });
     ov.querySelector('.yy-opts').addEventListener('click', e => { const b = e.target.closest('[data-opt]'); if (b) act(b.dataset.opt); });
+    q('news').addEventListener('click', e => { e.stopPropagation(); const b = e.target.closest('[data-news]'); if (b) lector[b.dataset.news](); });
     q('ask').addEventListener('submit', e => { e.preventDefault(); sendHermes(); });
     ov.querySelector('.yy-cloud').addEventListener('click', e => {
       if (e.target.closest('.yy-ask')) return; const go = S.target; close(); if (go) Dash.go(...go); });
@@ -350,6 +377,7 @@
     if (!ov) return;
     const z = parseFloat(document.body.style.zoom) || 1, W = innerWidth / z, H = innerHeight / z;
     const L = SPOTS[W / H < 2 ? 'compact' : 'full'], k = Math.min(W / L.w, H / L.h);
+    ov.classList.toggle('compact', L === SPOTS.compact);
     Object.assign(stage.style, { width: `${L.w}px`, height: `${L.h}px`, transform: `translate(${(W - L.w * k) / 2}px, ${(H - L.h * k) / 2}px) scale(${k})` });
     const cx = L.w / 2;
     ov.querySelector('.yy-big').style.top = `${L.cy}px`;
@@ -400,11 +428,110 @@
     clearTimeout(thinkTimer); clearTimeout(idleTimer);
     if (oyendo) oyendo.cancelar();
     ov.classList.remove('oyendo');
+    lector.apagar();
     stopVoice();
     ov.classList.remove('on', 'answer', 'thinking', 'hermes', 'linked');
     ov.setAttribute('aria-hidden', 'true');
     layout(); syncAvatarVisibility(); paint();
   }
+
+  /* ---------- noticiero (T-53) ----------
+     Yayen busca las noticias de palen.dev (las del RSS que ya trae el panel), presenta cada una en una
+     tarjeta grande y la lee con su voz; al terminar pasa sola a la siguiente. Mientras lee saca su libro.
+     Si la voz está apagada o no hay voz, avanza al ritmo de lectura. Todo sale de /api/status. */
+  const lector = {
+    items: [], i: 0, pausa: false, timer: null, turno: 0,
+    lista(d) {
+      const p = d?.integrations?.palendev?.data;
+      return (p?.posts || []).filter(x => x.title).sort((a, b) => (b.ts || 0) - (a.ts || 0));
+    },
+    voz(x, i) {
+      // Fija por posición (nada de pick): así el audio que se prepara por adelantado es el mismo que suena.
+      const intro = i === 0 ? 'Primera noticia.' : i === this.items.length - 1 ? 'Y la última.' : ['Siguiente.', 'Otra noticia.', 'Ahora esta.'][i % 3];
+      let texto = `${intro} ${x.title}.${x.summary ? ' ' + x.summary : ''}`;
+      if (texto.length > 390) {   // el servidor sintetiza 400 caracteres como mucho: frases completas
+        const corte = texto.slice(0, 390), fin = Math.max(corte.lastIndexOf('. '), corte.lastIndexOf('? '), corte.lastIndexOf('! '));
+        texto = fin > 60 ? corte.slice(0, fin + 1) : `${intro} ${x.title}.`;
+      }
+      return texto;
+    },
+    empezar() {
+      clearTimeout(this.timer); stopVoice();
+      S.lector = 'buscando'; this.pausa = false; this.items = []; touchIdle();
+      ov.classList.add('noticiero'); cloud(false); layout();
+      this.pintar({ title: 'Buscando noticias…', summary: 'Un segundo, Jordan, que reviso palen.dev.' }, -1);
+      paint();
+      Dash.emit('refresh');
+      const items = this.lista(Dash.data);
+      if (items[0]) fetchVoice(this.voz(items[0], 0), true).catch(() => {});   // la primera se va preparando mientras busca
+      this.timer = setTimeout(() => {
+        this.items = this.lista(Dash.data); this.i = 0;
+        if (!this.items.length) {
+          S.lector = 'fin'; paint();
+          const err = Dash.data?.integrations?.palendev?.error;
+          this.pintar({ title: 'No encontré noticias', summary: err ? `palen.dev no me responde: ${lower(err)}.` : 'palen.dev no tiene noticias publicadas ahora mismo.' }, -1);
+          return speak('No encontré noticias ahora mismo, Jordan.');
+        }
+        this.mostrar(0);
+      }, 1300);
+    },
+    mostrar(i) {
+      if (!ov.classList.contains('noticiero')) return;
+      clearTimeout(this.timer); stopVoice(); touchIdle();
+      this.i = Math.max(0, Math.min(i, this.items.length - 1));
+      const x = this.items[this.i], siguiente = this.items[this.i + 1];
+      S.lector = 'leyendo'; paint();
+      this.pintar(x, this.i);
+      if (this.pausa) return;
+      if (siguiente) fetchVoice(this.voz(siguiente, this.i + 1), true).catch(() => {});
+      const turno = ++this.turno, texto = this.voz(x, this.i);
+      const avanzar = () => {
+        if (turno !== this.turno || this.pausa || S.lector !== 'leyendo') return;
+        this.turno++; clearTimeout(this.timer); this.timer = setTimeout(() => this.siguiente(), 1400);
+      };
+      // Tiempo de lectura de la tarjeta. Con voz es además un seguro: si la voz del navegador nunca avisa de
+      // que terminó (pasa en Linux sin voces en español), se sigue igual en cuanto deja de sonar.
+      const lectura = Math.min(25000, 4000 + texto.split(' ').length * 330);
+      const vigilar = () => { if (turno === this.turno) this.timer = hablando ? setTimeout(vigilar, 1500) : (avanzar(), this.timer); };
+      if (S.voice) speak(texto, avanzar);
+      this.timer = setTimeout(vigilar, S.voice ? lectura + 6000 : lectura);
+    },
+    siguiente() {
+      touchIdle();
+      if (this.i < this.items.length - 1) return this.mostrar(this.i + 1);
+      S.lector = 'fin'; paint(); bump('hop');
+      this.pintar({ title: 'Eso es todo por ahora', summary: `Te leí ${plural(this.items.length, 'noticia', 'noticias')} de palen.dev. Toca «Anterior» para repasar o «Terminar» para cerrar.` }, -1);
+      speak(pick(['Eso es todo por ahora, Jordan.', 'Y hasta aquí las noticias.']));
+    },
+    pintar(x, i) {
+      const q = k => ov.querySelector(`[data-k="${k}"]`);
+      q('n-title').textContent = x.title || '';
+      q('n-text').textContent = x.summary || (i >= 0 ? 'Esta noticia no trae entradilla; ábrela en palen.dev para leerla entera.' : '');
+      q('n-meta').textContent = i >= 0 ? [`Noticia ${i + 1} de ${this.items.length}`, x.category, x.ts ? ago(x.ts) : ''].filter(Boolean).join(' · ') : '';
+      q('n-dots').innerHTML = i >= 0 ? this.items.map((_, k) => `<i class="${k === i ? 'on' : ''}"></i>`).join('') : '';
+      const pausa = ov.querySelector('[data-news="pause"]');
+      pausa.innerHTML = this.pausa ? LECTOR_ICONS.play : LECTOR_ICONS.pause;
+      pausa.setAttribute('aria-label', this.pausa ? 'Seguir leyendo' : 'Pausar');
+      ov.querySelector('[data-news="prev"]').disabled = !(i > 0 || (i < 0 && this.items.length));
+      ov.querySelector('[data-news="next"]').disabled = i < 0;
+      ov.querySelector('[data-news="pause"]').disabled = i < 0;
+      ov.querySelector('[data-news="open"]').disabled = i < 0 && !this.items.length;
+    },
+    prev() { this.pausa = false; this.mostrar(S.lector === 'fin' ? this.items.length - 1 : this.i - 1); },
+    next() { this.pausa = false; this.siguiente(); },
+    pause() {
+      this.pausa = !this.pausa; touchIdle();
+      if (this.pausa) { clearTimeout(this.timer); stopVoice(); this.pintar(this.items[this.i], this.i); }
+      else this.mostrar(this.i);
+    },
+    open() { const go = ['palendev']; close(); Dash.go(...go); },
+    close() { close(); },
+    apagar() {
+      clearTimeout(this.timer); this.pausa = false; this.turno++;
+      if (S.lector) { S.lector = null; }
+      if (ov) ov.classList.remove('noticiero');
+    },
+  };
 
   function think(then, ms = 1100) {
     via(false); ov.querySelector('[data-k="heard"]').hidden = true; ov.querySelector('[data-k="ask"]').hidden = true;
@@ -426,6 +553,7 @@
         .catch(err => say({ t: 'No pude', p: err.message, face: 'warn' }));
     }
     if (id === 'rest') { close(); S.rest = true; paint(); Dash.toast('Me quedo descansando. Tócame cuando me necesites.'); return; }
+    if (id === 'leer') return lector.empezar();
     think(() => answer[id](Dash.data));
   }
 

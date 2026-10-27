@@ -136,7 +136,7 @@ Servidor: `SystemSampler` (2 s), `CheckMonitor` paralelo con latencia alta confi
       "id": 123, "name": "CI", "status": "completed|in_progress|queued", "conclusion": "success|failure|cancelled|…",
       "branch": "main", "event": "push", "number": 212, "title": "", "actor": "palendev", "started_at": "ISO", "updated_at": "ISO"}]}]}},
     "palendev": {"enabled": true, …, "data": {"latency": 20, "count": 50, "stale_hours": 24, "last_news": 0, "last_blog": 0,
-      "posts": [{"title": "", "ts": 0, "category": "", "type": "news|blog", "path": "/blog/slug/"}],
+      "posts": [{"title": "", "ts": 0, "category": "", "type": "news|blog", "path": "/blog/slug/", "summary": "Entradilla del RSS en texto plano (≤ 420, frase completa; \"\" si no trae)"}],
       "blog_posts": [{"title": "", "ts": null, "category": "Blog", "type": "blog", "path": "/blog/slug/"}], // hasta 2 desde /blog local
       "cms": {"suscriptores": {"confirmado": 1, "pendiente": 1, "baja": 0},
               "listas": {"newsletter": {"confirmado": 0, "pendiente": 1, "baja": 0}}},

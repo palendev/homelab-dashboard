@@ -19,6 +19,7 @@ import json
 import base64
 import hashlib
 import hmac
+import html
 import ipaddress
 import os
 import re
@@ -1270,6 +1271,18 @@ class BlogTitleParser(HTMLParser):
             self.parts.append(data.strip())
 
 
+def rss_summary(item, limit=420):
+    """Entradilla de un <item> del RSS en texto plano: description o, si falta, content:encoded.
+    Sin HTML, sin espacios de más y cortada en una frase completa si es larga (Yayen la lee en voz alta)."""
+    raw = item.findtext("description") or item.findtext("{http://purl.org/rss/1.0/modules/content/}encoded") or ""
+    text = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", raw))).strip()
+    if len(text) <= limit:
+        return text
+    cut = text[:limit]
+    end = max(cut.rfind(". "), cut.rfind("? "), cut.rfind("! "))
+    return cut[:end + 1] if end > limit * 0.4 else cut.rsplit(" ", 1)[0] + "…"
+
+
 class PalenDev(Integration):
     """palen.dev: noticias del RSS (público, por la IP local de la VM) y, con token, el estado del CMS
     (borradores, newsletter, cola de correo) en /api/panel/estado."""
@@ -1292,7 +1305,8 @@ class PalenDev(Integration):
                     ts = None
                 link = item.findtext("link") or ""
                 posts.append({"title": (item.findtext("title") or "").strip(), "ts": ts, "category": item.findtext("category") or "",
-                              "type": "blog" if "/blog/" in link else "news"})
+                              "type": "blog" if "/blog/" in link else "news", "path": urlsplit(link).path or None,
+                              "summary": rss_summary(item)})
         except ET.ParseError as error:
             raise IntegrationError(f"rss.xml no es XML válido: {error}")
         posts.sort(key=lambda p: p["ts"] or 0, reverse=True)
