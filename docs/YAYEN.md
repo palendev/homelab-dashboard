@@ -131,6 +131,8 @@ Lo que le preguntas manteniéndolo pulsado lo contesta **Gemini**, con la API gr
 pregunta, el panel le manda un resumen del homelab: chequeos caídos o lentos, nodos y VMs de Proxmox, último backup,
 equipos de Casa, pendientes y suscriptores. Así puede contestar «¿cómo va sunny?» con datos de verdad.
 
+**Yayen es el agente autónomo del homelab (T-90).** En pantalla y en voz nunca aparece «Gemini», «Google» ni «Hermes»: la nube dice «Agente», el modelo tiene orden de presentarse solo como Yayen, el panel borra cualquier autorreferencia que se cuele y los errores salen en voz de Yayen (el detalle técnico queda en `journalctl -u homelab-panel`).
+
 Cómo responde Yayen:
 
 - Empieza cada respuesta con un gesto (`[esceptico]`, `[preocupado]`, `[risa]`…). La pantalla lo quita del texto y
@@ -148,7 +150,7 @@ Privacidad:
 Respaldos:
 
 - Si Gemini falla o se acaba la cuota del día, contesta Hermes (si está configurado). La etiqueta de la nube dice
-  quién respondió: «Gemini» o «Hermes».
+  «Agente» en ambos casos.
 - Si no hay Whisper de Hermes para entender la voz, la transcribe Gemini.
 
 Configuración en `/etc/homelab-panel/secrets.env` (después, `systemctl restart homelab-panel`):

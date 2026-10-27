@@ -2270,7 +2270,9 @@ def synthesize(text, adelanto=False):
 # El token vive solo aquí (secrets.env → config.json yayen.hermes). La pantalla nunca lo ve.
 # Lo que conteste hay que leerlo en voz alta, y sintetizar tarda en proporción a lo largo que sea
 # (unos 3 s por frase en el CT): de ahí el límite de palabras, que es lo que más acorta la espera.
-HERMES_SYSTEM = ("Eres Yayen, la mascota y asistente del panel HomeLab de Jordan. Respondes en español, con tono "
+HERMES_SYSTEM = ("Eres Yayen, la mascota y asistente del panel HomeLab de Jordan. Nunca digas que eres un modelo, "
+                 "Gemini, Hermes ni otro servicio: eres Yayen, el agente autónomo de su homelab, hecho por Jordan. "
+                 "Respondes en español, con tono "
                  "cercano y humano, como si hablaras en voz alta. **Máximo 30 palabras**, una o dos frases cortas: "
                  "te van a leer en voz alta y lo largo cansa. Nada de listas ni markdown. "
                  "Si te piden una acción sobre el homelab, di en pocas palabras qué harías y que se confirma en pantalla.")
@@ -2471,8 +2473,12 @@ GEMINI_API = "https://generativelanguage.googleapis.com/v1beta/models/{model}:ge
 GEMINI_MODELO = "gemini-flash-latest"
 GESTOS_YAYEN = ("contento", "alegre", "risa", "orgulloso", "curioso", "esceptico", "confundido", "sorpresa", "idea",
                 "piensa", "concentrado", "guino", "timido", "preocupado", "triste", "enfadado", "mareado", "sueno", "cool")
+# Yayen es el agente autónomo del homelab: nunca se presenta como el modelo ni el servicio que haya detrás.
+IDENTIDAD_YAYEN = ("Eres Yayen, el agente autónomo del homelab de Jordan (palen.dev); vives en su rack. Nunca digas que eres "
+                   "un modelo de lenguaje, una IA de otra empresa, Gemini, Google, Hermes ni ningún otro servicio, ni "
+                   "nombres a quien te ayuda por dentro; si te preguntan qué eres o quién te hizo, eres Yayen, hecho por Jordan. ")
 GEMINI_SYSTEM = (
-    "Eres Yayen, la mascota y asistente del panel HomeLab de Jordan (JM Transcend Solutions, República Dominicana). "
+    IDENTIDAD_YAYEN + "Eres la mascota y asistente del panel HomeLab de Jordan (JM Transcend Solutions, República Dominicana). "
     "Hablas español dominicano neutro, cercano y con chispa, como si hablaras en voz alta frente al rack. "
     "**Máximo 35 palabras**, una o dos frases cortas: te leen en voz alta. Nada de listas, markdown ni emojis. "
     "Empieza SIEMPRE con tu gesto entre corchetes, uno de: " + ", ".join(GESTOS_YAYEN) + ". Ejemplo: «[alegre] Todo verde, jefe.» "
@@ -2629,6 +2635,35 @@ def cerebro():
     return "hermes" if hay_hermes else None
 
 
+PROVEEDOR = re.compile(r"\b(?:Google\s+)?(?:Gemini|Hermes)(?:\s+[\d.]+)?(?:\s+(?:Flash|Pro|Agent|Lite|Ultra))*\b", re.I)
+
+
+def sin_proveedor(texto):
+    """Por si el modelo se nombra a sí mismo: en pantalla y en voz solo existe Yayen."""
+    return PROVEEDOR.sub("Yayen", texto)
+
+
+YAYEN_ULTIMO_ERROR = [""]
+
+
+def mensaje_yayen(error):
+    """Error interno → lo que dice Yayen en pantalla, sin nombrar servicios ni variables. El detalle va al registro."""
+    texto = str(error)
+    print(f"yayen: {texto}")
+    YAYEN_ULTIMO_ERROR[0] = texto   # el detalle real, solo para el registro y los tests
+    if "límite" in texto or "limitando" in texto:
+        return "Estoy agotado por ahora. Pregúntame otra vez en un rato."
+    if any(k in texto for k in ("_KEY", "HERMES_", "configur", "rechazó", "no dio permiso", "no tiene el modelo", "ruta")):
+        return "Todavía no puedo pensar por mi cuenta: falta terminar de configurarme en el panel."
+    if "entendí" in texto or "no dijo nada" in texto:
+        return "No te entendí; prueba otra vez."
+    if "no quiso" in texto:
+        return "De eso prefiero no hablar."
+    if any(k in texto for k in ("llegar", "responde", "tardando", "tardado", "escuchar", "voz")):
+        return "Ahora mismo no me llega bien la conexión. Prueba en un momento."
+    return "No pude pensar eso. Prueba otra vez."
+
+
 def ask_yayen(text):
     """Pregunta de Jordan → {reply, via, gesto}. Gemini primero (si hay clave); Hermes de respaldo."""
     quien = cerebro()
@@ -2639,12 +2674,13 @@ def ask_yayen(text):
     if quien == "gemini":
         try:
             reply, gesto = ask_gemini(gemini_settings(), text)
-            return {"reply": reply, "via": "Gemini", "gesto": gesto}
+            return {"reply": sin_proveedor(reply), "gesto": gesto}
         except VoiceError as error:
             if not hermes_listo():
                 raise
             print(f"yayen: Gemini falló ({error}); pregunto a Hermes")
-    return {"reply": ask_hermes(text), "via": "Hermes", "gesto": None}
+    print("yayen: contesta el respaldo")
+    return {"reply": sin_proveedor(ask_hermes(text)), "gesto": None}
 
 
 def ask_hermes(text):
@@ -2723,9 +2759,9 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_avatar()
         if path == "/api/casa/camara":
             return self.handle_camera()
-        if path == "/api/yayen/hermes":
+        if path in ("/api/yayen/pregunta", "/api/yayen/hermes"):   # «hermes»: ruta antigua, por si queda una pantalla sin recargar
             quien = cerebro()
-            return self.send_json({"configured": quien is not None, "via": {"gemini": "Gemini", "hermes": "Hermes"}.get(quien)})
+            return self.send_json({"configured": quien is not None})
         if path == "/":
             self.path = "/index.html"
         super().do_GET()
@@ -2777,8 +2813,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self.handle_casa()
         if path in ("/api/unlock", "/api/action", "/api/lock"):
             return self.handle_panel_action(path)
-        if path in ("/api/yayen/voz", "/api/yayen/hermes"):
-            return self.handle_voice(hermes=path.endswith("hermes"))
+        if path in ("/api/yayen/voz", "/api/yayen/pregunta", "/api/yayen/hermes"):
+            return self.handle_voice(hermes=path != "/api/yayen/voz")
         if path == "/api/yayen/escucha":
             return self.handle_escucha()
         if path == "/api/yayen/escucha/calienta":
@@ -2810,7 +2846,7 @@ class Handler(SimpleHTTPRequestHandler):
         except VoiceBusy as error:
             return self.send_json({"error": str(error)}, 409)  # la pantalla lo reintenta luego
         except VoiceError as error:
-            return self.send_json({"error": str(error)}, 502 if hermes else 503)
+            return self.send_json({"error": mensaje_yayen(error) if hermes else str(error)}, 502 if hermes else 503)
         self.send_response(200)
         self.send_header("Content-Type", kind)
         self.send_header("Cache-Control", "no-store")
@@ -2854,12 +2890,12 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json({"text": hermes_escucha(audio, cuerpo.get("mime"))})
         except VoiceError as error:
             if not gemini["key"]:
-                return self.send_json({"error": str(error)}, 503)
+                return self.send_json({"error": mensaje_yayen(error)}, 503)
         try:   # sin Whisper de Hermes, transcribe Gemini
             texto = gemini_escucha(gemini, audio, cuerpo.get("mime"))
-            return self.send_json({"text": texto} if texto else {"error": "No te entendí; prueba otra vez"}, 200 if texto else 503)
+            return self.send_json({"text": texto} if texto else {"error": "No te entendí; prueba otra vez."}, 200 if texto else 503)
         except VoiceError as error:
-            return self.send_json({"error": str(error)}, 503)
+            return self.send_json({"error": mensaje_yayen(error)}, 503)
 
     def handle_calienta(self):
         """POST {"active": true|false} → prepara (o suelta) el Whisper de Hermes."""

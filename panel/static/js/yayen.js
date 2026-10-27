@@ -1,9 +1,9 @@
 /* Yayen: el asistente del Inicio.
    - En la tarjeta de estado: personaje con dos hojas y su globo, con la cara y el mensaje según Dash.overall().
    - Un toque: abre sus opciones en órbita y responde EN LOCAL con los datos de /api/status, en una nube
-     blanca de pensamiento y en voz alta (voz del navegador; la voz propia con Piper llega después).
-   - Mantener pulsado: hablar con Hermes. El cerebro es Gemini (T-88; Hermes de respaldo): contesta con el
-     estado del homelab y elige el gesto con el que Yayen lo dice. Sin cerebro configurado, lo dice y no escucha.
+     blanca de pensamiento y en voz alta (voz del navegador o la voz propia del servidor).
+   - Mantener pulsado: hablarle a Yayen. Contesta el modelo que haya detrás (T-88) con el estado del homelab y
+     elige el gesto. En pantalla y en voz nunca se nombra ese servicio: Yayen es el agente del homelab (T-90).
    - Modo ligero automático en equipos con poca RAM o pocos núcleos (la mini PC): Yayen sigue vivo a 12 fps,
      sin desenfoques ni partículas de ambiente, y se apagan las demás animaciones continuas del panel.
    No guarda nada en el servidor; la preferencia de voz vive en este navegador. */
@@ -16,7 +16,7 @@
     get(k, def) { try { const v = localStorage.getItem(k); return v == null ? def : JSON.parse(v); } catch (_) { return def; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) { /* sin almacenamiento: solo esta sesión */ } },
   };
-  const S = { menu: false, hermes: false, temp: null, rest: false, line: 0, voice: store.get('yayen.voz', true), target: null };
+  const S = { menu: false, agente: false, temp: null, rest: false, line: 0, voice: store.get('yayen.voz', true), target: null };
   /* Modo ligero: apaga todo lo que se mueve sin parar. En la mini PC (Atom de 4 núcleos) el renderizador
      se comía dos núcleos solo animando. Se detecta por hardware, pero manda lo que diga la URL:
      ?ligero=1 lo fuerza y ?ligero=0 lo quita, y la decisión se recuerda en esa pantalla. */
@@ -243,7 +243,7 @@
   };
 
   /* ---------- voz ----------
-     Primero la voz propia de Yayen («Digital», Piper en el servidor: POST /api/yayen/voz → audio).
+     Primero la voz propia de Yayen («Digital», sintetizada en el servidor: POST /api/yayen/voz → audio).
      Si el servidor no la tiene instalada (503), usa la del navegador y vuelve a probar a los 5 min. */
   const synth = window.speechSynthesis;
   const talking = hablarConPersonaje;
@@ -347,13 +347,13 @@
     ov.innerHTML = `<div class="yy-stage">
       <svg class="yy-orbit" preserveAspectRatio="none"><defs><linearGradient id="yy-orbit-g" x1="0" x2="1"><stop offset="0" stop-color="#2fb6ff"/><stop offset="1" stop-color="#a35cff"/></linearGradient></defs><ellipse/></svg>
       <div class="yy-cloud" role="status" aria-live="polite">
-        <span class="yy-via"><i></i><span data-k="via">Local</span></span>
+        <span class="yy-via"><i></i><span data-k="via">Al instante</span></span>
         <span class="yy-puffs" aria-hidden="true"><i class="p1"></i><i class="p2"></i><i class="p3"></i><i class="p4"></i><i class="p5"></i><i class="p6"></i><i class="p7"></i><i class="t1"></i><i class="t2"></i><i class="t3"></i></span>
         <b><span data-k="t">¿Qué hacemos, Jordan?</span><span class="yy-dots"><i></i><i></i><i></i></span></b>
         <span class="yy-heard" data-k="heard" hidden></span>
         <span class="yy-nivel" data-k="nivel" aria-hidden="true"><i></i></span>
         <p data-k="p">Toca una opción.</p>
-        <form class="yy-ask" data-k="ask" hidden><input data-k="q" type="text" autocomplete="off" enterkeyhint="send" placeholder="Escríbele a Hermes…" aria-label="Mensaje para Hermes"><button type="submit" aria-label="Enviar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></svg></button></form>
+        <form class="yy-ask" data-k="ask" hidden><input data-k="q" type="text" autocomplete="off" enterkeyhint="send" placeholder="Escríbeme…" aria-label="Mensaje para Yayen"><button type="submit" aria-label="Enviar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></svg></button></form>
       </div>
       <div class="yy yy-big yy-avatar" data-k="big" role="button" tabindex="0" aria-label="Yayen"></div>
       <div class="yy-opts">${OPTS.map((o, i) => `<button class="yy-opt ${i < 3 ? 'l' : i < 5 ? 'b' : 'r'}" type="button" data-opt="${o.id}"><i>${o.icon}<s></s></i><span>${o.label}</span></button>`).join('')}</div>
@@ -382,10 +382,10 @@
     });
     ov.querySelector('.yy-opts').addEventListener('click', e => { const b = e.target.closest('[data-opt]'); if (b) act(b.dataset.opt); });
     q('news').addEventListener('click', e => { e.stopPropagation(); const b = e.target.closest('[data-news]'); if (b) lector[b.dataset.news](); });
-    q('ask').addEventListener('submit', e => { e.preventDefault(); sendHermes(); });
+    q('ask').addEventListener('submit', e => { e.preventDefault(); enviarPregunta(); });
     ov.querySelector('.yy-cloud').addEventListener('click', e => {
       if (e.target.closest('.yy-ask')) return; const go = S.target; close(); if (go) Dash.go(...go); });
-    press(q('big'), () => { if (oyendo) return oyendo.parar(); close(); }, () => { touchIdle(); lector.apagar(); stopVoice(); paint(); hermesHold(); });
+    press(q('big'), () => { if (oyendo) return oyendo.parar(); close(); }, () => { touchIdle(); lector.apagar(); stopVoice(); paint(); mantenerPulsado(); });
     syncVoice();
     window.addEventListener('resize', layout);
   }
@@ -411,45 +411,45 @@
   const later = (fn, ms) => { clearTimeout(thinkTimer); thinkTimer = setTimeout(fn, ms); };
   function touchIdle() { clearTimeout(idleTimer); idleTimer = setTimeout(close, 45000); }
   function cloud(on, thinking = false) { ov.classList.toggle('answer', on); ov.classList.toggle('thinking', on && thinking); }
-  let cerebro = 'Hermes';   // quién contesta de verdad: «Gemini» o «Hermes» (lo dice GET /api/yayen/hermes)
-  function via(hermes) { ov.classList.toggle('hermes', hermes); ov.querySelector('[data-k="via"]').textContent = hermes ? cerebro : 'Local'; }
+  // La etiqueta de la nube: «Pensando» cuando contesta el agente, «Al instante» con los datos de la pantalla.
+  function via(agente) { ov.classList.toggle('agente', agente); ov.querySelector('[data-k="via"]').textContent = agente ? 'Agente' : 'Al instante'; }
   function say(r, asAnswer = true) {
     ov.querySelector('[data-k="t"]').textContent = r.t || '';
     ov.querySelector('[data-k="p"]').textContent = r.p || '';
     S.target = r.go || null;
     ov.classList.toggle('linked', !!S.target);
-    // Solo suena lo que contesta Hermes. Las respuestas del menú salen de datos que ya están en la
+    // Solo suena lo que contesta el agente. Las respuestas del menú salen de datos que ya están en la
     // pantalla, y sintetizarlas costaba unos segundos de espera para leer en voz alta lo que ya se ve.
-    if (asAnswer) { cloud(true); if (r.hermes) speak(r.voz || r.p || r.t); }
+    if (asAnswer) { cloud(true); if (r.agente) speak(r.voz || r.p || r.t); }
   }
   function bump(cls) {
     avatares.forEach(a => { if (cls === 'hop') { a.api.saltar(); a.api.efecto('chispas', 650); } else if (cls === 'flap') a.api.saludar(); });
   }
 
-  function open(hermes) {
+  function open(agente) {
     if (!ov) buildOverlay();
     S.menu = true; S.rest = false;
     ov.classList.add('on'); ov.setAttribute('aria-hidden', 'false');
     ov.querySelector('[data-k="heard"]').hidden = true; ov.querySelector('[data-k="ask"]').hidden = true;
     layout(); touchIdle();
     syncAvatarVisibility();
-    if (hermes) return hermesHold();
+    if (agente) return mantenerPulsado();
     via(false); cloud(false);
     S.temp = 'happy'; paint(); bump('hop'); bump('flap');
     const o = Dash.data ? Dash.overall(Dash.data) : null;
     say({ t: pick(['¿Qué necesitas, Jordan?', 'Dime, Jordan.', '¿En qué te ayudo?']),
-      p: o && o.level === 'error' ? 'Hay algo caído; pregúntame qué hay de nuevo.' : 'Toca una opción, o mantenme pulsado para hablar con Hermes.' }, false);
+      p: o && o.level === 'error' ? 'Hay algo caído; pregúntame qué hay de nuevo.' : 'Toca una opción, o mantenme pulsado y háblame.' }, false);
     later(() => { S.temp = null; paint(); }, 1300);
   }
   function close() {
     if (!ov) return;
-    S.menu = false; S.hermes = false; S.temp = null; S.target = null;
+    S.menu = false; S.agente = false; S.temp = null; S.target = null;
     clearTimeout(thinkTimer); clearTimeout(idleTimer);
     if (oyendo) oyendo.cancelar();
     ov.classList.remove('oyendo');
     lector.apagar();
     stopVoice();
-    ov.classList.remove('on', 'answer', 'thinking', 'hermes', 'linked');
+    ov.classList.remove('on', 'answer', 'thinking', 'agente', 'linked');
     ov.setAttribute('aria-hidden', 'true');
     layout(); syncAvatarVisibility(); paint();
   }
@@ -576,12 +576,12 @@
     think(() => answer[id](Dash.data));
   }
 
-  /* Mantener pulsado = Hermes. Por ahora se le escribe (el micrófono llegará con Whisper local).
-     El panel hace de puente (POST /api/yayen/hermes): el token de Hermes nunca llega a la pantalla. */
+  /* Mantener pulsado = hablarle al agente. El panel hace de puente (POST /api/yayen/pregunta): las claves
+     nunca llegan a la pantalla. */
   /* ---------- oído ----------
      La pantalla del rack es táctil y no tiene teclado: mantener pulsado abre el micrófono. Se graba
      mientras hablas, se corta solo cuando te callas (o al tocar), y el audio va al panel, que se lo
-     pasa al Whisper local de Hermes. Si no hay micrófono o el navegador no deja (hace falta origen
+     pasa a transcribir. Si no hay micrófono o el navegador no deja (hace falta origen
      seguro: HTTPS o la bandera del kiosco), queda el campo de texto de antes como respaldo. */
   const ESCUCHA = { MAX_MS: 15000, SILENCIO_MS: 1200, MINIMO_MS: 600, UMBRAL: 0.014 };
   let oyendo = null;   // { parar(), cancelar() } mientras el micrófono está abierto
@@ -651,7 +651,7 @@
 
   async function escuchar() {
     const barra = ov.querySelector('[data-k="nivel"]');
-    // Mientras hablas, Hermes va cargando Whisper: así la transcripción no paga el arranque.
+    // Mientras hablas, el servidor prepara la transcripción: así no paga el arranque.
     fetch('/api/yayen/escucha/calienta', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Panel': '1' },
       body: JSON.stringify({ active: true }) }).catch(() => {});
     let audio;
@@ -677,24 +677,23 @@
 
   function campoDeTexto(aviso) {
     const ask = ov.querySelector('[data-k="ask"]');
-    say({ t: 'Te escucho', p: aviso || '¿Qué le digo a Hermes?' }, false);
+    say({ t: 'Te escucho', p: aviso || '¿Qué me quieres decir?' }, false);
     ask.hidden = false;
     setTimeout(() => { const q = ov.querySelector('[data-k="q"]'); if (q) q.focus(); }, 50);
   }
 
-  async function hermesHold() {
-    S.hermes = true; via(true); cloud(true);
+  async function mantenerPulsado() {
+    S.agente = true; via(true); cloud(true);
     S.temp = 'listen'; paint();
     const ask = ov.querySelector('[data-k="ask"]');
     let ready = false;
     try {
-      const c = await (await fetch('/api/yayen/hermes', { cache: 'no-store' })).json();
-      ready = c.configured; if (c.via) { cerebro = c.via; via(true); }
+      ready = (await (await fetch('/api/yayen/pregunta', { cache: 'no-store' })).json()).configured;
     } catch (_) { /* sin servidor */ }
-    if (!S.menu || !S.hermes) return;
+    if (!S.menu || !S.agente) return;
     if (!ready) {
       ask.hidden = true;
-      say({ t: 'Todavía no tengo cerebro', p: 'Falta la clave de Gemini (GEMINI_API_KEY) en el panel. Por ahora, toca una opción.' });
+      say({ t: 'Todavía no pienso por mi cuenta', p: 'Falta terminar de configurarme en el panel. Por ahora, toca una opción.' });
       return later(() => { S.temp = null; paint(); }, 1600);
     }
     if (!puedeOir()) return campoDeTexto('Aquí no puedo abrir el micrófono. Escríbele.');
@@ -703,37 +702,36 @@
     ov.classList.add('oyendo');
     say({ t: 'Te escucho…', p: 'Habla y cuando pares te entiendo. Toca para enviar ya.' }, false);
     const r = await escuchar();
-    if (!S.menu || !S.hermes) return;
-    if (r.fallo === 'permiso') return campoDeTexto('No me dejaron usar el micrófono. Escríbele mientras tanto.');
+    if (!S.menu || !S.agente) return;
+    if (r.fallo === 'permiso') return campoDeTexto('No me dejaron usar el micrófono. Escríbeme mientras tanto.');
     if (r.fallo) return campoDeTexto(typeof r.fallo === 'string' && r.fallo !== 'sin-microfono'
-      ? `${r.fallo} Escríbele mientras tanto.` : 'No pude escucharte. Escríbele mientras tanto.');
+      ? `${r.fallo} Escríbeme mientras tanto.` : 'No pude escucharte. Escríbeme mientras tanto.');
     if (r.vacio) { say({ t: 'No te oí', p: 'No me llegó nada. Mantenme pulsado y háblame.' }); return later(() => { S.temp = null; paint(); }, 1600); }
-    preguntarHermes(r.texto);
+    preguntar(r.texto);
   }
-  function sendHermes() {
+  function enviarPregunta() {
     const input = ov.querySelector('[data-k="q"]'), text = input.value.trim();
     if (!text) return;
     input.value = '';
-    preguntarHermes(text);
+    preguntar(text);
   }
 
-  /* Lo que le llega a Hermes, venga del micrófono o del campo de texto. */
-  async function preguntarHermes(text) {
+  /* Lo que le llega al agente, venga del micrófono o del campo de texto. */
+  async function preguntar(text) {
     ov.querySelector('[data-k="ask"]').hidden = true; touchIdle();
     const heard = ov.querySelector('[data-k="heard"]');
     heard.hidden = false; heard.textContent = `«${text}»`;
     S.temp = 'think'; S.gestoRespuesta = null; paint(); cloud(true, true); say({ t: 'Pensando…', p: '' }, false);
     let r;
     try {
-      const res = await fetch('/api/yayen/hermes', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Panel': '1' }, body: JSON.stringify({ text }) });
+      const res = await fetch('/api/yayen/pregunta', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Panel': '1' }, body: JSON.stringify({ text }) });
       const data = await res.json().catch(() => ({}));
-      if (res.ok && data.via) { cerebro = data.via; via(true); }
-      S.gestoRespuesta = data.gesto || null;   // Gemini elige cómo lo dice Yayen (alegre, esceptico, preocupado…)
-      r = res.ok ? { t: '', p: data.reply || 'No me salió nada.', hermes: true }
-                 : { t: `${cerebro} no respondió`, p: data.error || `Error ${res.status}` };
-    } catch (_) { r = { t: `${cerebro} no respondió`, p: 'No pude llegar al panel.' }; }
+      S.gestoRespuesta = data.gesto || null;   // el agente elige cómo lo dice Yayen (alegre, esceptico, preocupado…)
+      r = res.ok ? { t: '', p: data.reply || 'No me salió nada.', agente: true }
+                 : { t: 'Uy', p: data.error || 'No pude pensar eso. Prueba otra vez.' };
+    } catch (_) { r = { t: 'Uy', p: 'No me llega el panel ahora mismo.' }; }
     if (!S.menu) return;
-    S.temp = r.hermes ? 'happy' : 'error'; cloud(true); say(r); paint(); touchIdle();
+    S.temp = r.agente ? 'happy' : 'error'; cloud(true); say(r); paint(); touchIdle();
     setTimeout(() => { if (S.menu && S.temp === 'error') { S.temp = null; paint(); } }, 2400);
   }
 
@@ -784,7 +782,7 @@
     mount(el) {
       hero = el;
       el.innerHTML = `<div class="yy-hero">
-        <div class="yy-wrap"><div class="yy yy-avatar" role="button" tabindex="0" aria-label="Yayen: toca para ver opciones, mantén pulsado para hablar con Hermes"></div><span class="yy-badge ok">✓</span></div>
+        <div class="yy-wrap"><div class="yy yy-avatar" role="button" tabindex="0" aria-label="Yayen: toca para ver opciones, mantén pulsado para hablarle"></div><span class="yy-badge ok">✓</span></div>
         <button class="yy-say" type="button" data-hero><span class="yy-who">Yayen</span><span class="yy-bub"><b data-k="yt">Conectando…</b><span data-k="yp">Esperando datos del panel.</span></span></button>
       </div>`;
       crearAvatar(el.querySelector('.yy-avatar'), 'hero');

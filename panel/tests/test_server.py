@@ -965,35 +965,39 @@ class GeminiTests(unittest.TestCase):
         return response.code, json.load(response)
 
     def test_contesta_gemini_con_gesto_y_memoria(self):
-        with urlopen(self.base + "/api/yayen/hermes", timeout=2) as r:
-            self.assertEqual(json.load(r), {"configured": True, "via": "Gemini"})
-        code, data = self.post("/api/yayen/hermes", {"text": "¿Cómo va el rack?"})
-        self.assertEqual((code, data), (200, {"reply": "Todo bien, me dijiste: ¿Cómo va el rack?", "via": "Gemini", "gesto": "alegre"}))
+        with urlopen(self.base + "/api/yayen/pregunta", timeout=2) as r:
+            self.assertEqual(json.load(r), {"configured": True})
+        code, data = self.post("/api/yayen/pregunta", {"text": "¿Cómo va el rack?"})
+        self.assertEqual((code, data), (200, {"reply": "Todo bien, me dijiste: ¿Cómo va el rack?", "gesto": "alegre"}))
+        self.assertIn("Nunca digas que eres", FakeGemini.peticiones[-1][1]["systemInstruction"]["parts"][0]["text"])
         path, body = FakeGemini.peticiones[-1]
         self.assertTrue(path.endswith("/gemini-flash-latest:generateContent"))
         self.assertIn("Chequeos: 3 de 3 bien.", body["systemInstruction"]["parts"][0]["text"])
         self.assertEqual(body["tools"], [{"google_search": {}}])
-        self.post("/api/yayen/hermes", {"text": "¿Y la RAM?"})
+        self.post("/api/yayen/pregunta", {"text": "¿Y la RAM?"})
         roles = [c["role"] for c in FakeGemini.peticiones[-1][1]["contents"]]
         self.assertEqual(roles, ["user", "model", "user"])   # recuerda lo anterior
 
     def test_reintenta_sin_busqueda(self):
         FakeGemini.modo = "sin-tools"
-        self.assertEqual(self.post("/api/yayen/hermes", {"text": "Hola"})[0], 200)
+        self.assertEqual(self.post("/api/yayen/pregunta", {"text": "Hola"})[0], 200)
         self.assertNotIn("tools", FakeGemini.peticiones[-1][1])
 
     def test_errores_claros(self):
         FakeGemini.modo = "cuota"
-        code, data = self.post("/api/yayen/hermes", {"text": "Hola"})
-        self.assertEqual(code, 502); self.assertIn("límite gratis", data["error"])
+        code, data = self.post("/api/yayen/pregunta", {"text": "Hola"})
+        self.assertEqual(code, 502); self.assertIn("límite gratis", server.YAYEN_ULTIMO_ERROR[0])
+        self.assertEqual(data["error"], "Estoy agotado por ahora. Pregúntame otra vez en un rato.")
         FakeGemini.modo = "ok"
         self.gemini("clave-mala")
-        self.assertIn("GEMINI_API_KEY", self.post("/api/yayen/hermes", {"text": "Hola"})[1]["error"])
+        self.assertNotIn("Gemini", self.post("/api/yayen/pregunta", {"text": "Hola"})[1]["error"])
+        self.assertIn("GEMINI_API_KEY", server.YAYEN_ULTIMO_ERROR[0])
 
     def test_si_gemini_falla_contesta_hermes(self):
         FakeGemini.modo = "cuota"
         with patch.object(server, "hermes_listo", lambda: True), patch.object(server, "ask_hermes", lambda t: "Soy Hermes"):
-            self.assertEqual(self.post("/api/yayen/hermes", {"text": "Hola"})[1], {"reply": "Soy Hermes", "via": "Hermes", "gesto": None})
+            self.assertEqual(self.post("/api/yayen/pregunta", {"text": "Hola"})[1], {"reply": "Soy Yayen", "gesto": None})   # nunca se nombra
+        self.assertEqual(server.sin_proveedor("Soy Gemini 2.5 Flash de Google y uso Hermes Agent"), "Soy Yayen de Google y uso Yayen")
 
     def test_transcribe_si_no_hay_whisper(self):
         code, data = self.post("/api/yayen/escucha", {"audio": "data:audio/webm;codecs=opus;base64,AAAA", "mime": "audio/webm;codecs=opus"})
@@ -1387,7 +1391,7 @@ class HermesTests(unittest.TestCase):
             srv.server_close()
 
     def call(self, payload=None, header=True):
-        req = Request(self.base + "/api/yayen/hermes", data=None if payload is None else json.dumps(payload).encode(),
+        req = Request(self.base + "/api/yayen/pregunta", data=None if payload is None else json.dumps(payload).encode(),
                       method="GET" if payload is None else "POST",
                       headers={"Content-Type": "application/json", **({"X-Panel": "1"} if header else {})})
         try:
@@ -1420,21 +1424,21 @@ class HermesTests(unittest.TestCase):
                                                               "token": "", "model": "", "user": "", "password": "",
                                                               "login_path": "/auth/password-login", "auth": "auto",
                                                               "mode": "openai", "job": "yayen-pregunta"}):
-            self.assertEqual(self.call()[1], {"configured": False, "via": None})
+            self.assertEqual(self.call()[1], {"configured": False})
             response, data = self.call({"text": "Hola"})
             self.assertEqual(response.status, 502)
-            self.assertIn("HERMES_URL", data["error"])
+            self.assertIn("HERMES_URL", server.YAYEN_ULTIMO_ERROR[0])   # en pantalla, sin nombres: ver el registro
 
     def test_url_sin_credenciales_no_esta_configurado(self):
         self.ajustes()
-        self.assertEqual(self.call()[1], {"configured": False, "via": None})
+        self.assertEqual(self.call()[1], {"configured": False})
         response, data = self.call({"text": "Hola"})
         self.assertEqual(response.status, 502)
-        self.assertIn("HERMES_USER", data["error"])
+        self.assertIn("HERMES_USER", server.YAYEN_ULTIMO_ERROR[0])   # en pantalla, sin nombres: ver el registro
 
     def test_reply_through_panel(self):
         self.use("bueno")
-        self.assertEqual(self.call()[1], {"configured": True, "via": "Hermes"})
+        self.assertEqual(self.call()[1], {"configured": True})
         response, data = self.call({"text": "¿Cómo va la RAM?"})
         self.assertEqual(response.status, 200)
         self.assertEqual(data["reply"], "Eco: ¿Cómo va la RAM?")
@@ -1443,14 +1447,14 @@ class HermesTests(unittest.TestCase):
         self.use("malo")
         response, data = self.call({"text": "Hola"})
         self.assertEqual(response.status, 502)
-        self.assertIn("token", data["error"])
+        self.assertIn("token", server.YAYEN_ULTIMO_ERROR[0])   # en pantalla, sin nombres: ver el registro
         self.assertEqual(self.call({"text": "Hola"}, header=False)[0].status, 403)
 
     def test_entra_con_usuario_y_contrasena(self):
         """Como Hermes Agent: sin token, entra por el formulario y usa la cookie en /api/chat."""
         self.olvidar_sesion()
         self.ajustes(chat_path="/api/chat", user="jordan", password="clave")
-        self.assertEqual(self.call()[1], {"configured": True, "via": "Hermes"})
+        self.assertEqual(self.call()[1], {"configured": True})
         entradas = FakeHermes.entradas
         response, data = self.call({"text": "¿Cómo va todo?"})
         self.assertEqual(response.status, 200)
@@ -1478,7 +1482,7 @@ class HermesTests(unittest.TestCase):
         """El router de modelos que usa Hermes (omniroute) no pide nada: auth=none no manda Bearer ni entra."""
         self.olvidar_sesion()
         self.ajustes(auth="none", chat_path="/v1/abierto", user="jordan", password="clave")
-        self.assertEqual(self.call()[1], {"configured": True, "via": "Hermes"})
+        self.assertEqual(self.call()[1], {"configured": True})
         entradas = FakeHermes.entradas
         response, data = self.call({"text": "Hola"})
         self.assertEqual(response.status, 200)        # contesta, y el simulador rechaza si llega Authorization
@@ -1521,7 +1525,7 @@ class HermesTests(unittest.TestCase):
         self.ajustes(mode="agente", auth="session", job="sin-respuesta", user="jordan", password="clave")
         response, data = self.call({"text": "Hola"})
         self.assertEqual(response.status, 502)
-        self.assertIn("tardando", data["error"])
+        self.assertIn("tardando", server.YAYEN_ULTIMO_ERROR[0])   # en pantalla, sin nombres: ver el registro
 
     def test_ignora_los_turnos_sin_texto_y_el_silencio(self):
         mensajes = {"messages": [
@@ -1576,14 +1580,14 @@ class HermesTests(unittest.TestCase):
                                                               "auth": "auto", "mode": "openai", "job": "y"}):
             response, data = self.oir({"audio": "data:audio/webm;base64,AA"})
             self.assertEqual(response.status, 503)
-            self.assertIn("HERMES_URL", data["error"])
+            self.assertIn("HERMES_URL", server.YAYEN_ULTIMO_ERROR[0])   # en pantalla, sin nombres: ver el registro
 
     def test_contrasena_mala(self):
         self.olvidar_sesion()
         self.ajustes(chat_path="/api/chat", user="jordan", password="equivocada")
         response, data = self.call({"text": "Hola"})
         self.assertEqual(response.status, 502)
-        self.assertIn("HERMES_USER", data["error"])
+        self.assertIn("HERMES_USER", server.YAYEN_ULTIMO_ERROR[0])   # en pantalla, sin nombres: ver el registro
 
 
 if __name__ == "__main__":
