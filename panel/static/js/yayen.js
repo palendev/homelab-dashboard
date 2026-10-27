@@ -117,7 +117,9 @@
   /* Habla como una persona, no como un informe: frases cortas, variadas y con lo importante primero. */
   const pick = list => list[Math.floor(Math.random() * list.length)];
   const lower = s => String(s || '').charAt(0).toLowerCase() + String(s || '').slice(1);
-  const issueText = x => `${x.name} está ${lower(x.end || x.text || 'con problemas')}`;
+  // `frase` la traen los avisos que no encajan en «X está …» (fechas, negocio): «faltan 4 días para …».
+  const issueText = x => x.frase || `${x.name} está ${lower(x.end || x.text || 'con problemas')}`;
+  const pesosDichos = c => `${new Intl.NumberFormat('es-DO', { maximumFractionDigits: 0 }).format((c || 0) / 100)} pesos`;
   const nodesOf = d => (d.integrations.proxmox?.data?.nodes || []).filter(n => n.status === 'online' && n.maxmem);
   const busiest = d => nodesOf(d).sort((a, b) => b.mem / b.maxmem - a.mem / a.maxmem)[0];
 
@@ -125,6 +127,9 @@
     const lines = [`${greet()}, Jordan. Todo tranquilo por aquí.`];
     const pages = d.checks.filter(c => c.kind === 'page'), apis = d.checks.filter(c => c.kind === 'api');
     if (pages.length) lines.push(`Las ${pages.length} páginas están arriba${apis.length ? ' y las APIs responden' : ''}. Todo en orden.`);
+    const ng = d.integrations.negocio?.data;
+    if (ng?.ventas?.hoy?.facturas) lines.push(`Hoy llevas ${pesosDichos(ng.ventas.hoy.total)} en ${plural(ng.ventas.hoy.facturas, 'factura', 'facturas')}.`);
+    if (ng?.reparaciones?.listas) lines.push(`${plural(ng.reparaciones.listas, 'reparación está lista', 'reparaciones están listas')} para entregar.`);
     const yt = d.integrations.youtube?.data;
     if (yt?.subscribers != null) lines.push(`JordanTechRD ya va por ${Dash.util.number(yt.subscribers)} suscriptores. ¡Vamos bien!`);
     const p = d.integrations.palendev?.data;
@@ -159,6 +164,9 @@
           go: first.go, face: first.level === 'error' ? 'error' : 'warn' };
       }
       const news = [];
+      const ng = d.integrations.negocio?.data;
+      if (ng?.ventas?.hoy?.facturas) news.push(`Hoy van ${pesosDichos(ng.ventas.hoy.total)} en ventas.`);
+      if (ng?.reparaciones?.listas) news.push(`Tienes ${plural(ng.reparaciones.listas, 'reparación lista', 'reparaciones listas')} para entregar.`);
       const yt = d.integrations.youtube?.data;
       if (yt?.new_comments) news.push(`Tienes ${plural(yt.new_comments, 'comentario nuevo', 'comentarios nuevos')} en YouTube.`);
       const back = d.events.find(e => e.level === 'ok' && Date.now() / 1000 - e.ts < 3 * 3600);

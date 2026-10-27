@@ -146,12 +146,14 @@
         go: ['server', 'net'].includes(c.kind) ? [tab] : [tab, { open: c.id, filter: c.hidden ? 'hidden' : undefined }] });
     }
     const it = d.integrations || {};
-    const labels = { proxmox: ['Proxmox (Servidores)', 'proxmox'], github: ['GitHub', 'workflows'], youtube: ['YouTube', 'canal'], palendev: ['palen.dev', 'palendev'] };
+    const labels = { proxmox: ['Proxmox (Servidores)', 'proxmox'], github: ['GitHub', 'workflows'], youtube: ['YouTube', 'canal'], palendev: ['palen.dev', 'palendev'],
+      negocio: ['Sistema JMTS (Negocio)', 'negocio'] };
     for (const [key, [name, tab]] of Object.entries(labels)) {
       const i = it[key];
       if (offline && EXTERNAL.has(key)) continue;
       if (i?.configured && i.ok === false) out.push({ level: 'warn', name, source: 'Integración', text: i.error, end: 'Error', go: [tab] });
     }
+    out.push(...(Dash.fechasIssues?.(d) || []), ...(Dash.negocioIssues?.(d) || []));   // T-76 y T-60 (sus pestañas los definen)
     if (Dash.palenStale?.(d)) out.push({ level: 'warn', name: 'Noticias de palen.dev', source: 'palen.dev', text: `Sin publicar desde hace más de ${it.palendev.data.stale_hours} h`, end: 'Atrasadas', go: ['palendev'] });
     for (const n of it.proxmox?.data?.nodes || []) {
       if (n.status !== 'online') out.push({ level: 'error', name: `Nodo ${n.node}`, source: 'Servidor', text: 'Nodo fuera de línea', end: 'Offline', critical: true, go: ['proxmox'] });

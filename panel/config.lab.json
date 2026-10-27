@@ -60,6 +60,15 @@
     ]
   },
 
+  "negocio": {"url": "http://192.168.1.242:3000", "token": "${SISTEMA_PANEL_TOKEN}"},
+
+  "fechas": [
+    {"id": "dgii-secuencias-b", "nombre": "Fin de los comprobantes B (papel)", "fecha": "2026-10-31", "tipo": "DGII", "aviso_dias": 45,
+     "detalle": "Las secuencias B son válidas hasta este día. Revisa con la DGII qué usar hasta tener el e-CF."},
+    {"id": "dgii-ecf", "nombre": "Facturación electrónica obligatoria", "fecha": "2026-11-15", "tipo": "DGII", "aviso_dias": 60,
+     "detalle": "Desde este día los comprobantes fiscales van como e-CF. Requiere el RNC activo y el proveedor (MSeller)."}
+  ],
+
   "palendev": {"url": "http://192.168.1.221", "host": "palen.dev", "token": "${PALENDEV_PANEL_TOKEN}", "stale_hours": 24, "verify_tls": false},
 
   "github": {"enabled": false, "token": "${GITHUB_TOKEN}", "repos": ["palendev/jmfideliza-v2", "palendev/jm-employee", "palendev/jmemployee-core", "palendev/sistema-jmts", "palendev/jmts-web", "palendev/dashboard-homelab-jmts"]},

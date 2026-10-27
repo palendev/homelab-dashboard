@@ -34,7 +34,7 @@ import time
 from collections import deque
 from contextlib import contextmanager
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from html.parser import HTMLParser
 from http.cookiejar import CookieJar
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -1562,7 +1562,74 @@ class Social(Integration):
         return {"accounts": accounts}
 
 
-INTEGRATIONS = [Proxmox(), OPNsense(), GitHub(), YouTube(), PalenDev(), Social()]
+class Negocio(Integration):
+    """Sistema JMTS: resumen del negocio de solo lectura (GET /api/panel/estado con x-panel-token).
+    Solo cifras: ventas, caja, reparaciones, cotizaciones, devoluciones, e-CF y secuencias NCF. Nunca datos de clientes."""
+    key, interval = "negocio", 60
+
+    def fetch(self, cfg):
+        base, token = require(cfg, "url", "token")
+        headers = {"x-panel-token": token}
+        if cfg.get("host"):
+            headers["Host"] = str(cfg["host"])
+        code, data, ms = http_json(f"{base.rstrip('/')}/api/panel/estado", headers, cfg.get("verify_tls", True) is not False, timeout=10)
+        if code == 401:
+            raise IntegrationError("El sistema rechazó el token (401)",
+                                   "Pon el mismo valor en PANEL_HOMELAB_TOKEN (.env de la VM 105) y SISTEMA_PANEL_TOKEN (secrets.env del panel).")
+        if code == 404:
+            raise IntegrationError("El sistema no tiene /api/panel/estado (404)", "Despliega en la VM 105 la versión de sistema-jmts que lo trae.")
+        if code != 200 or not isinstance(data, dict) or data.get("version") != 1:
+            raise IntegrationError(f"Respuesta inesperada del sistema ({auth_message(code)})")
+        return {**data, "latency": ms}
+
+
+RD_TZ = timezone(timedelta(hours=-4))   # República Dominicana: UTC−4 todo el año
+DGII_TIPOS = {"B01": "Crédito fiscal", "B02": "Consumo", "B14": "Régimen especial", "B15": "Gubernamental", "B04": "Notas de crédito",
+              "E31": "e-CF crédito fiscal", "E32": "e-CF consumo", "E34": "e-CF notas de crédito"}
+
+
+def key_dates(now=None):
+    """Fechas clave (T-76): las de config.json → "fechas" y los vencimientos de las secuencias NCF del sistema.
+    nivel: error si vence en 3 días o menos (o ya venció), warn dentro de su aviso (30 días por defecto), ok el resto.
+    (rojo enciende el marco de alerta de todo el panel: se reserva para lo inminente).
+    Las vencidas hace más de 7 días dejan de mostrarse; «hecho»: true las quita antes."""
+    today = (now or datetime.now(RD_TZ)).astimezone(RD_TZ).date()
+    items = []
+
+    def add(item_id, name, day, kind, detail, notice, source, low=False):
+        days = (day - today).days
+        if days < -7:
+            return
+        level = "error" if days <= 3 else "warn" if days <= notice or low else "ok"
+        items.append({"id": item_id, "nombre": name, "fecha": day.isoformat(), "dias": days, "nivel": level,
+                      "tipo": kind, "detalle": detail, "origen": source})
+
+    for raw in read_config().get("fechas") or []:
+        if not isinstance(raw, dict) or raw.get("hecho") or not raw.get("nombre"):
+            continue
+        try:
+            day = datetime.strptime(str(raw.get("fecha")), "%Y-%m-%d").date()
+        except ValueError:
+            continue
+        add(str(raw.get("id") or raw["nombre"]), str(raw["nombre"]), day, str(raw.get("tipo") or "Otro"),
+            str(raw.get("detalle") or ""), int(raw.get("aviso_dias") or 30), "config")
+    negocio = next((i for i in INTEGRATIONS if i.key == "negocio"), None)
+    data = (negocio.snapshot().get("data") if negocio else None) or {}
+    for seq in data.get("secuencias") or []:
+        if not isinstance(seq, dict) or not seq.get("vencimiento"):
+            continue
+        try:
+            day = datetime.fromisoformat(str(seq["vencimiento"]).replace("Z", "+00:00")).astimezone(RD_TZ).date()
+        except ValueError:
+            continue
+        left, alert = seq.get("restantes"), seq.get("alertaRestantes") or 0
+        detail = f"{DGII_TIPOS.get(seq.get('tipo'), 'Comprobantes')} · " + (f"quedan {left} números" if left is not None else "sin tope de números")
+        add(f"secuencia-{seq.get('tipo')}", f"Secuencia {seq.get('tipo')}", day, "DGII", detail, 30, "sistema",
+            low=left is not None and left <= alert)
+    return sorted(items, key=lambda x: (x["dias"], x["nombre"]))
+
+
+INTEGRATIONS = [Proxmox(), OPNsense(), GitHub(), YouTube(), PalenDev(), Social(), Negocio()]
 BOOT_TIME = boot_time()
 ACTION_LOCK = threading.Lock()
 ACTION_SESSIONS = {}
@@ -1620,6 +1687,7 @@ def snapshot():
         "summary": {"page": summarize(checks, "page"), "api": summarize(checks, "api"), "server": summarize(checks, "server"), "net": summarize(checks, "net"),
                     "last_check": last_run, "checking": running, "interval": int(read_settings().get("checkInterval", CHECK_INTERVAL))},
         "integrations": {i.key: i.snapshot() for i in INTEGRATIONS},
+        "fechas": key_dates(),
         "events": events(),
         "activity": STORE.activity(),
         "settings": {k: v for k, v in read_settings().items() if not k.startswith("_")},

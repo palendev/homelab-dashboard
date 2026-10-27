@@ -11,6 +11,7 @@ import time
 import unittest
 from unittest.mock import Mock, patch
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from datetime import datetime
 from pathlib import Path
 from urllib import error
 from urllib.request import Request, urlopen
@@ -510,6 +511,64 @@ class ActionEndpointTests(unittest.TestCase):
         self.assertEqual(json.load(response)["expires_in"], 300)
 
 
+class FakeSistema(BaseHTTPRequestHandler):
+    """sistema-jmts simulado: /api/panel/estado exige x-panel-token correcto."""
+    TOKEN = "t" * 48
+    BODY = {"version": 1, "hora": "2026-10-27T19:00:00Z", "ventas": {"hoy": {"facturas": 3, "total": 1250000, "sinItbis": 1059322}},
+            "caja": {"abierta": True, "desde": "2026-10-27T12:00:00Z", "fondoInicial": 200000, "efectivoEsperado": 650000},
+            "reparaciones": {"enTaller": 4, "porEstado": {"LISTO": 2}, "listas": 2, "atrasadas": 1}, "devolucionesPorAprobar": 1,
+            "secuencias": [{"tipo": "B01", "vencimiento": "2026-11-01T03:59:00.000Z", "restantes": 40, "alertaRestantes": 50},
+                           {"tipo": "B02", "vencimiento": None, "restantes": None, "alertaRestantes": 50}]}
+
+    def do_GET(self):
+        ok = self.path == "/api/panel/estado" and self.headers.get("x-panel-token") == self.TOKEN
+        self.send_response(200 if ok else 401)
+        self.end_headers()
+        self.wfile.write(json.dumps(self.BODY if ok else {"error": "No autorizado"}).encode())
+
+    def log_message(self, *args):
+        pass
+
+
+class NegocioYFechasTests(unittest.TestCase):
+    """T-60 y T-76: resumen del negocio y fechas clave."""
+    def setUp(self):
+        self.httpd, self.base = start(FakeSistema)
+        self.addCleanup(self.httpd.server_close)
+        self.addCleanup(self.httpd.shutdown)
+        os.environ["PANEL_TEST_SISTEMA"] = FakeSistema.TOKEN
+        self.addCleanup(os.environ.pop, "PANEL_TEST_SISTEMA", None)
+
+    def test_lee_el_resumen_con_su_token(self):
+        data = server.Negocio().fetch({"url": self.base, "token": "${PANEL_TEST_SISTEMA}"})
+        self.assertEqual((data["ventas"]["hoy"]["facturas"], data["reparaciones"]["listas"]), (3, 2))
+        with self.assertRaises(server.IntegrationError) as caught:
+            server.Negocio().fetch({"url": self.base, "token": "malo"})
+        self.assertIn("401", str(caught.exception))
+
+    def test_fechas_de_config_y_del_sistema(self):
+        negocio = next(i for i in server.INTEGRATIONS if i.key == "negocio")
+        config = {"fechas": [{"id": "a", "nombre": "Pasada hace mucho", "fecha": "2026-10-01"},
+                             {"id": "b", "nombre": "Ya cumplida", "fecha": "2026-10-30", "hecho": True},
+                             {"id": "c", "nombre": "e-CF", "fecha": "2026-11-15", "tipo": "DGII", "aviso_dias": 60},
+                             {"id": "d", "nombre": "Dominio", "fecha": "2027-03-01"},
+                             {"id": "e", "nombre": "Fecha rota", "fecha": "31/10/2026"}]}
+        with patch.object(server, "read_config", return_value=config), \
+                patch.object(negocio, "snapshot", return_value={"data": FakeSistema.BODY}):
+            items = server.key_dates(datetime(2026, 10, 27, 15, 0, tzinfo=server.RD_TZ))
+        self.assertEqual([(x["nombre"], x["dias"], x["nivel"]) for x in items],
+                         [("Secuencia B01", 4, "warn"), ("e-CF", 19, "warn"), ("Dominio", 125, "ok")])
+        self.assertEqual(items[0]["origen"], "sistema")
+        self.assertIn("quedan 40 números", items[0]["detalle"])
+
+    def test_pocos_numeros_avisan_aunque_falte_para_la_fecha(self):
+        negocio = next(i for i in server.INTEGRATIONS if i.key == "negocio")
+        body = {"secuencias": [{"tipo": "B01", "vencimiento": "2027-06-30T12:00:00Z", "restantes": 10, "alertaRestantes": 50}]}
+        with patch.object(server, "read_config", return_value={}), patch.object(negocio, "snapshot", return_value={"data": body}):
+            items = server.key_dates(datetime(2026, 10, 27, tzinfo=server.RD_TZ))
+        self.assertEqual(items[0]["nivel"], "warn")
+
+
 class RssSummaryTests(unittest.TestCase):
     def test_corta_en_una_frase_completa(self):
         import xml.etree.ElementTree as ET
@@ -619,7 +678,8 @@ class ApiTests(unittest.TestCase):
             self.assertIn(key, data)
         for key in ("page", "api", "server", "net", "last_check", "interval"):
             self.assertIn(key, data["summary"])
-        self.assertEqual(set(data["integrations"]), {"proxmox", "opnsense", "github", "youtube", "palendev", "social"})
+        self.assertEqual(set(data["integrations"]), {"proxmox", "opnsense", "github", "youtube", "palendev", "social", "negocio"})
+        self.assertIsInstance(data["fechas"], list)
         self.assertIn("network", data)
 
     def test_static_and_private_files(self):
