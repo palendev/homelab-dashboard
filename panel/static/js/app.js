@@ -82,6 +82,15 @@
     tab.el = view;
     tab.mount(view);
   });
+  /* Con más pestañas de las que caben, la barra se desliza de lado; un degradado en el borde avisa de que hay más. */
+  function railEdges() {
+    const max = rail.scrollWidth - rail.clientWidth;
+    rail.classList.toggle('more-left', rail.scrollLeft > 4);
+    rail.classList.toggle('more-right', max - rail.scrollLeft > 4);
+  }
+  rail.addEventListener('scroll', railEdges, { passive: true });
+  window.addEventListener('resize', railEdges);
+  requestAnimationFrame(railEdges);
   $('#refresh').innerHTML = Dash.icons.refresh;
   $('#recording').innerHTML = Dash.settings.recording ? Dash.icons.eyeOff : Dash.icons.eye;
   $('#sheet-close').innerHTML = Dash.icons.close;
@@ -93,7 +102,7 @@
     rail.querySelectorAll('.tab-btn').forEach(b => {
       const active = b.dataset.tab === tab.id;
       b.setAttribute('aria-selected', String(active));
-      if (active) b.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+      if (active) b.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });   // centrada: que no quede bajo el degradado del borde
     });
     views.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.dataset.view === tab.id));
     $('#tab-title').textContent = tab.label;

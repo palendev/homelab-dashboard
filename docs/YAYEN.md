@@ -21,7 +21,11 @@ Dash.yayen.estado('desplegando', { duracionMs: 30000 });
 
 Estados incluidos: `revisando`, `compilando`, `desplegando`, `descargando`, `subiendo`, `sincronizando`, `analizando`, `trabajando`, `leyendo`, `esperando`, `grabando`, `hablando`, `celebrando`, `pensando` y `escuchando`. `Dash.yayen.gesto(id, duracionMs)` permite las emociones del catálogo (alegre, curioso, escéptico, sorprendido, enamorado, preocupado, triste, enfadado, furioso, dormido, entre otras); `Dash.yayen.accion(id, opciones)` permite acciones con objetos. También se puede emitir el evento local `yayen:estado` con `{estado, opciones, duracionMs}`; `yayen:normal` restaura el estado derivado del panel.
 
-En la mini PC, el modo ligero omite filtros y animación ambiental, desactiva la vida autónoma y limita el movimiento a 12 fps. El personaje se pausa al salir de Inicio. Ninguna operación futura se representa hasta que el flujo local la anuncie.
+**Siempre vivo (T-51).** Respira, parpadea, mira alrededor y sigue el dedo también en la mini PC. Allí va en modo ligero: 12 fps, sin desenfoques, sin motas de luz y con menos partículas. Cada Yayen se pausa cuando su pestaña no está a la vista. Ninguna operación futura se representa hasta que el flujo local la anuncie.
+
+**Más grande.** En Inicio y en el menú usa `encuadre: 'cerca'` de `YayenVivo`: el personaje llena su caja y los efectos (humo, «ja ja», objetos) se salen por fuera sin recortarse.
+
+**En Workflows (T-54).** El centro del mapa es Yayen vivo (con «HomeLab» y los nodos debajo) en lugar del logo de palen.dev. Va encima del dibujo para no reiniciarse en cada sondeo y comparte el ánimo del de Inicio. Para poner otro Yayen en cualquier pestaña: `Dash.yayen.avatar(elemento, 'id-de-la-pestaña')`.
 
 ## Cómo se usa
 
@@ -29,6 +33,7 @@ En la mini PC, el modo ligero omite filtros y animación ambiental, desactiva la
 |---|---|
 | Un toque sobre Yayen | Abre sus opciones en órbita. Responden **en local** y **en silencio**, con los datos de `/api/status`, dentro de una nube blanca. |
 | Otro toque (Yayen, la nube o el fondo) | Cierra el panel. Si la nube lleva a una pestaña, tocarla te lleva allí. |
+| Opción «Noticias» | **Noticiero (T-53)**: Yayen busca con la lupa, saca su libro y presenta cada noticia de palen.dev en una tarjeta grande (titular, entradilla del RSS, categoría y hace cuánto). La lee en voz alta y pasa sola a la siguiente. Botones: anterior, pausa, siguiente, «Abrir en palen.dev» y «Terminar». Es la única opción del menú que habla, porque leer es su función; respeta el botón «Voz» (sin voz avanza al ritmo de lectura). El audio de la siguiente se prepara mientras suena la actual. |
 | Mantener pulsado (0,45 s) | Modo **Hermes**: **abre el micrófono y te escucha**. Hablas, y cuando callas (1,2 s) se envía solo; un toque lo manda ya. La respuesta sale en la nube y en voz alta. Sin micrófono (o sin permiso) cae al campo de texto. |
 
 ## Voz
