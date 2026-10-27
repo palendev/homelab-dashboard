@@ -8,7 +8,7 @@
   const GROUP = { page: 'paginas', api: 'apis', net: 'red', proxmox: 'proxmox', server: 'proxmox', accion: 'proxmox', backup: 'infra', workflow: 'infra' };
   const isFailure = e => e.level === 'error' || ['down', 'failure', 'failed'].includes(String(e.to || '').toLowerCase());
   const isSettings = e => e.source === 'accion' && (e.id === 'settings' || e.id === 'events');
-  const ACTION = { start: 'Encendido', reboot: 'Reinicio', shutdown: 'Apagado', stop: 'Apagado forzado' };
+  const ACTION = { start: 'Encendido', reboot: 'Reinicio', shutdown: 'Apagado', stop: 'Apagado forzado', on: 'Encendido', off: 'Apagado', activar: 'Activación' };
   let filter = 'all';
   let visibleEvents = [];
 

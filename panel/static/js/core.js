@@ -153,7 +153,7 @@
       if (offline && EXTERNAL.has(key)) continue;
       if (i?.configured && i.ok === false) out.push({ level: 'warn', name, source: 'Integración', text: i.error, end: 'Error', go: [tab] });
     }
-    out.push(...(Dash.fechasIssues?.(d) || []), ...(Dash.negocioIssues?.(d) || []));   // T-76 y T-60 (sus pestañas los definen)
+    if (!(Dash.settings.hiddenTabs || []).includes('negocio')) out.push(...(Dash.negocioIssues?.(d) || []));   // T-60, solo si la pestaña está activa
     if (Dash.palenStale?.(d)) out.push({ level: 'warn', name: 'Noticias de palen.dev', source: 'palen.dev', text: `Sin publicar desde hace más de ${it.palendev.data.stale_hours} h`, end: 'Atrasadas', go: ['palendev'] });
     for (const n of it.proxmox?.data?.nodes || []) {
       if (n.status !== 'online') out.push({ level: 'error', name: `Nodo ${n.node}`, source: 'Servidor', text: 'Nodo fuera de línea', end: 'Offline', critical: true, go: ['proxmox'] });
@@ -221,7 +221,8 @@
   };
 
   /* ---------- ajustes de esta pantalla ---------- */
-  const settings = { autoHome: true, autoHomeMinutes: 5, nightDim: true, nightFrom: 22, nightTo: 7, pollSeconds: 5, recording: false };
+  const settings = { autoHome: true, autoHomeMinutes: 5, nightDim: true, nightFrom: 22, nightTo: 7, pollSeconds: 5, recording: false, hiddenTabs: ['negocio'], haEntities: [] };
+  Dash.tabHidden = id => id !== 'inicio' && id !== 'ajustes' && (settings.hiddenTabs || []).includes(id);
   Dash.settings = settings;
   Dash.applySettings = incoming => {
     if (!incoming) return;

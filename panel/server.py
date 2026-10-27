@@ -134,7 +134,13 @@ DEFAULT_SETTINGS = {
     "retentionDays": 30, "alertSound": False, "notificationChannel": "screen", "autoHome": True,
     "autoHomeMinutes": 5, "nightDim": True, "nightFrom": 22, "nightTo": 7, "pollSeconds": 5,
     "confirmRestart": True, "confirmShutdown": True,
+    # Pestañas ocultas (Ajustes → Pestañas). Negocio no se mezcla con el homelab salvo que Jordan la active.
+    "hiddenTabs": ["negocio"],
+    # Equipos de Home Assistant que se ven y se controlan desde la pestaña Casa (se eligen en la pantalla).
+    "haEntities": [],
 }
+TAB_ID = re.compile(r"^[a-z0-9-]{1,24}$")
+HA_ENTITY = re.compile(r"^(light|switch|scene|script|fan|input_boolean)\.[a-z0-9_]{1,64}$")
 
 
 def read_settings():
@@ -214,15 +220,16 @@ def opener(verify_tls, ca_file=None):
     return build_opener(NoRedirect(), HTTPSHandler(context=context))
 
 
-def http(url, headers=None, verify_tls=True, timeout=CHECK_TIMEOUT, method="GET", ca_file=None):
+def http(url, headers=None, verify_tls=True, timeout=CHECK_TIMEOUT, method="GET", ca_file=None, data=None, limit=512 * 1024):
     """Devuelve (código, cuerpo_bytes, ms). Lanza URLError/OSError si no hay respuesta.
 
-    Una cabecera "Host" permite probar un dominio por la IP local de NPM sin DNS ni Internet."""
-    req = Request(url, headers={"User-Agent": USER_AGENT, **(headers or {})}, method=method)
+    Una cabecera "Host" permite probar un dominio por la IP local de NPM sin DNS ni Internet.
+    `data` (bytes) es el cuerpo de un POST; `limit`, cuánto se lee como mucho de la respuesta."""
+    req = Request(url, data=data, headers={"User-Agent": USER_AGENT, **(headers or {})}, method=method)
     start = time.monotonic()
     try:
         with opener(verify_tls, ca_file).open(req, timeout=timeout) as response:
-            body = response.read(512 * 1024)
+            body = response.read(limit)
             code = response.status
     except HTTPError as error:
         code = error.code
@@ -272,6 +279,9 @@ class PanelStore:
             db.execute("CREATE INDEX IF NOT EXISTS events_ts ON events(ts DESC)")
             db.execute("CREATE TABLE IF NOT EXISTS check_samples (ts REAL NOT NULL, id TEXT NOT NULL, status TEXT NOT NULL, latency INTEGER)")
             db.execute("CREATE INDEX IF NOT EXISTS samples_id_ts ON check_samples(id, ts DESC)")
+            # Pendientes del homelab (T-82): lista de tareas; «hecho» guarda cuándo se completó.
+            db.execute("CREATE TABLE IF NOT EXISTS pendientes (id INTEGER PRIMARY KEY AUTOINCREMENT, texto TEXT NOT NULL, "
+                       "prioridad TEXT NOT NULL DEFAULT 'normal', creado REAL NOT NULL, hecho REAL)")
             cutoff = time.time() - int(read_settings().get("retentionDays", 30)) * 86400
             db.execute("DELETE FROM events WHERE ts < ?", (cutoff,))
             db.execute("DELETE FROM check_samples WHERE ts < ?", (cutoff,))
@@ -323,6 +333,51 @@ class PanelStore:
                 "failures": sum(n for _, level, n in rows if level == "error"),
                 "events": [{"ts": ts, "source": source, "id": ref, "service": service, "from": before, "to": after, "level": level, "detail": detail}
                            for ts, source, ref, service, before, after, level, detail in recent]}
+
+
+PENDIENTES_MAX_TEXTO = 200
+PENDIENTES_HECHOS_DIAS = 7
+
+
+def pendientes(now=None):
+    """Abiertos (alta primero, luego los más viejos) y los hechos de la última semana (más recientes primero)."""
+    since = (now or time.time()) - PENDIENTES_HECHOS_DIAS * 86400
+    with database() as db:
+        rows = db.execute("SELECT id, texto, prioridad, creado, hecho FROM pendientes WHERE hecho IS NULL OR hecho >= ? "
+                          "ORDER BY hecho IS NOT NULL, CASE WHEN hecho IS NULL THEN (prioridad = 'alta') END DESC, "
+                          "CASE WHEN hecho IS NULL THEN creado END ASC, hecho DESC LIMIT 200", (since,)).fetchall()
+    return [{"id": i, "texto": t, "prioridad": p, "creado": c, "hecho": h} for i, t, p, c, h in rows]
+
+
+def cambiar_pendiente(body):
+    """crear {texto, prioridad?} · hecho/reabrir/borrar {id} · prioridad {id, prioridad}. Devuelve (error, código)."""
+    accion = body.get("accion")
+    if accion == "crear":
+        texto = re.sub(r"\s+", " ", str(body.get("texto") or "")).strip()
+        prioridad = body.get("prioridad", "normal")
+        if not texto or len(texto) > PENDIENTES_MAX_TEXTO:
+            return f"El texto debe tener entre 1 y {PENDIENTES_MAX_TEXTO} caracteres", 400
+        if prioridad not in ("normal", "alta"):
+            return "Prioridad no válida", 400
+        with database() as db:
+            db.execute("INSERT INTO pendientes (texto, prioridad, creado) VALUES (?, ?, ?)", (texto, prioridad, time.time()))
+        return None, 201
+    try:
+        item = int(body.get("id"))
+    except (TypeError, ValueError):
+        return "Falta el id", 400
+    with database() as db:
+        if accion == "hecho":
+            changed = db.execute("UPDATE pendientes SET hecho = ? WHERE id = ? AND hecho IS NULL", (time.time(), item)).rowcount
+        elif accion == "reabrir":
+            changed = db.execute("UPDATE pendientes SET hecho = NULL WHERE id = ?", (item,)).rowcount
+        elif accion == "borrar":
+            changed = db.execute("DELETE FROM pendientes WHERE id = ?", (item,)).rowcount
+        elif accion == "prioridad" and body.get("prioridad") in ("normal", "alta"):
+            changed = db.execute("UPDATE pendientes SET prioridad = ? WHERE id = ?", (body["prioridad"], item)).rowcount
+        else:
+            return "Acción no permitida", 400
+    return (None, 200) if changed else ("Ese pendiente ya no existe", 404)
 
 
 STORE = PanelStore()
@@ -1344,10 +1399,21 @@ class PalenDev(Integration):
             except (URLError, OSError, TimeoutError) as error:
                 cms_error = f"CMS sin conexión: {getattr(error, 'reason', error)}"
         last = lambda kind: next((p["ts"] for p in posts if p["type"] == kind and p["ts"]), None)
+        # Noticias publicadas por día en la última semana (hora de RD), de todo el RSS: llena la tarjeta «Al día».
+        rd = timezone(timedelta(hours=-4))
+        today = datetime.now(rd).date()
+        days = [today - timedelta(days=i) for i in range(6, -1, -1)]
+        per_day = {d: 0 for d in days}
+        for p in posts:
+            if p["type"] != "blog" and p["ts"]:
+                d = datetime.fromtimestamp(p["ts"], rd).date()
+                if d in per_day:
+                    per_day[d] += 1
         news_posts = [p for p in posts if p["type"] != "blog"]
         visible_posts = news_posts[:4] + blog_posts
         visible_posts.sort(key=lambda p: p["ts"] or 0, reverse=True)
         return {"latency": ms, "posts": visible_posts[:8], "blog_posts": blog_posts, "count": len(posts), "last_news": last("news"), "last_blog": last("blog"),
+                "por_dia": [{"fecha": d.isoformat(), "n": per_day[d]} for d in days],
                 "stale_hours": int(cfg.get("stale_hours", 24)), "cms": cms, "cms_error": cms_error}
 
 
@@ -1562,6 +1628,84 @@ class Social(Integration):
         return {"accounts": accounts}
 
 
+HA_DOMINIOS = ("light", "switch", "fan", "input_boolean", "scene", "script")
+HA_SERVICIOS = {   # qué se puede pedir a cada tipo de equipo; nada de cerraduras, alarmas ni persianas
+    "light": {"on": "turn_on", "off": "turn_off", "toggle": "toggle"},
+    "switch": {"on": "turn_on", "off": "turn_off", "toggle": "toggle"},
+    "fan": {"on": "turn_on", "off": "turn_off", "toggle": "toggle"},
+    "input_boolean": {"on": "turn_on", "off": "turn_off", "toggle": "toggle"},
+    "scene": {"activar": "turn_on"},
+    "script": {"activar": "turn_on"},
+}
+
+
+class HomeAssistant(Integration):
+    """Home Assistant (T-77): estado de luces, enchufes, ventiladores, escenas y scripts por su API REST
+    (GET /api/states con un token de larga duración). Solo esos tipos; lo que se ve y se controla en la
+    pestaña Casa lo elige Jordan en la pantalla (ajuste haEntities)."""
+    key, interval = "homeassistant", 10
+
+    def fetch(self, cfg):
+        base, token = require(cfg, "url", "token")
+        code, body, ms = http(f"{base.rstrip('/')}/api/states", {"Authorization": f"Bearer {token}"},
+                              cfg.get("verify_tls", True) is not False, timeout=10, limit=8 * 1024 * 1024)
+        if code in (401, 403):
+            raise IntegrationError(f"Home Assistant rechazó el token ({code})",
+                                   "Crea un token de larga duración en HA → tu perfil → Seguridad y ponlo en HOMEASSISTANT_TOKEN.")
+        try:
+            states = json.loads(body or b"null")
+        except ValueError:
+            states = None
+        if code != 200 or not isinstance(states, list):
+            raise IntegrationError(f"Respuesta inesperada de Home Assistant ({auth_message(code)})")
+        entities = []
+        for st in states:
+            entity = str(st.get("entity_id") or "") if isinstance(st, dict) else ""
+            domain = entity.split(".", 1)[0]
+            if domain not in HA_DOMINIOS or not HA_ENTITY.match(entity):
+                continue
+            attrs = st.get("attributes") or {}
+            brightness = attrs.get("brightness")
+            entities.append({"id": entity, "dominio": domain, "nombre": str(attrs.get("friendly_name") or entity)[:60],
+                             "estado": str(st.get("state") or "unknown"),
+                             "brillo": round(brightness / 255 * 100) if isinstance(brightness, (int, float)) else None})
+        entities.sort(key=lambda e: (HA_DOMINIOS.index(e["dominio"]), e["nombre"].lower()))
+        return {"latency": ms, "entidades": entities[:400], "total": len(entities)}
+
+
+def ha_action(entity, action):
+    """Enciende/apaga/activa un equipo elegido en la pestaña Casa. Devuelve (mensaje, código HTTP)."""
+    ha = next((i for i in INTEGRATIONS if i.key == "homeassistant"), None)
+    cfg = ha.settings() if ha else None
+    if not cfg:
+        return "Home Assistant está apagado en config.json", 409
+    if entity not in (read_settings().get("haEntities") or []):
+        return "Ese equipo no está elegido en la pestaña Casa", 403
+    known = next((e for e in ((ha.snapshot().get("data") or {}).get("entidades") or []) if e["id"] == entity), None)
+    if not known:
+        return "Home Assistant no informa de ese equipo ahora mismo", 409
+    service = HA_SERVICIOS.get(known["dominio"], {}).get(action)
+    if not service:
+        return "Acción no permitida para ese equipo", 400
+    try:
+        base, token = require(cfg, "url", "token")
+        code, _, _ = http(f"{base.rstrip('/')}/api/services/{known['dominio']}/{service}",
+                          {"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+                          cfg.get("verify_tls", True) is not False, timeout=10, method="POST",
+                          data=json.dumps({"entity_id": entity}).encode())
+    except IntegrationError as error:
+        return str(error), 409
+    except (URLError, OSError, TimeoutError) as error:
+        return f"Home Assistant no responde: {getattr(error, 'reason', error)}", 502
+    if code not in (200, 201):
+        return f"Home Assistant respondió {auth_message(code)}", 502
+    # En Actividad se anota el resultado («on», «off» o «activar»), no la orden «toggle».
+    result = action if action != "toggle" else ("off" if known["estado"] == "on" else "on")
+    record_event("accion", entity, known["nombre"], known["estado"], result, "ok", "Home Assistant")
+    ha.wake.set()   # que el estado nuevo llegue enseguida
+    return f"{known['nombre']}: listo", 200
+
+
 class Negocio(Integration):
     """Sistema JMTS: resumen del negocio de solo lectura (GET /api/panel/estado con x-panel-token).
     Solo cifras: ventas, caja, reparaciones, cotizaciones, devoluciones, e-CF y secuencias NCF. Nunca datos de clientes."""
@@ -1583,53 +1727,7 @@ class Negocio(Integration):
         return {**data, "latency": ms}
 
 
-RD_TZ = timezone(timedelta(hours=-4))   # República Dominicana: UTC−4 todo el año
-DGII_TIPOS = {"B01": "Crédito fiscal", "B02": "Consumo", "B14": "Régimen especial", "B15": "Gubernamental", "B04": "Notas de crédito",
-              "E31": "e-CF crédito fiscal", "E32": "e-CF consumo", "E34": "e-CF notas de crédito"}
-
-
-def key_dates(now=None):
-    """Fechas clave (T-76): las de config.json → "fechas" y los vencimientos de las secuencias NCF del sistema.
-    nivel: error si vence en 3 días o menos (o ya venció), warn dentro de su aviso (30 días por defecto), ok el resto.
-    (rojo enciende el marco de alerta de todo el panel: se reserva para lo inminente).
-    Las vencidas hace más de 7 días dejan de mostrarse; «hecho»: true las quita antes."""
-    today = (now or datetime.now(RD_TZ)).astimezone(RD_TZ).date()
-    items = []
-
-    def add(item_id, name, day, kind, detail, notice, source, low=False):
-        days = (day - today).days
-        if days < -7:
-            return
-        level = "error" if days <= 3 else "warn" if days <= notice or low else "ok"
-        items.append({"id": item_id, "nombre": name, "fecha": day.isoformat(), "dias": days, "nivel": level,
-                      "tipo": kind, "detalle": detail, "origen": source})
-
-    for raw in read_config().get("fechas") or []:
-        if not isinstance(raw, dict) or raw.get("hecho") or not raw.get("nombre"):
-            continue
-        try:
-            day = datetime.strptime(str(raw.get("fecha")), "%Y-%m-%d").date()
-        except ValueError:
-            continue
-        add(str(raw.get("id") or raw["nombre"]), str(raw["nombre"]), day, str(raw.get("tipo") or "Otro"),
-            str(raw.get("detalle") or ""), int(raw.get("aviso_dias") or 30), "config")
-    negocio = next((i for i in INTEGRATIONS if i.key == "negocio"), None)
-    data = (negocio.snapshot().get("data") if negocio else None) or {}
-    for seq in data.get("secuencias") or []:
-        if not isinstance(seq, dict) or not seq.get("vencimiento"):
-            continue
-        try:
-            day = datetime.fromisoformat(str(seq["vencimiento"]).replace("Z", "+00:00")).astimezone(RD_TZ).date()
-        except ValueError:
-            continue
-        left, alert = seq.get("restantes"), seq.get("alertaRestantes") or 0
-        detail = f"{DGII_TIPOS.get(seq.get('tipo'), 'Comprobantes')} · " + (f"quedan {left} números" if left is not None else "sin tope de números")
-        add(f"secuencia-{seq.get('tipo')}", f"Secuencia {seq.get('tipo')}", day, "DGII", detail, 30, "sistema",
-            low=left is not None and left <= alert)
-    return sorted(items, key=lambda x: (x["dias"], x["nombre"]))
-
-
-INTEGRATIONS = [Proxmox(), OPNsense(), GitHub(), YouTube(), PalenDev(), Social(), Negocio()]
+INTEGRATIONS = [Proxmox(), OPNsense(), GitHub(), YouTube(), PalenDev(), Social(), Negocio(), HomeAssistant()]
 BOOT_TIME = boot_time()
 ACTION_LOCK = threading.Lock()
 ACTION_SESSIONS = {}
@@ -1687,9 +1785,9 @@ def snapshot():
         "summary": {"page": summarize(checks, "page"), "api": summarize(checks, "api"), "server": summarize(checks, "server"), "net": summarize(checks, "net"),
                     "last_check": last_run, "checking": running, "interval": int(read_settings().get("checkInterval", CHECK_INTERVAL))},
         "integrations": {i.key: i.snapshot() for i in INTEGRATIONS},
-        "fechas": key_dates(),
         "events": events(),
         "activity": STORE.activity(),
+        "pendientes": pendientes(),
         "settings": {k: v for k, v in read_settings().items() if not k.startswith("_")},
     }
 
@@ -2163,6 +2261,10 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/api/check":
             trigger_all()
             return self.send_json({"ok": True}, 202)
+        if path == "/api/pendientes":
+            return self.handle_pendientes()
+        if path == "/api/casa":
+            return self.handle_casa()
         if path in ("/api/unlock", "/api/action", "/api/lock"):
             return self.handle_panel_action(path)
         if path in ("/api/yayen/voz", "/api/yayen/hermes"):
@@ -2267,7 +2369,8 @@ class Handler(SimpleHTTPRequestHandler):
         patch = body["settings"]
         allowed = {"checkInterval", "manualRefreshSeconds", "requestPin", "brightness", "nightMode", "theme", "hideIPs", "recording",
                    "autoHome", "autoHomeMinutes", "nightDim", "nightFrom", "nightTo", "pollSeconds",
-                   "retentionDays", "alertSound", "notificationChannel", "confirmRestart", "confirmShutdown", "newPin"}
+                   "retentionDays", "alertSound", "notificationChannel", "confirmRestart", "confirmShutdown", "newPin",
+                   "hiddenTabs", "haEntities"}
         if set(patch) - allowed:
             return self.send_json({"error": "Ajuste desconocido"}, 400)
         security_keys = {"requestPin", "confirmRestart", "confirmShutdown", "newPin"}
@@ -2294,6 +2397,15 @@ class Handler(SimpleHTTPRequestHandler):
                 settings["recording"] = patch["hideIPs"]
             if "recording" in patch:
                 settings["hideIPs"] = patch["recording"]
+            if "hiddenTabs" in patch:   # Inicio y Ajustes no se pueden ocultar: sin ellos no hay cómo volver
+                tabs = patch["hiddenTabs"]
+                if not isinstance(tabs, list) or len(tabs) > 30 or not all(isinstance(t, str) and TAB_ID.match(t) for t in tabs) \
+                        or {"inicio", "ajustes"} & set(tabs): raise ValueError("hiddenTabs")
+                settings["hiddenTabs"] = sorted(set(tabs))
+            if "haEntities" in patch:
+                ids = patch["haEntities"]
+                if not isinstance(ids, list) or len(ids) > 40 or not all(isinstance(t, str) and HA_ENTITY.match(t) for t in ids): raise ValueError("haEntities")
+                settings["haEntities"] = list(dict.fromkeys(ids))
             if "theme" in patch:
                 if patch["theme"] not in ("dark", "contrast"): raise ValueError("theme")
                 settings["theme"] = patch["theme"]
@@ -2416,6 +2528,39 @@ class Handler(SimpleHTTPRequestHandler):
                      guest.get("status"), op, "warn", f"Acción solicitada: {op}")
         print(f"Acción Proxmox {op}: {guest['node']}/{vmid}")
         return self.send_json({"ok": True, "message": f"Acción {op} enviada a {vmid}"}, 202)
+
+    def handle_casa(self):
+        """Pestaña Casa: {entity_id, accion} → Home Assistant. Solo equipos elegidos y acciones de HA_SERVICIOS."""
+        if self.headers.get("X-Panel") != "1":
+            return self.send_json({"error": "Cabecera X-Panel requerida"}, 403)
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            body = json.loads(self.rfile.read(length)) if 0 < length <= 1024 else None
+        except (ValueError, UnicodeDecodeError):
+            body = None
+        if not isinstance(body, dict) or not isinstance(body.get("entity_id"), str):
+            return self.send_json({"error": "JSON inválido"}, 400)
+        message, code = ha_action(body["entity_id"], str(body.get("accion") or ""))
+        return self.send_json({"ok": True, "message": message} if code == 200 else {"error": message}, code)
+
+    def handle_pendientes(self):
+        """Pendientes del homelab: sin PIN (no tocan ningún equipo), pero solo desde el propio panel (X-Panel)."""
+        if self.headers.get("X-Panel") != "1":
+            return self.send_json({"error": "Cabecera X-Panel requerida"}, 403)
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            body = json.loads(self.rfile.read(length)) if 0 < length <= 2048 else None
+        except (ValueError, UnicodeDecodeError):
+            body = None
+        if not isinstance(body, dict):
+            return self.send_json({"error": "JSON inválido"}, 400)
+        try:
+            problem, code = cambiar_pendiente(body)
+        except (OSError, sqlite3.Error) as error:
+            return self.send_json({"error": f"No se pudo guardar: {error}"}, 500)
+        if problem:
+            return self.send_json({"error": problem}, code)
+        return self.send_json({"ok": True, "pendientes": pendientes()}, code)
 
     def clear_events(self, body):
         """Borra registros de Actividad: todos, los de un filtro de la pestaña o uno concreto. Ya pasó el PIN."""

@@ -420,6 +420,8 @@ class IntegrationTests(unittest.TestCase):
         nueva = data["posts"][0]
         self.assertEqual((nueva["path"], nueva["summary"]), ("/noticias/b/", "Linux 6.18 ya está aquí. Trae mejoras."))
         self.assertEqual(data["posts"][1]["summary"], "")   # sin description: vacío, nunca inventado
+        self.assertEqual(len(data["por_dia"]), 7)   # una semana, aunque las noticias de prueba sean más viejas
+        self.assertTrue(all(set(x) == {"fecha", "n"} for x in data["por_dia"]))
         self.assertIsNone(data["cms"])
         self.assertIn("PALENDEV_PANEL_TOKEN", data["cms_error"])
 
@@ -531,7 +533,7 @@ class FakeSistema(BaseHTTPRequestHandler):
 
 
 class NegocioYFechasTests(unittest.TestCase):
-    """T-60 y T-76: resumen del negocio y fechas clave."""
+    """T-60: resumen del negocio (apagado por defecto; se activa en config y Ajustes)."""
     def setUp(self):
         self.httpd, self.base = start(FakeSistema)
         self.addCleanup(self.httpd.server_close)
@@ -546,27 +548,172 @@ class NegocioYFechasTests(unittest.TestCase):
             server.Negocio().fetch({"url": self.base, "token": "malo"})
         self.assertIn("401", str(caught.exception))
 
-    def test_fechas_de_config_y_del_sistema(self):
-        negocio = next(i for i in server.INTEGRATIONS if i.key == "negocio")
-        config = {"fechas": [{"id": "a", "nombre": "Pasada hace mucho", "fecha": "2026-10-01"},
-                             {"id": "b", "nombre": "Ya cumplida", "fecha": "2026-10-30", "hecho": True},
-                             {"id": "c", "nombre": "e-CF", "fecha": "2026-11-15", "tipo": "DGII", "aviso_dias": 60},
-                             {"id": "d", "nombre": "Dominio", "fecha": "2027-03-01"},
-                             {"id": "e", "nombre": "Fecha rota", "fecha": "31/10/2026"}]}
-        with patch.object(server, "read_config", return_value=config), \
-                patch.object(negocio, "snapshot", return_value={"data": FakeSistema.BODY}):
-            items = server.key_dates(datetime(2026, 10, 27, 15, 0, tzinfo=server.RD_TZ))
-        self.assertEqual([(x["nombre"], x["dias"], x["nivel"]) for x in items],
-                         [("Secuencia B01", 4, "warn"), ("e-CF", 19, "warn"), ("Dominio", 125, "ok")])
-        self.assertEqual(items[0]["origen"], "sistema")
-        self.assertIn("quedan 40 números", items[0]["detalle"])
 
-    def test_pocos_numeros_avisan_aunque_falte_para_la_fecha(self):
-        negocio = next(i for i in server.INTEGRATIONS if i.key == "negocio")
-        body = {"secuencias": [{"tipo": "B01", "vencimiento": "2027-06-30T12:00:00Z", "restantes": 10, "alertaRestantes": 50}]}
-        with patch.object(server, "read_config", return_value={}), patch.object(negocio, "snapshot", return_value={"data": body}):
-            items = server.key_dates(datetime(2026, 10, 27, tzinfo=server.RD_TZ))
-        self.assertEqual(items[0]["nivel"], "warn")
+class PestanasYCasaAjustesTests(unittest.TestCase):
+    """T-83/T-77: pestañas ocultas y equipos de Home Assistant se guardan en los ajustes del servidor."""
+    @classmethod
+    def setUpClass(cls):
+        cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
+        cls.base = f"http://127.0.0.1:{cls.httpd.server_address[1]}"
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.httpd.shutdown()
+        cls.httpd.server_close()
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        p = patch.object(server, "SETTINGS_FILE", Path(tmp.name) / "settings.json")
+        p.start()
+        self.addCleanup(p.stop)
+
+    def save(self, settings):
+        req = Request(self.base + "/api/settings", data=json.dumps({"settings": settings}).encode(), method="POST",
+                      headers={"Content-Type": "application/json", "X-Panel": "1"})
+        try:
+            response = urlopen(req, timeout=2)
+        except error.HTTPError as err:
+            response = err
+        self.addCleanup(response.close)
+        return response.code, json.load(response)
+
+    def test_negocio_oculto_por_defecto(self):
+        self.assertEqual(server.read_settings()["hiddenTabs"], ["negocio"])
+
+    def test_ocultar_y_mostrar_pestanas(self):
+        code, body = self.save({"hiddenTabs": ["canal", "red", "canal"]})
+        self.assertEqual((code, body["settings"]["hiddenTabs"]), (200, ["canal", "red"]))
+        self.assertEqual(self.save({"hiddenTabs": ["inicio"]})[0], 400)    # sin Inicio no hay cómo volver
+        self.assertEqual(self.save({"hiddenTabs": ["<script>"]})[0], 400)
+        self.assertEqual(self.save({"hiddenTabs": []})[1]["settings"]["hiddenTabs"], [])
+
+    def test_solo_equipos_controlables(self):
+        code, body = self.save({"haEntities": ["light.rack_19", "switch.ventilador"]})
+        self.assertEqual((code, body["settings"]["haEntities"]), (200, ["light.rack_19", "switch.ventilador"]))
+        self.assertEqual(self.save({"haEntities": ["lock.puerta"]})[0], 400)   # cerraduras no
+        self.assertEqual(self.save({"haEntities": "light.x"})[0], 400)
+
+
+class PendientesTests(unittest.TestCase):
+    """T-82: pendientes del homelab."""
+    @classmethod
+    def setUpClass(cls):
+        cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
+        cls.base = f"http://127.0.0.1:{cls.httpd.server_address[1]}"
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.httpd.shutdown()
+        cls.httpd.server_close()
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        db = patch.object(server, "DATABASE_FILE", Path(tmp.name) / "panel.sqlite3")
+        db.start()
+        self.addCleanup(db.stop)
+        server.PanelStore()
+
+    def send(self, payload, header=True):
+        req = Request(self.base + "/api/pendientes", data=json.dumps(payload).encode(), method="POST",
+                      headers={"Content-Type": "application/json", **({"X-Panel": "1"} if header else {})})
+        try:
+            response = urlopen(req, timeout=2)
+        except error.HTTPError as err:
+            response = err
+        self.addCleanup(response.close)
+        return response.code, json.load(response)
+
+    def test_crear_completar_reabrir_y_borrar(self):
+        self.assertEqual(self.send({"accion": "crear", "texto": "Poner luces al rack"}, header=False)[0], 403)
+        self.send({"accion": "crear", "texto": "  Cambiar   disco de sunny "})
+        code, body = self.send({"accion": "crear", "texto": "Renovar UPS", "prioridad": "alta"})
+        self.assertEqual(code, 201)
+        lista = body["pendientes"]
+        self.assertEqual([x["texto"] for x in lista], ["Renovar UPS", "Cambiar disco de sunny"])   # alta primero
+        disco = lista[1]["id"]
+        self.assertEqual(self.send({"accion": "hecho", "id": disco})[1]["pendientes"][-1]["hecho"] is not None, True)
+        self.assertEqual(self.send({"accion": "hecho", "id": disco})[0], 404)   # ya estaba hecho
+        self.assertIsNone(self.send({"accion": "reabrir", "id": disco})[1]["pendientes"][1]["hecho"])
+        self.assertEqual(len(self.send({"accion": "borrar", "id": disco})[1]["pendientes"]), 1)
+
+    def test_valida_texto_y_accion(self):
+        self.assertEqual(self.send({"accion": "crear", "texto": "   "})[0], 400)
+        self.assertEqual(self.send({"accion": "crear", "texto": "x" * 201})[0], 400)
+        self.assertEqual(self.send({"accion": "crear", "texto": "ok", "prioridad": "urgente!"})[0], 400)
+        self.assertEqual(self.send({"accion": "DROP", "id": 1})[0], 400)
+
+    def test_hechos_viejos_no_salen(self):
+        self.send({"accion": "crear", "texto": "viejo"})
+        with server.database() as db:
+            db.execute("UPDATE pendientes SET hecho = ?", (time.time() - 8 * 86400,))
+        self.assertEqual(server.pendientes(), [])
+
+
+class FakeHA(BaseHTTPRequestHandler):
+    """Home Assistant simulado: /api/states y /api/services/<dominio>/<servicio> con Bearer."""
+    TOKEN = "ha-" + "x" * 40
+    llamadas = []
+    STATES = [{"entity_id": "light.rack_19", "state": "off", "attributes": {"friendly_name": "Luces rack 19″", "brightness": None}},
+              {"entity_id": "switch.ventilador_rack", "state": "on", "attributes": {"friendly_name": "Ventilador del rack"}},
+              {"entity_id": "scene.grabar", "state": "unknown", "attributes": {"friendly_name": "Grabar"}},
+              {"entity_id": "lock.puerta", "state": "locked", "attributes": {"friendly_name": "Puerta"}},
+              {"entity_id": "sensor.temperatura", "state": "24", "attributes": {}}]
+
+    def _auth(self):
+        if self.headers.get("Authorization") != f"Bearer {self.TOKEN}":
+            self.send_response(401); self.end_headers(); return False
+        return True
+
+    def do_GET(self):
+        if self._auth():
+            self.send_response(200); self.end_headers(); self.wfile.write(json.dumps(self.STATES).encode())
+
+    def do_POST(self):
+        if not self._auth():
+            return
+        length = int(self.headers.get("Content-Length", "0"))
+        FakeHA.llamadas.append((self.path, json.loads(self.rfile.read(length) or b"{}")))
+        self.send_response(200); self.end_headers(); self.wfile.write(b"[]")
+
+    def log_message(self, *args):
+        pass
+
+
+class HomeAssistantTests(unittest.TestCase):
+    """T-77: pestaña Casa."""
+    def setUp(self):
+        self.httpd, self.base = start(FakeHA)
+        self.addCleanup(self.httpd.server_close)
+        self.addCleanup(self.httpd.shutdown)
+        os.environ["PANEL_TEST_HA"] = FakeHA.TOKEN
+        self.addCleanup(os.environ.pop, "PANEL_TEST_HA", None)
+        FakeHA.llamadas = []
+        self.cfg = {"url": self.base, "token": "${PANEL_TEST_HA}"}
+        self.ha = next(i for i in server.INTEGRATIONS if i.key == "homeassistant")
+
+    def test_solo_equipos_controlables(self):
+        data = server.HomeAssistant().fetch(self.cfg)
+        self.assertEqual([e["id"] for e in data["entidades"]], ["light.rack_19", "switch.ventilador_rack", "scene.grabar"])
+        with self.assertRaises(server.IntegrationError):
+            server.HomeAssistant().fetch({"url": self.base, "token": "malo"})
+
+    def test_accion_solo_en_equipos_elegidos(self):
+        snap = {"data": server.HomeAssistant().fetch(self.cfg)}
+        with patch.object(self.ha, "settings", return_value=self.cfg), patch.object(self.ha, "snapshot", return_value=snap), \
+                patch.object(server, "read_settings", return_value={"haEntities": ["light.rack_19", "scene.grabar"]}), \
+                patch.object(server, "record_event") as evento:
+            self.assertEqual(server.ha_action("switch.ventilador_rack", "toggle")[1], 403)   # no elegido
+            self.assertEqual(server.ha_action("light.rack_19", "borrar")[1], 400)
+            self.assertEqual(server.ha_action("scene.grabar", "toggle")[1], 400)            # escena: solo activar
+            self.assertEqual(server.ha_action("light.rack_19", "toggle")[1], 200)
+            self.assertEqual(server.ha_action("scene.grabar", "activar")[1], 200)
+        self.assertEqual(FakeHA.llamadas, [("/api/services/light/toggle", {"entity_id": "light.rack_19"}),
+                                           ("/api/services/scene/turn_on", {"entity_id": "scene.grabar"})])
+        self.assertEqual(evento.call_count, 2)
 
 
 class RssSummaryTests(unittest.TestCase):
@@ -678,9 +825,9 @@ class ApiTests(unittest.TestCase):
             self.assertIn(key, data)
         for key in ("page", "api", "server", "net", "last_check", "interval"):
             self.assertIn(key, data["summary"])
-        self.assertEqual(set(data["integrations"]), {"proxmox", "opnsense", "github", "youtube", "palendev", "social", "negocio"})
-        self.assertIsInstance(data["fechas"], list)
+        self.assertEqual(set(data["integrations"]), {"proxmox", "opnsense", "github", "youtube", "palendev", "social", "negocio", "homeassistant"})
         self.assertIn("network", data)
+        self.assertIsInstance(data["pendientes"], list)
 
     def test_static_and_private_files(self):
         self.assertEqual(self.get("/")[0], 200)

@@ -904,26 +904,85 @@ button.ng-row:active{border-color:var(--brand)}
 .ng-hora{color:var(--dim);font-size:13px;text-align:right;padding:2px 4px 0}
 body.narrow .ng{grid-template-columns:1fr;height:auto}
 
-/* ---------- Fechas clave (js/tabs/fechas.js · T-76): cuenta regresiva de lo que vence ---------- */
-.fx-page{height:100%;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.6fr);gap:14px}
-.fx-hero{padding:22px 26px;display:flex;flex-direction:column;justify-content:center;gap:6px;border-left:6px solid var(--green)}
-.fx-hero.warn{border-left-color:var(--amber)}.fx-hero.error{border-left-color:var(--red)}
-.fx-cuenta{display:flex;align-items:baseline;gap:12px}
-.fx-cuenta b{font:700 92px/1 var(--mono);letter-spacing:-3px;font-variant-numeric:tabular-nums}
-.fx-hero.warn .fx-cuenta b{color:var(--amber)}.fx-hero.error .fx-cuenta b{color:var(--red)}.fx-hero.ok .fx-cuenta b{color:var(--green)}
-.fx-cuenta span{font-size:24px;color:var(--muted)}
-.fx-hero h2{margin:4px 0 0;font-size:30px;letter-spacing:-.5px;line-height:1.1;text-wrap:balance}
-.fx-fecha{margin:0;font-size:18px;color:var(--soft)}
-.fx-det{margin:4px 0 0;font-size:17px;line-height:1.4;color:var(--muted)}
-.fx-origen{color:var(--dim);font-size:14px;margin-top:4px}
-.fx-lista{display:flex;flex-direction:column;gap:10px;min-height:0}
-.fx-item{display:grid;grid-template-columns:96px minmax(0,1fr) auto;align-items:center;gap:16px;padding:12px 18px;border-left:5px solid var(--line2)}
-.fx-item.warn{border-left-color:var(--amber)}.fx-item.error{border-left-color:var(--red)}.fx-item.ok{border-left-color:var(--green)}
-.fx-dias{text-align:center}.fx-dias b{display:block;font:600 40px/1 var(--mono);font-variant-numeric:tabular-nums}.fx-dias span{font-size:14px;color:var(--muted)}
-.fx-item.warn .fx-dias b{color:var(--amber)}.fx-item.error .fx-dias b{color:var(--red)}
-.fx-txt{min-width:0}.fx-txt b{display:block;font-size:20px;font-weight:600}
-.fx-txt small{display:block;margin-top:3px;font-size:15px;color:var(--muted);line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.fx-tipo{font:600 13px var(--mono);letter-spacing:1px;text-transform:uppercase;padding:6px 10px;border-radius:8px;background:#1c1c22;color:var(--soft)}
-.fx-vacio{display:flex;align-items:center;gap:20px;padding:28px;grid-column:1/-1}
-.fx-vacio i svg{width:56px;height:56px;color:var(--muted)}.fx-vacio b{font-size:26px}.fx-vacio p{color:var(--muted);font-size:17px;line-height:1.5;margin:6px 0 0}
-body.narrow .fx-page{grid-template-columns:1fr;height:auto}
+
+/* Ajustes → Pestañas visibles (T-83) */
+.tabs-pick{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:14px 0 6px}
+.tab-pick{display:flex;align-items:center;gap:10px;min-height:64px;padding:0 14px;border-radius:14px;border:1px solid var(--line2);background:#1b1b20;color:var(--muted);font:500 18px var(--sans);text-align:left}
+.tab-pick svg,.tab-pick img{width:26px;height:26px;flex:none}
+.tab-pick span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tab-pick i{font:600 12px var(--mono);letter-spacing:1px;text-transform:uppercase;font-style:normal;color:var(--dim)}
+.tab-pick[aria-pressed=true]{color:var(--text);border-color:var(--brand);background:var(--accent-soft)}
+.tab-pick[aria-pressed=true] i{color:var(--accent)}
+body.narrow .tabs-pick{grid-template-columns:repeat(2,minmax(0,1fr))}
+
+/* ---------- Pendientes del homelab (js/tabs/pendientes.js · T-82) ---------- */
+.pe{height:100%;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.9fr);gap:14px}
+.pe-nuevo{padding:18px 20px;display:flex;flex-direction:column;justify-content:space-between;gap:12px}
+.pe-nuevo form{display:flex;flex-direction:column;gap:10px}
+.pe-nuevo textarea{width:100%;resize:none;padding:12px 14px;border-radius:14px;border:1px solid var(--line2);background:var(--sunken);color:var(--text);font:500 19px/1.35 var(--sans)}
+.pe-nuevo textarea:focus{outline:2px solid var(--brand);outline-offset:1px}
+.pe-form-row{display:flex;gap:10px;justify-content:space-between}
+.pe-form-row .btn{min-height:56px}
+.pe-alta{display:flex;align-items:center;gap:8px;min-height:56px;padding:0 16px;border-radius:14px;border:1px solid var(--line2);background:#1b1b20;color:var(--muted);font:500 17px var(--sans)}
+.pe-alta svg{width:22px;height:22px}
+.pe-alta[aria-pressed=true]{color:var(--amber);border-color:#6b4a14;background:#2e2210}
+.pe-nota{margin:0;font-size:14px;line-height:1.4;color:var(--dim)}
+.pe-cifras{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.pe-cifras div{padding:10px 12px;border-radius:12px;background:var(--sunken);border:1px solid var(--line)}
+.pe-cifras b{display:block;font:600 30px/1 var(--mono);font-variant-numeric:tabular-nums}.pe-cifras span{font-size:13px;color:var(--muted)}
+.pe-lista-card{padding:14px;display:flex;flex-direction:column;gap:10px;min-height:0}
+.pe-tabs{display:flex;gap:8px}
+.pe-tabs button{min-height:48px;padding:0 20px;border-radius:12px;border:1px solid var(--line2);background:#0d0d10;color:var(--soft);font:500 17px var(--sans)}
+.pe-tabs button[aria-pressed=true]{background:var(--brand);border-color:var(--brand);color:#fff}
+.pe-lista{flex:1;min-height:0;display:flex;flex-direction:column;gap:8px}
+.pe-item{display:grid;grid-template-columns:56px minmax(0,1fr) auto auto;align-items:center;gap:12px;padding:6px 10px 6px 6px;border-radius:14px;background:var(--sunken);border:1px solid #1e1e24}
+.pe-item.alta{border-left:4px solid var(--amber)}
+.pe-check{width:56px;height:56px;border-radius:50%;border:2px solid var(--line2);background:none;display:grid;place-items:center;color:var(--green)}
+.pe-check svg{width:28px;height:28px}
+.pe-item.hecho .pe-check{border-color:#1d6b35;background:#0b2414}
+.pe-txt{min-width:0}.pe-txt b{display:block;font-size:19px;font-weight:500;line-height:1.25;overflow-wrap:anywhere}
+.pe-item.hecho .pe-txt b{color:var(--muted);text-decoration:line-through;text-decoration-color:var(--dim)}
+.pe-txt small{display:block;font-size:14px;color:var(--dim);margin-top:2px}
+.pe-prio,.pe-borrar{min-width:56px;height:56px;border-radius:14px;border:1px solid var(--line);background:#16161a;display:grid;place-items:center;color:var(--dim)}
+.pe-prio svg,.pe-borrar svg{width:22px;height:22px}
+.pe-prio[aria-pressed=true]{color:var(--amber);border-color:#6b4a14}
+.pe-borrar.seguro{padding:0 14px;color:#ff6961;border-color:#7a2a24;background:#3a1411;font:600 16px var(--sans)}
+body.narrow .pe{grid-template-columns:1fr;height:auto}
+
+/* palen.dev · noticias por día en la tarjeta «Al día» (T-84). Barras en --accent: es dato, no estado. */
+.pd-semana{flex:1;min-height:0;display:flex;flex-direction:column;gap:6px;margin:10px 0}
+.pd-semana-head{display:flex;justify-content:space-between;align-items:baseline}
+.pd-semana-head b{font:600 20px var(--mono);font-variant-numeric:tabular-nums}
+.pd-barras{flex:1;min-height:70px;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px;align-items:end;border-bottom:1px solid var(--line);padding-bottom:2px}
+.pd-barra{height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:3px;min-height:0}
+.pd-barra i{width:100%;max-width:34px;border-radius:6px 6px 2px 2px;background:#3a2766}
+.pd-barra.hoy i{background:var(--accent)}
+.pd-barra small{font:500 13px var(--mono);color:var(--muted);min-height:15px}
+.pd-barra span{font:600 12px var(--mono);color:var(--dim);margin-top:4px}
+.pd-barra.hoy span{color:var(--text)}
+
+/* ---------- Casa · Home Assistant (js/tabs/casa.js · T-77) ----------
+   Encendido = luz cálida (es la luz misma, no un estado de salud: verde/ámbar/rojo quedan para eso). */
+.casa-grid{max-height:100%;display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));grid-auto-rows:190px;gap:12px;align-content:start;overflow:auto}
+.casa-eq{position:relative;display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-end;gap:4px;padding:18px 20px;border-radius:20px;
+  border:1px solid var(--line2);background:var(--card);color:var(--soft);text-align:left;font:inherit;transition:background .25s,border-color .25s}
+.casa-eq i{position:absolute;left:18px;top:16px;width:52px;height:52px;border-radius:16px;display:grid;place-items:center;background:#1c1c22;color:var(--muted)}
+.casa-eq i svg{width:30px;height:30px}
+.casa-tipo{position:absolute;right:18px;top:20px;font:600 12px var(--mono);letter-spacing:1px;text-transform:uppercase;color:var(--dim)}
+.casa-eq b{font-size:21px;font-weight:600;line-height:1.2;color:var(--text)}
+.casa-eq small{font-size:15px;color:var(--muted)}
+.casa-eq:active{transform:scale(.98)}
+.casa-eq.on{border-color:#8a6a2a;background:radial-gradient(ellipse 120% 90% at 20% 10%,#4a3a14 0,#1b170d 70%)}
+.casa-eq.on i{background:#ffe7a8;color:#3a2a00;box-shadow:0 0 28px -4px #ffd36baa}
+.casa-eq.on small{color:#ffe7a8}
+.casa-eq.momento i{background:var(--accent-soft);color:var(--accent)}
+.casa-eq.off-line{opacity:.5}
+.casa-eq.enviando{opacity:.7}
+.casa-vacio{display:flex;align-items:center;gap:24px;padding:28px 32px;height:100%}
+.casa-vacio i svg{width:64px;height:64px;color:var(--muted)}
+.casa-vacio b{font-size:26px}.casa-vacio p{color:var(--muted);font-size:17px;line-height:1.5;margin:8px 0 14px;max-width:62ch}
+.casa-nota{margin:8px 0 0;color:var(--dim);font-size:14px}
+.casa-filtros{margin:12px 0 10px}
+.casa-elegir{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;max-height:300px}
+body.yy-lite .casa-eq.on i{box-shadow:none}
+body.narrow .casa-elegir{grid-template-columns:1fr}

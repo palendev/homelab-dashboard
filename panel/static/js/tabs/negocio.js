@@ -76,7 +76,6 @@
       const r = n.reparaciones || {}, pe = r.porEstado || {}, cot = n.cotizaciones || {}, ecf = n.ecf || {}, caja = n.caja || {};
       const cuenta = estados => estados.reduce((s, e) => s + (pe[e] || 0), 0);
       const dif = ayer.total ? Math.round((hoy.total - ayer.total) / ayer.total * 100) : null;
-      const proxima = (d.fechas || []).find(f => f.origen === 'sistema');
       const ecfTotal = (ecf.pendientes || 0) + (ecf.rechazados || 0) + (ecf.contingencia || 0);
 
       body.innerHTML = `<div class="ng">
@@ -103,7 +102,6 @@
           ${fila(I.cobrar, '', 'Por cobrar', pesos(n.porCobrar?.monto), plural(n.porCobrar?.facturas || 0, 'factura con saldo', 'facturas con saldo'))}
           ${fila(I.sello, ecf.rechazados ? 'error' : ecf.contingencia ? 'warn' : '', 'Comprobantes electrónicos', number(ecfTotal),
             ecfTotal ? [ecf.pendientes ? `${number(ecf.pendientes)} por enviar` : '', ecf.rechazados ? plural(ecf.rechazados, 'rechazado', 'rechazados') : '', ecf.contingencia ? `${number(ecf.contingencia)} en contingencia` : ''].filter(Boolean).join(' · ') : 'Todo enviado a la DGII')}
-          ${proxima ? fila(I.clock, proxima.nivel === 'ok' ? '' : proxima.nivel, proxima.nombre, proxima.dias < 0 ? 'Vencida' : proxima.dias === 0 ? 'Hoy' : `${proxima.dias} d`, esc(proxima.detalle), 'fechas') : ''}
           <small class="ng-hora">Datos del sistema ${ago(Date.parse(n.hora) / 1000)}</small>
         </section>
       </div>`;

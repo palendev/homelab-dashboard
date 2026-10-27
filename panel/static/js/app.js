@@ -6,7 +6,8 @@
   const rail = $('#rail'), views = $('#views');
   let failures = 0, pollTimer = null, lastTouch = Date.now(), activitySeenAt = Number(localStorage.getItem('homelab-activity-seen') || 0);
   const railTabs = Dash.tabs.filter(t => t.rail);
-  const visibleTabs = () => railTabs.filter(t => !t.visibleWhen || !Dash.data || t.visibleWhen(Dash.data));
+  const shown = t => !Dash.tabHidden(t.id) && (!t.visibleWhen || !Dash.data || t.visibleWhen(Dash.data));   // Ajustes → Pestañas
+  const visibleTabs = () => railTabs.filter(shown);
   const ipPattern = /\b(?:\d{1,3}\.){3}\d{1,3}\b/g;
   const macPattern = /\b(?:[0-9a-f]{2}:){5}[0-9a-f]{2}\b/gi;
 
@@ -114,7 +115,7 @@
   $('#sheet-close').innerHTML = Dash.icons.close;
 
   function show(id, params) {
-    const tab = Dash.tabs.find(t => t.id === id && (!t.visibleWhen || !Dash.data || t.visibleWhen(Dash.data))) || visibleTabs()[0] || Dash.tabs[0];
+    const tab = Dash.tabs.find(t => t.id === id && shown(t)) || visibleTabs()[0] || Dash.tabs[0];
     if (Dash.sheet.isOpen) Dash.sheet.close();
     Dash.current = tab.id;
     rail.querySelectorAll('.tab-btn').forEach(b => {
@@ -175,7 +176,7 @@
     if (tab) { tab.render(d, tab.el); heading(tab); }
     railTabs.forEach(t => {
       const button = rail.querySelector(`[data-tab="${t.id}"]`);
-      button.hidden = !!t.visibleWhen && !t.visibleWhen(d);
+      button.hidden = !shown(t);
       const badge = rail.querySelector(`[data-tab="${t.id}"] .badge`);
       let b = t.badge?.(d);
       if (typeof b === 'number') b = { n: b, level: 'error' };
@@ -282,6 +283,12 @@
   ['pointerdown', 'keydown'].forEach(ev => document.addEventListener(ev, () => { lastTouch = Date.now(); }, { passive: true }));
   document.addEventListener('contextmenu', e => e.preventDefault());
   Dash.on('settings', idleTick);
+  // Al ocultar o mostrar pestañas en Ajustes, la barra cambia sin esperar al siguiente sondeo.
+  Dash.on('settings', () => {
+    railTabs.forEach(t => { const b = rail.querySelector(`[data-tab="${t.id}"]`); if (b) b.hidden = !shown(t); });
+    if (Dash.current && !visibleTabs().some(t => t.id === Dash.current)) show(visibleTabs()[0]?.id || 'inicio');
+    railEdges();
+  });
   Dash.on('settings', maskSensitive);
   Dash.on('sheet-render', maskSensitive);
 

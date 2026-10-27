@@ -13,6 +13,19 @@
     return !!p?.last_news && Date.now() / 1000 - p.last_news > p.stale_hours * 3600;
   };
 
+  /* T-84: noticias publicadas cada día de la última semana (del RSS completo), en la tarjeta «Al día». */
+  const DIAS = ['D', 'L', 'M', 'X', 'J', 'V', 'S'];
+  function semana(porDia) {
+    if (!porDia?.length) return '';
+    const max = Math.max(1, ...porDia.map(x => x.n)), total = porDia.reduce((s, x) => s + x.n, 0);
+    return `<div class="pd-semana" aria-label="Noticias por día, últimos 7 días">
+      <div class="pd-semana-head"><span class="label">Últimos 7 días</span><b>${number(total)}</b></div>
+      <div class="pd-barras">${porDia.map((x, i) => {
+        const dia = DIAS[new Date(`${x.fecha}T12:00:00`).getDay()], hoy = i === porDia.length - 1;
+        return `<div class="pd-barra ${hoy ? 'hoy' : ''}"><small>${x.n || ''}</small><i style="height:${Math.max(4, Math.round(x.n / max * 72))}%"></i><span>${hoy ? 'Hoy' : dia}</span></div>`;
+      }).join('')}</div></div>`;
+  }
+
   Dash.registerTab({
     id: 'palendev', label: 'palen.dev', icon: mark, order: 58, title: 'palen.dev',
     subtitle: () => '',
@@ -71,9 +84,10 @@
             <h2>${!p.last_news ? 'Sin noticias' : stale ? 'Atrasadas' : 'Al día'}</h2>
             <p>Última ${p.last_news ? ago(p.last_news) : '—'}${stale ? ` · más de ${p.stale_hours} h` : ''}</p>
           </div>
+          ${semana(p.por_dia)}
           <div class="mini">
             <div><span>En RSS</span><b>${p.count}</b></div>
-            <div><span>Hoy</span><b>${cms?.noticias?.hoy ?? p.posts.filter(x => x.ts && now - x.ts < 86400).length}</b></div>
+            <div><span>Hoy</span><b>${cms?.noticias?.hoy ?? p.por_dia?.at(-1)?.n ?? p.posts.filter(x => x.ts && now - x.ts < 86400).length}</b></div>
             <div><span>Blog</span><b>${p.blog_posts?.length ?? (p.last_blog ? ago(p.last_blog).replace('hace ', '') : '—')}</b></div>
           </div>
         </section>

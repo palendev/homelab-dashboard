@@ -60,14 +60,9 @@
     ]
   },
 
-  "negocio": {"url": "http://192.168.1.242:3000", "token": "${SISTEMA_PANEL_TOKEN}"},
+  "homeassistant": {"url": "http://192.168.1.230:8123", "token": "${HOMEASSISTANT_TOKEN}"},
 
-  "fechas": [
-    {"id": "dgii-secuencias-b", "nombre": "Fin de los comprobantes B (papel)", "fecha": "2026-10-31", "tipo": "DGII", "aviso_dias": 45,
-     "detalle": "Las secuencias B son válidas hasta este día. Revisa con la DGII qué usar hasta tener el e-CF."},
-    {"id": "dgii-ecf", "nombre": "Facturación electrónica obligatoria", "fecha": "2026-11-15", "tipo": "DGII", "aviso_dias": 60,
-     "detalle": "Desde este día los comprobantes fiscales van como e-CF. Requiere el RNC activo y el proveedor (MSeller)."}
-  ],
+  "negocio": {"enabled": false, "url": "http://192.168.1.242:3000", "token": "${SISTEMA_PANEL_TOKEN}"},
 
   "palendev": {"url": "http://192.168.1.221", "host": "palen.dev", "token": "${PALENDEV_PANEL_TOKEN}", "stale_hours": 24, "verify_tls": false},
 

@@ -18,6 +18,22 @@
   const seg = (k, opts) => `<div class="seg">${opts.map(([v, l]) => `<button data-seg="${k}" data-value="${v}" aria-pressed="${String(val(k)) === String(v)}" type="button">${l}</button>`).join('')}</div>`;
   const card = (icon, title, sub, body, cls = '') => `<section class="settings-card ${cls}"><header><i>${I[icon]}</i><div><b>${title}</b><small>${sub}</small></div></header>${body}</section>`;
 
+  /* ---------- Pestañas visibles (T-83) ----------
+     Cada pestaña se puede ocultar; Inicio y Ajustes no (sin ellas no habría cómo volver). Se guarda al
+     momento en el servidor (hiddenTabs), así la mini PC y el iPad ven las mismas. */
+  const FIJAS = ['inicio', 'ajustes'];
+  let ocultas = null;   // copia de trabajo mientras la hoja está abierta
+  const ocultasTexto = () => { const n = (Dash.settings.hiddenTabs || []).length; return n ? `${n} oculta${n > 1 ? 's' : ''} · toca para elegir` : 'Todas a la vista'; };
+  function tabsSheet(msg = '') {
+    const tabs = Dash.tabs.filter(t => t.rail !== false && !FIJAS.includes(t.id));
+    return `<div class="label">Ajustes · Pantalla</div><h2>Pestañas visibles</h2>
+      <p class="sub" style="white-space:normal">Toca una pestaña para mostrarla u ocultarla. Inicio y Ajustes siempre están.</p>
+      <div class="tabs-pick">${tabs.map(t => { const on = !ocultas.includes(t.id);
+        return `<button class="tab-pick" data-pick="${t.id}" aria-pressed="${on}" type="button">${t.icon}<span>${esc(t.label)}</span><i>${on ? 'Visible' : 'Oculta'}</i></button>`; }).join('')}</div>
+      ${msg ? `<p class="err">${esc(msg)}</p>` : ''}
+      <div class="actions"><button class="btn" data-tabs-cancel type="button">Cancelar</button><button class="btn primary" data-tabs-save type="button">${I.save} Guardar</button></div>`;
+  }
+
   function page() {
     return `<div class="settings-page">
       <div class="settings-grid">
@@ -30,7 +46,8 @@
         ${card('monitor', 'Pantalla', 'Preferencias de visualización',
           row('sun', 'Brillo pantalla', 'Ajusta el brillo de la interfaz', `<input class="range" data-setting="brightness" type="range" min="30" max="100" value="${val('brightness')}"><span class="range-val" data-k="bright">${val('brightness')} %</span>`)
           + row('moon', 'Modo nocturno', 'Atenúa la pantalla de noche', toggle('nightMode'))
-          + row('palette', 'Tema', 'Apariencia de la interfaz', seg('theme', [['dark', 'Oscuro'], ['contrast', 'Contraste alto']])), 'full')}
+          + row('palette', 'Tema', 'Apariencia de la interfaz', seg('theme', [['dark', 'Oscuro'], ['contrast', 'Contraste alto']]))
+          + row('list', 'Pestañas visibles', ocultasTexto(), `<button class="pin-dots" data-tabs-sheet type="button">Elegir<span class="chev">›</span></button>`), 'full')}
         ${card('alert', 'Acciones críticas', 'Gestión de operaciones de alto riesgo',
           row('power', 'Confirmar reinicio', 'Mantener pulsado para reiniciar', toggle('confirmRestart'))
           + row('trash', 'Confirmar apagado', 'Mantener pulsado para apagar', toggle('confirmShutdown')))}
@@ -112,6 +129,7 @@
         }
         if (t || s) document.getElementById('tab-sub').textContent = 'Cambios sin guardar';
         if (e.target.closest('[data-pin-change]')) { pinFlow = { step: 'current', reason: 'change', pin: '' }; Dash.sheet.open(pinSheet(), OWNER); }
+        if (e.target.closest('[data-tabs-sheet]')) { ocultas = [...(Dash.settings.hiddenTabs || [])]; Dash.sheet.open(tabsSheet(), 'ajustes-pestanas'); }
       });
       document.getElementById('sheet-body').addEventListener('click', async e => {
         if (Dash.sheet.owner !== OWNER || !pinFlow) return;
@@ -134,7 +152,19 @@
         await save(el, current);
         delete dirty.newPin;
       });
-      Dash.on('sheet-closed', () => { pinFlow = null; });
+      Dash.on('sheet-closed', () => { pinFlow = null; ocultas = null; });
+      document.getElementById('sheet-body').addEventListener('click', async e => {
+        if (Dash.sheet.owner !== 'ajustes-pestanas' || !ocultas) return;
+        const pick = e.target.closest('[data-pick]')?.dataset.pick;
+        if (pick) { ocultas = ocultas.includes(pick) ? ocultas.filter(x => x !== pick) : [...ocultas, pick]; return Dash.sheet.update(tabsSheet(), 'ajustes-pestanas'); }
+        if (e.target.closest('[data-tabs-cancel]')) return Dash.sheet.close();
+        if (!e.target.closest('[data-tabs-save]')) return;
+        try {
+          await Dash.saveSettings({ hiddenTabs: ocultas });
+          Dash.sheet.close(); Dash.toast('Pestañas guardadas', 'ok');
+          if (!Object.keys(dirty).length) el.innerHTML = page();
+        } catch (err) { Dash.sheet.update(tabsSheet(err.message), 'ajustes-pestanas'); }
+      });
     },
 
     onShow() { actions(); },
