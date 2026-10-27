@@ -199,6 +199,7 @@
     setTimeout(poll, 5000);
   }
   Dash.on('check', checkNow);
+  Dash.on('refresh', () => poll());   // releer el estado sin lanzar los checks (p. ej. tras borrar registros)
   $('#refresh').addEventListener('click', checkNow);
   $('#recording').addEventListener('click', () => Dash.saveSettings({ recording: !Dash.settings.recording }));
   $('#overall').addEventListener('click', () => {

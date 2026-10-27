@@ -3,7 +3,8 @@
    - Un toque: abre sus opciones en órbita y responde EN LOCAL con los datos de /api/status, en una nube
      blanca de pensamiento y en voz alta (voz del navegador; la voz propia con Piper llega después).
    - Mantener pulsado: hablar con Hermes. Hasta que Hermes esté enlazado lo dice y no escucha nada.
-   - Modo ligero automático en equipos con poca RAM o pocos núcleos (la mini PC): sin animaciones continuas.
+   - Modo ligero automático en equipos con poca RAM o pocos núcleos (la mini PC): Yayen sigue vivo a 12 fps,
+     sin desenfoques ni partículas de ambiente, y se apagan las demás animaciones continuas del panel.
    No guarda nada en el servidor; la preferencia de voz vive en este navegador. */
 (function () {
   'use strict';
@@ -32,16 +33,20 @@
   const estadosVivos = catalogoVivo?.estados || {};
   let actividadViva = null, actividadTimer = null, hablando = false, pantallaActiva = 'inicio';
 
+  // slot: 'hero' (Inicio), 'overlay' (menú) o el id de la pestaña donde vive (p. ej. 'workflows').
   function crearAvatar(el, slot) {
     if (!window.YayenVivo || !el) return null;
-    const api = YayenVivo.crear(el, { vida: !lite, seguir: !lite, majestuoso: !lite, ligero: lite, interactivo: false, logo: true });
+    // Siempre vivo, también en la mini PC: allí va en modo ligero (12 fps, sin desenfoques ni motas), pero respira,
+    // parpadea, mira alrededor y hace sus gestos. Solo se pausa cuando no está a la vista.
+    const api = YayenVivo.crear(el, { vida: true, seguir: true, majestuoso: !lite, ligero: lite, interactivo: false, logo: true, encuadre: 'cerca' });
     const avatar = { el, slot, api, key: '' };
     avatares.push(avatar);
     syncAvatarVisibility();
     return avatar;
   }
   function syncAvatarVisibility() {
-    avatares.forEach(a => a.api.activo(pantallaActiva === 'inicio' && (a.slot === 'overlay') === !!S.menu));
+    avatares.forEach(a => a.api.activo(a.slot === 'overlay' ? !!S.menu
+      : !S.menu && pantallaActiva === (a.slot === 'hero' ? 'inicio' : a.slot)));
   }
   function estadoVisual(m) {
     if (actividadViva) return actividadViva;
@@ -632,6 +637,8 @@
     gesto: (id, duracionMs) => gestosValidos.has(id) && estadoExterno(id, { duracionMs }),
     accion: (id, opciones) => accionesValidas.has(id) && estadoExterno(id, opciones || {}),
     catalogo: () => catalogoVivo,
+    /* Otro Yayen en otra pestaña (mismo ánimo que el de Inicio). Solo se anima mientras esa pestaña se ve. */
+    avatar: (el, tab) => { const a = crearAvatar(el, tab); if (a) { a.key = ''; paint(); } return a?.api || null; },
   };
   window.addEventListener('yayen:estado', e => { const d = e.detail || {}; estadoExterno(d.estado, d); });
   window.addEventListener('yayen:normal', () => estadoExterno('normal'));

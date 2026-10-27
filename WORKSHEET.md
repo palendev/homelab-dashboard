@@ -84,7 +84,7 @@ Servidor: `SystemSampler` (2 s), `CheckMonitor` paralelo con latencia alta confi
 | GET | `/api/health` | `{"ok": true, "version": "3.2.0", "revision": "abc1234"}` |
 | POST | `/api/check` | `202` · revisa ya checks e integraciones. |
 | POST | `/api/unlock` | `X-Panel: 1` + `{"pin":"…"}` · sesión de acciones con PIN durante 5 min. |
-| POST | `/api/action` | `X-Panel: 1` + token de sesión · acciones Proxmox sobre guests del último sondeo. |
+| POST | `/api/action` | `X-Panel: 1` + token de sesión · `kind: "proxmox.power"`: acciones Proxmox sobre guests del último sondeo. `kind: "events.clear"` (T-52): borra registros de Actividad con `filter` (`all`, `failures`, `infra`, `paginas`, `apis`, `red`, `proxmox`, los mismos chips de la pestaña) o un `event` `{ts, source, id}`; responde `{"ok": true, "removed": n}`. Si borra más de uno deja el evento `accion` con `id: "events"`. |
 | POST | `/api/lock` | `X-Panel: 1` + token · invalida la sesión de acciones. |
 | GET | `/api/youtube/avatar` | Logo del canal guardado en `DATA_DIR/youtube-avatar` (solo se descarga de `*.ggpht.com`/`*.googleusercontent.com` por https; se valida que sea JPEG/PNG/WebP). 404 si aún no hay. |
 | GET | `/api/settings` | Ajustes compartidos entre iPad y mini PC, guardados en `/var/lib/homelab-panel/settings.json`. |

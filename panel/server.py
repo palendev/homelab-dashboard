@@ -344,6 +344,47 @@ def events():
         return list(EVENTS)
 
 
+# Filtros de la pestaña Actividad (mismos grupos que sus chips) para borrar registros.
+EVENT_GROUPS = {"paginas": ("page",), "apis": ("api",), "red": ("net",), "proxmox": ("proxmox", "server", "accion"),
+                "infra": ("accion", "backup", "proxmox", "workflow")}
+FAILED_STATES = ("down", "failure", "failed")
+
+
+def event_matches(item, filtro, one=None):
+    if one is not None:
+        return abs(float(item.get("ts") or 0) - one["ts"]) < 1e-6 and item.get("source") == one["source"] and (item.get("id") or "") == one["id"]
+    if filtro == "all":
+        return True
+    if filtro == "failures":
+        return item.get("level") == "error" or str(item.get("to") or "").lower() in FAILED_STATES
+    return item.get("source") in EVENT_GROUPS.get(filtro, ())
+
+
+def delete_events(filtro, one=None):
+    """Borra registros de Actividad de la memoria y de SQLite. Devuelve cuántos quitó del historial."""
+    if one is not None:
+        where, args = "abs(ts - ?) < 0.000001 AND source = ? AND coalesce(ref, '') = ?", (one["ts"], one["source"], one["id"])
+    elif filtro == "all":
+        where, args = "1", ()
+    elif filtro == "failures":
+        where, args = f"level = 'error' OR lower(coalesce(after, '')) IN ({','.join('?' * len(FAILED_STATES))})", FAILED_STATES
+    else:
+        sources = EVENT_GROUPS[filtro]
+        where, args = f"source IN ({','.join('?' * len(sources))})", sources
+    with EVENTS_LOCK:
+        kept = [e for e in EVENTS if not event_matches(e, filtro, one)]
+        removed_memory = len(EVENTS) - len(kept)
+        EVENTS.clear()
+        EVENTS.extend(kept)
+        try:
+            with database() as db:
+                removed = db.execute(f"DELETE FROM events WHERE {where}", args).rowcount
+        except (OSError, sqlite3.Error) as error:
+            print(f"persistencia eventos: {error}")
+            removed = removed_memory
+    return max(removed, removed_memory)
+
+
 # ---------------------------------------------------------------- sistema ----
 
 def read_file(path):
@@ -2248,6 +2289,8 @@ class Handler(SimpleHTTPRequestHandler):
             if not expiry or expiry < now:
                 ACTION_SESSIONS.pop(token, None)
                 return self.send_json({"error": "Desbloquea el panel con tu PIN"}, 401)
+        if body.get("kind") == "events.clear":
+            return self.clear_events(body)
         if body.get("kind") != "proxmox.power":
             return self.send_json({"error": "Acción no permitida"}, 400)
         op = body.get("op")
@@ -2291,6 +2334,24 @@ class Handler(SimpleHTTPRequestHandler):
                      guest.get("status"), op, "warn", f"Acción solicitada: {op}")
         print(f"Acción Proxmox {op}: {guest['node']}/{vmid}")
         return self.send_json({"ok": True, "message": f"Acción {op} enviada a {vmid}"}, 202)
+
+    def clear_events(self, body):
+        """Borra registros de Actividad: todos, los de un filtro de la pestaña o uno concreto. Ya pasó el PIN."""
+        filtro, one = body.get("filter", "all"), body.get("event")
+        if one is not None:
+            try:
+                one = {"ts": float(one["ts"]), "source": str(one["source"]), "id": str(one.get("id") or "")}
+            except (TypeError, KeyError, ValueError):
+                return self.send_json({"error": "Registro inválido"}, 400)
+        elif filtro not in ("all", "failures", *EVENT_GROUPS):
+            return self.send_json({"error": "Filtro no permitido"}, 400)
+        removed = delete_events(filtro, one)
+        if one is None and removed:
+            # Queda constancia de que se limpió (sin ella, un borrado no se distinguiría de un panel sin incidencias).
+            record_event("accion", "events", "Actividad", f"{removed} registros", "borrados", "ok",
+                         "Registros borrados desde el panel" + ("" if filtro == "all" else f" · filtro {filtro}"))
+        print(f"Actividad: {removed} registros borrados ({'uno' if one else filtro})")
+        return self.send_json({"ok": True, "removed": removed})
 
     def end_headers(self):
         if not self.path.startswith("/api/"):

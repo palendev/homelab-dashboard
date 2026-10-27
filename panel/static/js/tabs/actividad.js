@@ -7,10 +7,67 @@
   const SOURCE = { page: ['Página', 'paginas'], api: ['API', 'apis'], net: ['Red', 'red'], workflow: ['Workflow', 'workflows'], proxmox: ['Servidores', 'proxmox'], server: ['Servidor', 'proxmox'], accion: ['Acción', 'proxmox'], backup: ['Copia', 'proxmox'] };
   const GROUP = { page: 'paginas', api: 'apis', net: 'red', proxmox: 'proxmox', server: 'proxmox', accion: 'proxmox', backup: 'infra', workflow: 'infra' };
   const isFailure = e => e.level === 'error' || ['down', 'failure', 'failed'].includes(String(e.to || '').toLowerCase());
-  const isSettings = e => e.source === 'accion' && e.id === 'settings';
+  const isSettings = e => e.source === 'accion' && (e.id === 'settings' || e.id === 'events');
   const ACTION = { start: 'Encendido', reboot: 'Reinicio', shutdown: 'Apagado', stop: 'Apagado forzado' };
   let filter = 'all';
   let visibleEvents = [];
+
+  /* ---------- borrar registros (T-52) ----------
+     Todo, lo que deja ver el filtro actual o un registro suelto. Pide el PIN del panel (misma sesión de
+     5 min que los botones de encendido) y el servidor deja constancia cuando se borra más de uno. */
+  const FILTER_LABEL = { all: 'Todo', failures: 'Caídas', infra: 'Infraestructura', paginas: 'Páginas', apis: 'APIs', red: 'Red', proxmox: 'Servidores' };
+  const CLEAR = 'activity-clear';
+  let clearing = null, pin = '', token = '', expiry = 0;
+  const unlocked = () => Date.now() < expiry && !!token;
+  const needsPin = () => Dash.settings.requestPin !== false;
+  const pad = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '⌫', '0', 'C'];   // ⌫ y no «Borrar»: aquí «Borrar» es la acción
+
+  function clearSheet(msg = '') {
+    const askPin = needsPin() && !unlocked(), c = clearing;
+    const what = c.event ? `«${title(c.event)}» · ${time(c.event.ts)}`
+      : c.filter === 'all' ? `Todo el historial de Actividad: ${c.count} ${c.count === 1 ? 'registro' : 'registros'}.`
+        : `Los registros de «${FILTER_LABEL[c.filter]}»: ${c.count} ${c.count === 1 ? 'registro' : 'registros'}.`;
+    return `<div class="confirm">
+      <div>
+        <div class="label">Actividad · borrar</div>
+        <h2>${c.event ? 'Borrar este registro' : 'Borrar registros'}</h2>
+        <p>${esc(what)}</p>
+        <p>${c.event ? 'Desaparece del historial del panel.' : 'Desaparecen del historial y quedará una línea diciendo cuántos se borraron.'} No se puede deshacer.</p>
+        ${!c.event && c.filter !== 'all' ? `<p><button class="btn" data-clear-all type="button">Mejor borrar todo (${c.total})</button></p>` : ''}
+        ${askPin ? `<p>Introduce el PIN del panel.</p><div class="pin-display">${Array.from({ length: Math.max(4, pin.length) }, (_, i) => `<i class="${i < pin.length ? 'on' : ''}"></i>`).join('')}</div>` : ''}
+        ${msg ? `<p class="err">${esc(msg)}</p>` : ''}
+      </div>
+      ${askPin ? `<div class="pin-pad">${pad.map(k => `<button class="pin-key ${/\d/.test(k) ? '' : 'fn'}" data-pin="${k}" type="button">${k}</button>`).join('')}</div>` : '<div></div>'}
+      <div class="actions">
+        <button class="btn" data-clear-cancel type="button">Cancelar</button>
+        <button class="btn danger" data-clear-run type="button">${I.trash || ''}${c.event ? 'Borrar registro' : `Borrar ${c.count}`}</button>
+      </div></div>`;
+  }
+  function askClear(opts) {
+    clearing = opts; pin = '';
+    Dash.sheet.open(clearSheet(), CLEAR);
+  }
+  async function runClear() {
+    const c = clearing;
+    try {
+      if (!unlocked()) {
+        if (needsPin() && pin.length < 4) return Dash.sheet.update(clearSheet('El PIN tiene al menos 4 dígitos'), CLEAR);
+        const r = await Dash.api.post('/api/unlock', needsPin() ? { pin } : {});
+        token = r.token; expiry = Date.now() + (r.expires_in || 300) * 1000; pin = '';
+        Dash.emit('panel-actions');
+      }
+      const payload = c.event ? { event: { ts: c.event.ts, source: c.event.source, id: c.event.id || '' } } : { filter: c.filter };
+      const r = await Dash.api.post('/api/action', { token, kind: 'events.clear', ...payload });
+      Dash.sheet.close();
+      Dash.toast(r.removed ? `Listo: ${r.removed} ${r.removed === 1 ? 'registro borrado' : 'registros borrados'}` : 'No había nada que borrar', 'ok');
+      if (!c.event) filter = 'all';
+      Dash.emit('refresh');
+    } catch (err) {
+      pin = '';
+      if (/PIN|Desbloquea/i.test(err.message)) { token = ''; expiry = 0; }
+      Dash.sheet.update(clearSheet(err.message), CLEAR);
+    }
+  }
 
   function eventContext(e, d) {
     const check = (d.checks || []).find(c => c.id === e.id);
@@ -94,11 +151,13 @@
     return `<div class="label">Detalle de actividad · ${esc(source)}</div><h2>${esc(titleText)}</h2>
       <div class="sheet-grid activity-detail-grid">${fields.join('')}</div>
       <div class="activity-detail-note">${esc(e.detail || 'El evento se guardó en el historial local del panel.')}</div>${log}
-      <div class="actions">${action}<button class="btn" data-activity-close type="button">Cerrar</button></div>`;
+      <div class="actions">${action}<button class="btn danger" data-activity-delete type="button">Borrar registro</button><button class="btn" data-activity-close type="button">Cerrar</button></div>`;
   }
 
+  let openedEvent = null;
   function openEvent(e, d) {
     if (!e) return;
+    openedEvent = e;
     const owner = 'activity-detail';
     Dash.sheet.open(details(e, d, e.source === 'backup' ? null : undefined), owner);
     if (e.source !== 'backup') return;
@@ -119,6 +178,7 @@
   /* Píldora de estado del evento, como en el mockup. */
   function state(e) {
     if (e.source === 'accion' && e.id === 'settings') return ['', 'Informativo', I.gear];
+    if (e.source === 'accion' && e.id === 'events') return ['', 'Informativo', I.trash];
     if (e.source === 'accion') return ['run', 'Cambio', I.alert];
     if (e.source === 'backup') return e.level === 'ok' ? ['ok', 'Completado', I.check] : e.to === 'running' ? ['run', 'En proceso', ''] : ['error', 'Crítico', I.alert];
     if (e.level === 'ok') return ['ok', 'Completado', I.check];
@@ -129,6 +189,7 @@
   function icon(e) {
     if (e.source === 'backup') return ['p', I.database];
     if (e.source === 'accion' && e.id === 'settings') return ['p', I.gear];
+    if (e.source === 'accion' && e.id === 'events') return ['p', I.trash];
     if (e.source === 'accion') return [e.to === 'start' ? 'ok' : 'run', I.power];
     if (e.source === 'server') return [e.level === 'error' ? 'error' : e.level === 'ok' ? 'ok' : 'warn', I.server];
     if (e.source === 'api') return [e.level === 'error' ? 'error' : e.level === 'warn' ? 'warn' : 'run', e.to === 'auth' ? I.shield : I.code];
@@ -138,6 +199,7 @@
   }
   function title(e) {
     if (e.source === 'accion' && e.id === 'settings') return 'Ajustes actualizados';
+    if (e.source === 'accion' && e.id === 'events') return `Registros borrados · ${e.from || ''}`;
     if (e.source === 'accion') return `${ACTION[e.to] || e.to} de ${e.service}`;
     if (e.source === 'proxmox') return `${e.service} ${e.to === 'running' ? 'encendida' : 'apagada'}`;
     if (e.source === 'backup') return e.level === 'ok' ? 'Copia de seguridad completada' : 'Copia de seguridad con error';
@@ -181,8 +243,13 @@
       </div>`;
       const setFilter = f => { filter = f; this.render(Dash.data, el); };
       document.getElementById('heading-slot').addEventListener('click', e => {
+        if (Dash.current !== 'actividad') return;
         const chip = e.target.closest('[data-filter]');
-        if (chip && Dash.current === 'actividad') setFilter(chip.dataset.filter);
+        if (chip) return setFilter(chip.dataset.filter);
+        if (e.target.closest('[data-clear]')) {
+          const list = Dash.data?.activity?.events || Dash.data?.events || [];
+          return askClear({ filter, count: visibleEvents.length, total: list.length });
+        }
       });
       el.addEventListener('click', e => {
         const f = e.target.closest('[data-f]');
@@ -203,7 +270,19 @@
         }
       });
       document.addEventListener('click', e => {
+        if (Dash.sheet.owner === CLEAR) {
+          const k = e.target.closest('[data-pin]')?.dataset.pin;
+          if (k) { pin = k === 'C' ? '' : k === '⌫' ? pin.slice(0, -1) : (pin + k).slice(0, 8); return Dash.sheet.update(clearSheet(), CLEAR); }
+          if (e.target.closest('[data-clear-cancel]')) return Dash.sheet.close();
+          if (e.target.closest('[data-clear-all]')) { clearing = { filter: 'all', count: clearing.total, total: clearing.total }; return Dash.sheet.update(clearSheet(), CLEAR); }
+          if (e.target.closest('[data-clear-run]')) return runClear();
+          return;
+        }
         if (Dash.sheet.owner !== 'activity-detail') return;
+        if (e.target.closest('[data-activity-delete]') && openedEvent) {
+          const total = (Dash.data?.activity?.events || Dash.data?.events || []).length;
+          return askClear({ event: openedEvent, count: 1, total });
+        }
         if (e.target.closest('[data-activity-close]')) return Dash.sheet.close();
         const nav = e.target.closest('[data-activity-nav]');
         if (nav) { Dash.sheet.close(); Dash.go(nav.dataset.activityNav, nav.dataset.open ? { open: nav.dataset.open } : undefined); }
@@ -220,7 +299,7 @@
 
       // filtros junto al título
       const chip = (id, label, color) => `<button class="chip" data-filter="${id}" aria-pressed="${filter === id}" type="button">${color ? `<i class="cdot" style="background:${color}"></i>` : ''}<span>${label}</span><b>${list.filter(e => inGroup(e, id)).length}</b></button>`;
-      Dash.setHeading('actividad', `<div class="chips">${chip('all', 'Todo')}${chip('failures', 'Caídas', 'var(--red)')}${chip('infra', 'Infraestructura', 'var(--green)')}${chip('paginas', 'Páginas', 'var(--brand)')}${chip('apis', 'APIs', 'var(--blue)')}${chip('red', 'Red', 'var(--amber)')}${chip('proxmox', 'Servidores', 'var(--amber)')}</div>`);
+      Dash.setHeading('actividad', `<div class="chips">${chip('all', 'Todo')}${chip('failures', 'Caídas', 'var(--red)')}${chip('infra', 'Infraestructura', 'var(--green)')}${chip('paginas', 'Páginas', 'var(--brand)')}${chip('apis', 'APIs', 'var(--blue)')}${chip('red', 'Red', 'var(--amber)')}${chip('proxmox', 'Servidores', 'var(--amber)')}<button class="chip chip-clear" data-clear type="button" aria-label="Borrar registros">${I.trash || ''}<span>Borrar</span></button></div>`);
 
       k('today').textContent = `${activity.today ?? today.length} eventos ›`;
       k('changes').textContent = today.filter(e => ['accion', 'proxmox'].includes(e.source)).length;

@@ -114,6 +114,7 @@ button.card:active{border-color:var(--brand)}
 .chip[aria-pressed=true]{background:var(--brand);border-color:var(--brand);color:#fff}
 .chip[aria-pressed=true] b{background:#a35cf0;color:#fff}
 .chip:active{border-color:var(--brand)}
+.chip.chip-clear{color:#ff8a80;border-color:#4a2420}.chip.chip-clear:active{background:#3a1411;border-color:#7a2a24}
 
 /* ================= INICIO (00-inicio) ================= */
 .home{display:grid;grid-template-columns:400px minmax(0,1fr) 470px;gap:var(--gap);height:100%}
@@ -447,6 +448,8 @@ body.mid .activity-page{grid-template-columns:330px minmax(0,1fr) 290px}
 
 /* ================= Workflows (mapa del homelab) ================= */
 .mapa{height:100%;min-height:0;position:relative}
+.mapa-dibujo{height:100%}
+.mapa-yayen{position:absolute;pointer-events:none}
 .mapa-svg{display:block;width:100%;height:100%;font-family:var(--sans)}
 .mapa-svg text{dominant-baseline:central}
 .mapa .wire-bg{fill:none;stroke:#8a2be2;stroke-opacity:.12;stroke-width:7}
@@ -715,10 +718,10 @@ body.narrow .sn{grid-template-columns:1fr;height:auto}body.narrow .sn-grid{grid-
    Sus colores (azul del ala, morado del cuerpo) son decoración del personaje; el estado lo dan la insignia
    verde/ámbar/roja y la cara. La capa de opciones se diseña en unidades de 1280×400 y se escala. */
 .hero-yayen{min-height:0}
-.yy-hero{display:flex;align-items:center;gap:12px}
+.yy-hero{display:flex;align-items:center;gap:10px}
 .yy-wrap{position:relative;flex:none}
-.yy-hero .yy{width:140px;height:140px;cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:none}
-.yy-badge{position:absolute;right:2px;bottom:10px;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;border:3px solid var(--card);font:700 18px var(--sans)}
+.yy-hero .yy{width:176px;height:176px;margin:-14px 0 -6px -8px;cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:none}
+.yy-badge{position:absolute;right:0;bottom:6px;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;border:3px solid var(--card);font:700 18px var(--sans)}
 .yy-badge.ok{background:#1d6b35;color:#d7ffe2}.yy-badge.warn{background:#7a5a16;color:#fff1cc}.yy-badge.error{background:#a3302a;color:#ffe1de}.yy-badge.night{background:#2a2a40;color:#c9c9ff}
 .yy-say{flex:1;min-width:0;display:grid;gap:4px;text-align:left;padding:0;background:none;border:0;color:inherit;font:inherit;cursor:pointer}
 .yy-who{font:600 13px var(--mono);letter-spacing:2px;text-transform:uppercase;color:var(--accent);padding-left:4px}
@@ -732,7 +735,7 @@ body.narrow .sn{grid-template-columns:1fr;height:auto}body.narrow .sn-grid{grid-
 .yy-avatar{overflow:visible;touch-action:none;-webkit-tap-highlight-color:transparent}
 .yy-avatar svg.yv{display:block;width:100%;height:100%;overflow:visible}
 .yy-avatar:focus-visible{outline:2px solid var(--accent);outline-offset:4px;border-radius:50%}
-.yy-big.yy-avatar{width:170px;height:170px}
+.yy-big.yy-avatar{width:190px;height:190px}
 
 /* capa de opciones (unidades de 1280×400) */
 .yy-ov{position:fixed;inset:0;z-index:30;overflow:hidden;background:radial-gradient(ellipse 42% 68% at 50% 55%,#10204a99 0,#2a104266 38%,#000000ee 74%);opacity:0;pointer-events:none;transition:opacity .25s}
@@ -741,7 +744,7 @@ body.narrow .sn{grid-template-columns:1fr;height:auto}body.narrow .sn-grid{grid-
 .yy-orbit{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .yy-orbit ellipse{fill:none;stroke:url(#yy-orbit-g);stroke-opacity:.65;stroke-width:1.5;stroke-dasharray:2 9;animation:yy-orbit 16s linear infinite}
 @keyframes yy-orbit{to{stroke-dashoffset:-220}}
-.yy-big{position:absolute;left:50%;width:170px;height:170px;transform:translate(-50%,-50%);cursor:pointer;transition:transform .35s cubic-bezier(.3,1.4,.5,1);touch-action:none}
+.yy-big{position:absolute;left:50%;width:190px;height:190px;transform:translate(-50%,-50%);cursor:pointer;transition:transform .35s cubic-bezier(.3,1.4,.5,1);touch-action:none}
 .yy-ov:not(.on) .yy-big{transform:translate(-50%,-50%) scale(.4)}
 .yy-ov.answer .yy-big{transform:translate(-50%,calc(-50% + 50px)) scale(.88)}
 .yy-opt{--oc:#8ee8ff55;position:absolute;display:flex;flex-direction:column;align-items:center;gap:6px;padding:0;background:none;border:0;color:var(--text);font:600 12px var(--sans);cursor:pointer;
@@ -818,7 +821,7 @@ body.yy-lite .dot.error,body.yy-lite .dot.run{opacity:1}
 body.yy-lite .yy-opt i,body.yy-lite .yy-cloud,body.yy-lite .yy-bub{box-shadow:none!important}
 body.yy-lite .yy-ov.answer .yy-cloud{animation:yy-cloud-in .3s ease-out}
 @media(prefers-reduced-motion:reduce){.yy *,.yy-ov *{animation:none!important;transition:none!important}}
-body.narrow .yy-hero .yy{width:120px;height:120px}
+body.narrow .yy-hero .yy{width:150px;height:150px}
 
 /* Yayen · mensaje para Hermes (mantener pulsado) */
 .yy-ask{display:flex;gap:8px;margin-top:8px;position:relative;z-index:1}

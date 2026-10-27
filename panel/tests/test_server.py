@@ -506,6 +506,79 @@ class ActionEndpointTests(unittest.TestCase):
         self.assertEqual(json.load(response)["expires_in"], 300)
 
 
+class ClearEventsTests(unittest.TestCase):
+    """T-52: borrar registros de Actividad, siempre detrás del PIN."""
+    @classmethod
+    def setUpClass(cls):
+        cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
+        cls.base = f"http://127.0.0.1:{cls.httpd.server_address[1]}"
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.httpd.shutdown()
+        cls.httpd.server_close()
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        db = patch.object(server, "DATABASE_FILE", Path(tmp.name) / "panel.sqlite3")
+        db.start()
+        self.addCleanup(db.stop)
+        server.PanelStore()
+        saved = list(server.EVENTS)
+        server.EVENTS.clear()
+        self.addCleanup(lambda: (server.EVENTS.clear(), server.EVENTS.extend(saved)))
+        old = os.environ.get("PANEL_PIN")
+        os.environ["PANEL_PIN"] = "246810"
+        self.addCleanup(lambda: os.environ.pop("PANEL_PIN", None) if old is None else os.environ.__setitem__("PANEL_PIN", old))
+        server.record_event("page", "web", "Web", "up", "down", "error", "caída")
+        server.record_event("api", "api-web", "API web", "up", "auth", "warn", "")
+        server.record_event("backup", "UPID:x", "Copia", "running", "OK", "ok", "")
+
+    def call(self, path, payload):
+        req = Request(self.base + path, data=json.dumps(payload).encode(), method="POST",
+                      headers={"Content-Type": "application/json", "X-Panel": "1"})
+        try:
+            response = urlopen(req, timeout=2)
+        except error.HTTPError as err:
+            response = err
+        self.addCleanup(response.close)
+        return response.code, json.load(response)
+
+    def stored(self):
+        with server.database() as db:
+            return [r[0] for r in db.execute("SELECT source FROM events ORDER BY ts")]
+
+    def test_sin_pin_no_borra(self):
+        code, _ = self.call("/api/action", {"token": "inventado", "kind": "events.clear", "filter": "all"})
+        self.assertEqual(code, 401)
+        self.assertEqual(len(server.events()), 3)
+
+    def test_borra_un_filtro_y_deja_constancia(self):
+        token = self.call("/api/unlock", {"pin": "246810"})[1]["token"]
+        code, body = self.call("/api/action", {"token": token, "kind": "events.clear", "filter": "failures"})
+        self.assertEqual((code, body["removed"]), (200, 1))
+        self.assertEqual(self.stored(), ["api", "backup", "accion"])
+        self.assertEqual(server.events()[0]["id"], "events")
+        code, body = self.call("/api/action", {"token": token, "kind": "events.clear", "filter": "all"})
+        self.assertEqual((code, body["removed"]), (200, 3))
+        self.assertEqual(self.stored(), ["accion"])  # solo la constancia del último borrado
+
+    def test_borra_un_registro_sin_ruido(self):
+        token = self.call("/api/unlock", {"pin": "246810"})[1]["token"]
+        target = next(e for e in server.events() if e["source"] == "api")
+        code, body = self.call("/api/action", {"token": token, "kind": "events.clear",
+                                               "event": {"ts": target["ts"], "source": "api", "id": "api-web"}})
+        self.assertEqual((code, body["removed"]), (200, 1))
+        self.assertEqual(self.stored(), ["page", "backup"])
+        self.assertNotIn("api", [e["source"] for e in server.events()])
+
+    def test_filtro_desconocido(self):
+        token = self.call("/api/unlock", {"pin": "246810"})[1]["token"]
+        self.assertEqual(self.call("/api/action", {"token": token, "kind": "events.clear", "filter": "DROP"})[0], 400)
+
+
 class ApiTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
