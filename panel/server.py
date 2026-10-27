@@ -140,7 +140,7 @@ DEFAULT_SETTINGS = {
     "haEntities": [],
 }
 TAB_ID = re.compile(r"^[a-z0-9-]{1,24}$")
-HA_ENTITY = re.compile(r"^(light|switch|scene|script|fan|input_boolean)\.[a-z0-9_]{1,64}$")
+HA_ENTITY = re.compile(r"^(climate|light|switch|scene|script|fan|input_boolean|camera)\.[a-z0-9_]{1,64}$")
 
 
 def read_settings():
@@ -200,6 +200,7 @@ def read_checks(config=None):
             "os": str(item.get("os") or ""),
             "ip": str(item.get("ip") or ""),   # IP:puerto del servicio real (se muestra; la URL puede ir por NPM)
             "metrics_url": str(item.get("metrics_url") or "").strip(),
+            "mac": str(item.get("mac") or "").strip().lower(),   # servidores: si el puerto no contesta, ¿está encendido en la red?
         })
     return checks
 
@@ -696,9 +697,34 @@ def read_server_metrics(check):
         return None
 
 
+def seen_on_lan(ip, mac):
+    """¿Está encendido aunque no conteste en el puerto? Un datagrama UDP hace que el kernel resuelva su
+    MAC por ARP; si aparece en la tabla con la MAC esperada, el equipo está en la red."""
+    if not mac or not ip:
+        return False
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.sendto(b"", (ip, 9))   # puerto discard: no hace nada en el equipo
+    except OSError:
+        pass
+    time.sleep(0.4)
+    return arp_table().get(mac) == ip
+
+
 def run_check_bundle(check):
-    """Comprueba disponibilidad y, opcionalmente, recoge telemetría de un servidor LAN."""
-    return run_check(check), read_server_metrics(check)
+    """Comprueba disponibilidad y, opcionalmente, recoge telemetría de un servidor LAN.
+    Un servidor (p. ej. la PC de Jordan) que no contesta en su puerto no se da por caído si su agente de
+    métricas responde o si su MAC está en la red: una PC con el SSH cerrado sigue encendida."""
+    result, metrics = run_check(check), read_server_metrics(check)
+    if check.get("kind") == "server" and result[0] == "down":
+        port = check["url"].rsplit(":", 1)[-1].strip("/") if check["url"].startswith("tcp://") else ""
+        closed = f"puerto {port} cerrado" if port else "sin respuesta en su puerto"
+        if metrics:
+            return ("up", None, None, f"Encendido · responde su agente de métricas ({closed})"), metrics
+        host = check["url"][6:].split(":")[0] if check["url"].startswith("tcp://") else ""
+        if seen_on_lan(check.get("ip", "").split(":")[0] or host, check.get("mac", "")):
+            return ("up", None, None, f"Encendido · visto en la red ({closed})"), metrics
+    return result, metrics
 
 
 class CheckMonitor(threading.Thread):
@@ -733,7 +759,7 @@ class CheckMonitor(threading.Thread):
                     STORE.sample(ts, cid, status, latency)
                 except (OSError, sqlite3.Error) as error:
                     print(f"persistencia checks: {error}")
-                public = {k: v for k, v in check.items() if k not in ("headers", "method", "metrics_url")}
+                public = {k: v for k, v in check.items() if k not in ("headers", "method", "metrics_url", "mac")}
                 public["host"] = str(check["headers"].get("Host", ""))  # el dominio no es secreto; los tokens sí
                 self.state[cid] = {**public, "status": status, "latency": latency, "code": code, "detail": detail,
                                    "metrics": metrics, "authenticated": bool(check["headers"]), "checked_at": ts, "changed_at": changed_at}
@@ -1628,7 +1654,7 @@ class Social(Integration):
         return {"accounts": accounts}
 
 
-HA_DOMINIOS = ("light", "switch", "fan", "input_boolean", "scene", "script")
+HA_DOMINIOS = ("climate", "light", "switch", "fan", "input_boolean", "scene", "script", "camera")
 HA_SERVICIOS = {   # qué se puede pedir a cada tipo de equipo; nada de cerraduras, alarmas ni persianas
     "light": {"on": "turn_on", "off": "turn_off", "toggle": "toggle"},
     "switch": {"on": "turn_on", "off": "turn_off", "toggle": "toggle"},
@@ -1636,13 +1662,23 @@ HA_SERVICIOS = {   # qué se puede pedir a cada tipo de equipo; nada de cerradur
     "input_boolean": {"on": "turn_on", "off": "turn_off", "toggle": "toggle"},
     "scene": {"activar": "turn_on"},
     "script": {"activar": "turn_on"},
+    # El aire (clima): encender/apagar es cambiar el modo (más fiable que climate.turn_on, que no todos
+    # soportan) y la temperatura sube o baja de paso en paso, siempre dentro de su mínimo y máximo.
+    "climate": {"on": "set_hvac_mode", "off": "set_hvac_mode", "toggle": "set_hvac_mode",
+                "temp_mas": "set_temperature", "temp_menos": "set_temperature"},
+    # Cámaras: solo se miran (GET /api/casa/camara), no se controlan.
 }
+CLIMA_PREFERIDOS = ("cool", "heat_cool", "auto", "dry", "fan_only", "heat")
+
+
+def _num(value):
+    return round(float(value), 1) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
 
 class HomeAssistant(Integration):
-    """Home Assistant (T-77): estado de luces, enchufes, ventiladores, escenas y scripts por su API REST
-    (GET /api/states con un token de larga duración). Solo esos tipos; lo que se ve y se controla en la
-    pestaña Casa lo elige Jordan en la pantalla (ajuste haEntities)."""
+    """Home Assistant (T-77): estado de aires, luces, enchufes, ventiladores, escenas, scripts y cámaras por su
+    API REST (GET /api/states con un token de larga duración). Solo esos tipos; lo que se ve y se controla en
+    la pestaña Casa lo elige Jordan en la pantalla (ajuste haEntities)."""
     key, interval = "homeassistant", 10
 
     def fetch(self, cfg):
@@ -1666,44 +1702,108 @@ class HomeAssistant(Integration):
                 continue
             attrs = st.get("attributes") or {}
             brightness = attrs.get("brightness")
-            entities.append({"id": entity, "dominio": domain, "nombre": str(attrs.get("friendly_name") or entity)[:60],
-                             "estado": str(st.get("state") or "unknown"),
-                             "brillo": round(brightness / 255 * 100) if isinstance(brightness, (int, float)) else None})
+            item = {"id": entity, "dominio": domain, "nombre": str(attrs.get("friendly_name") or entity)[:60],
+                    "estado": str(st.get("state") or "unknown"),
+                    "brillo": round(brightness / 255 * 100) if isinstance(brightness, (int, float)) else None}
+            if domain == "climate":
+                modes = [str(m) for m in attrs.get("hvac_modes") or [] if isinstance(m, str)][:10]
+                item.update({"actual": _num(attrs.get("current_temperature")), "objetivo": _num(attrs.get("temperature")),
+                             "min": _num(attrs.get("min_temp")) or 16, "max": _num(attrs.get("max_temp")) or 30,
+                             "paso": _num(attrs.get("target_temp_step")) or 1, "modos": modes,
+                             "accion": str(attrs.get("hvac_action") or "") or None})
+            entities.append(item)
         entities.sort(key=lambda e: (HA_DOMINIOS.index(e["dominio"]), e["nombre"].lower()))
         return {"latency": ms, "entidades": entities[:400], "total": len(entities)}
 
 
-def ha_action(entity, action):
-    """Enciende/apaga/activa un equipo elegido en la pestaña Casa. Devuelve (mensaje, código HTTP)."""
+def _ha_ready(entity, domains=None):
+    """→ (cfg, entidad conocida, error, código). Solo equipos elegidos en la pestaña y presentes en el último sondeo."""
     ha = next((i for i in INTEGRATIONS if i.key == "homeassistant"), None)
     cfg = ha.settings() if ha else None
     if not cfg:
-        return "Home Assistant está apagado en config.json", 409
+        return None, None, "Home Assistant está apagado en config.json", 409
     if entity not in (read_settings().get("haEntities") or []):
-        return "Ese equipo no está elegido en la pestaña Casa", 403
+        return None, None, "Ese equipo no está elegido en la pestaña Casa", 403
     known = next((e for e in ((ha.snapshot().get("data") or {}).get("entidades") or []) if e["id"] == entity), None)
     if not known:
-        return "Home Assistant no informa de ese equipo ahora mismo", 409
+        return None, None, "Home Assistant no informa de ese equipo ahora mismo", 409
+    if domains and known["dominio"] not in domains:
+        return None, None, "Ese equipo no es de este tipo", 400
+    return cfg, known, None, 200
+
+
+def ha_action(entity, action):
+    """Enciende/apaga/activa un equipo elegido en la pestaña Casa. Devuelve (mensaje, código HTTP)."""
+    cfg, known, problem, code = _ha_ready(entity)
+    if problem:
+        return problem, code
     service = HA_SERVICIOS.get(known["dominio"], {}).get(action)
     if not service:
         return "Acción no permitida para ese equipo", 400
+    payload, result = {"entity_id": entity}, action
+    if known["dominio"] == "climate":
+        if action in ("on", "off", "toggle"):
+            turn_on = action == "on" or (action == "toggle" and known["estado"] == "off")
+            mode = next((m for m in CLIMA_PREFERIDOS if m in known.get("modos", [])), None) if turn_on else "off"
+            if not mode:
+                return "Ese aire no informa de un modo para encenderlo", 409
+            payload["hvac_mode"], result = mode, "on" if turn_on else "off"
+        else:
+            if known.get("objetivo") is None:
+                return "Ese aire no tiene temperatura objetivo", 409
+            step = known.get("paso") or 1
+            target = known["objetivo"] + (step if action == "temp_mas" else -step)
+            payload["temperature"] = max(known.get("min") or 16, min(known.get("max") or 30, round(target, 1)))
+            result = f"{payload['temperature']:g} °C"
+    elif action == "toggle":
+        result = "off" if known["estado"] == "on" else "on"   # en Actividad se anota el resultado, no la orden
     try:
         base, token = require(cfg, "url", "token")
-        code, _, _ = http(f"{base.rstrip('/')}/api/services/{known['dominio']}/{service}",
-                          {"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
-                          cfg.get("verify_tls", True) is not False, timeout=10, method="POST",
-                          data=json.dumps({"entity_id": entity}).encode())
+        status, _, _ = http(f"{base.rstrip('/')}/api/services/{known['dominio']}/{service}",
+                            {"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+                            cfg.get("verify_tls", True) is not False, timeout=10, method="POST", data=json.dumps(payload).encode())
     except IntegrationError as error:
         return str(error), 409
     except (URLError, OSError, TimeoutError) as error:
         return f"Home Assistant no responde: {getattr(error, 'reason', error)}", 502
-    if code not in (200, 201):
-        return f"Home Assistant respondió {auth_message(code)}", 502
-    # En Actividad se anota el resultado («on», «off» o «activar»), no la orden «toggle».
-    result = action if action != "toggle" else ("off" if known["estado"] == "on" else "on")
+    if status not in (200, 201):
+        return f"Home Assistant respondió {auth_message(status)}", 502
     record_event("accion", entity, known["nombre"], known["estado"], result, "ok", "Home Assistant")
-    ha.wake.set()   # que el estado nuevo llegue enseguida
+    next(i for i in INTEGRATIONS if i.key == "homeassistant").wake.set()   # que el estado nuevo llegue enseguida
     return f"{known['nombre']}: listo", 200
+
+
+CAMARA_CACHE = {}           # entity → (instante, tipo, bytes): como mucho una imagen por segundo y cámara
+CAMARA_LOCK = threading.Lock()
+
+
+def ha_camera(entity):
+    """Imagen actual de una cámara elegida (HA /api/camera_proxy). → (bytes, tipo, error, código)."""
+    cfg, known, problem, code = _ha_ready(entity, ("camera",))
+    if problem:
+        return None, None, problem, code
+    with CAMARA_LOCK:
+        cached = CAMARA_CACHE.get(entity)
+        if cached and time.monotonic() - cached[0] < 1:
+            return cached[2], cached[1], None, 200
+    try:
+        base, token = require(cfg, "url", "token")
+        req = Request(f"{base.rstrip('/')}/api/camera_proxy/{entity}", headers={"User-Agent": USER_AGENT, "Authorization": f"Bearer {token}"})
+        with opener(cfg.get("verify_tls", True) is not False).open(req, timeout=8) as response:
+            kind = response.headers.get("Content-Type", "image/jpeg").split(";")[0].strip()
+            data = response.read(4 * 1024 * 1024)
+    except IntegrationError as error:
+        return None, None, str(error), 409
+    except HTTPError as error:
+        error.close()
+        return None, None, f"Home Assistant respondió {auth_message(error.code)}", 502
+    except (URLError, OSError, TimeoutError) as error:
+        return None, None, f"La cámara no responde: {getattr(error, 'reason', error)}", 502
+    if kind not in ("image/jpeg", "image/png", "image/webp"):
+        return None, None, "La cámara no devolvió una imagen", 502
+    with CAMARA_LOCK:
+        CAMARA_CACHE[entity] = (time.monotonic(), kind, data)
+    return data, kind, None, 200
 
 
 class Negocio(Integration):
@@ -2212,6 +2312,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self.handle_task_log()
         if path == "/api/youtube/avatar":
             return self.send_avatar()
+        if path == "/api/casa/camara":
+            return self.handle_camera()
         if path == "/api/yayen/hermes":
             cfg = hermes_settings()
             listo = bool(cfg["url"]) and (cfg.get("auth", "auto") == "none" or any(hermes_auth(cfg)))
@@ -2528,6 +2630,21 @@ class Handler(SimpleHTTPRequestHandler):
                      guest.get("status"), op, "warn", f"Acción solicitada: {op}")
         print(f"Acción Proxmox {op}: {guest['node']}/{vmid}")
         return self.send_json({"ok": True, "message": f"Acción {op} enviada a {vmid}"}, 202)
+
+    def handle_camera(self):
+        """GET /api/casa/camara?id=camera.x → imagen (el token de Home Assistant se queda en el servidor)."""
+        entity = (parse_qs(urlsplit(self.path).query).get("id") or [""])[0]
+        if not HA_ENTITY.match(entity) or not entity.startswith("camera."):
+            return self.send_json({"error": "Cámara no válida"}, 400)
+        data, kind, problem, code = ha_camera(entity)
+        if problem:
+            return self.send_json({"error": problem}, code)
+        self.send_response(200)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
 
     def handle_casa(self):
         """Pestaña Casa: {entity_id, accion} → Home Assistant. Solo equipos elegidos y acciones de HA_SERVICIOS."""

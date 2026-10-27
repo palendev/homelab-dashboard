@@ -963,7 +963,10 @@ body.narrow .pe{grid-template-columns:1fr;height:auto}
 
 /* ---------- Casa · Home Assistant (js/tabs/casa.js · T-77) ----------
    Encendido = luz cálida (es la luz misma, no un estado de salud: verde/ámbar/rojo quedan para eso). */
-.casa-grid{max-height:100%;display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));grid-auto-rows:190px;gap:12px;align-content:start;overflow:auto}
+.casa{height:100%;display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-height:0}
+.casa.con-camaras{grid-template-columns:minmax(0,1fr) minmax(0,1.15fr)}
+.casa-grid{max-height:100%;display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));grid-auto-rows:190px;gap:12px;align-content:start;overflow:auto;min-height:0}
+.casa.con-camaras .casa-grid{grid-template-columns:repeat(auto-fill,minmax(230px,1fr))}
 .casa-eq{position:relative;display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-end;gap:4px;padding:18px 20px;border-radius:20px;
   border:1px solid var(--line2);background:var(--card);color:var(--soft);text-align:left;font:inherit;transition:background .25s,border-color .25s}
 .casa-eq i{position:absolute;left:18px;top:16px;width:52px;height:52px;border-radius:16px;display:grid;place-items:center;background:#1c1c22;color:var(--muted)}
@@ -986,3 +989,30 @@ body.narrow .pe{grid-template-columns:1fr;height:auto}
 .casa-elegir{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;max-height:300px}
 body.yy-lite .casa-eq.on i{box-shadow:none}
 body.narrow .casa-elegir{grid-template-columns:1fr}
+
+/* Casa · aire (clima): la temperatura objetivo con − / + dentro de la tarjeta (botones de 52 px) */
+.casa-eq.clima.on{border-color:#2a5f8a;background:radial-gradient(ellipse 120% 90% at 20% 10%,#103a5c 0,#0b1824 70%)}
+.casa-eq.clima.on i{background:#bfe4ff;color:#0b2a44;box-shadow:0 0 28px -4px #5fb8ffaa}
+.casa-eq.clima.on small{color:#bfe4ff}
+.casa-temp{position:absolute;right:16px;top:50%;transform:translateY(-60%);display:flex;align-items:center;gap:10px}
+.casa-eq.clima .casa-tipo{display:none}
+.casa-temp b{font:600 34px/1 var(--mono);color:var(--text);min-width:64px;text-align:center;font-variant-numeric:tabular-nums}
+.casa-temp span{width:52px;height:52px;border-radius:50%;display:grid;place-items:center;border:1px solid var(--line2);background:#1b1b20;color:var(--soft)}
+.casa-temp span svg{width:22px;height:22px}
+.casa-temp span:active{border-color:var(--brand);background:var(--accent-soft)}
+/* Casa · cámaras: imagen que se refresca sola; tocar la abre grande */
+.casa-camaras{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));grid-auto-rows:minmax(150px,1fr);gap:12px;min-height:0;overflow:auto}
+.casa-cam{position:relative;overflow:hidden;border-radius:18px;border:1px solid var(--line2);background:#050506;padding:0;color:var(--text);text-align:left;min-height:150px}
+.casa-cam img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.casa-cam.sin-imagen img{opacity:.25}
+.casa-cam-pie{position:absolute;left:0;right:0;bottom:0;padding:22px 14px 10px;background:linear-gradient(transparent,#000c);display:flex;flex-direction:column}
+.casa-cam-pie b{font-size:18px}.casa-cam-pie small{font-size:13px;color:var(--soft)}
+.casa-cam-oculta{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;color:var(--muted)}
+.casa-cam-oculta svg{width:40px;height:40px}.casa-cam-oculta b{font-size:16px;font-weight:500}
+.casa-cam.off-line{opacity:.5}
+.casa-full{position:fixed;inset:0;z-index:45;background:#000;display:grid;place-items:center;cursor:pointer}
+.casa-full img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.casa-full-pie{position:absolute;left:0;right:0;bottom:0;padding:30px 24px 16px;background:linear-gradient(transparent,#000d);display:flex;align-items:baseline;gap:14px}
+.casa-full-pie b{font-size:22px}.casa-full-pie small{font-size:15px;color:var(--muted)}
+.casa-eq.clima{grid-column:span 2}
+body.narrow .casa.con-camaras{grid-template-columns:1fr}

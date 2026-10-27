@@ -1,54 +1,127 @@
-/* Pestaña Casa (T-77): luces, enchufes, ventiladores, escenas y scripts de Home Assistant (VM 120).
+/* Pestaña Casa (T-77): aire, luces, enchufes, ventiladores, escenas, scripts y cámaras de Home Assistant (VM 120).
    Fuente: integración "homeassistant" (GET /api/states con HOMEASSISTANT_TOKEN, cada 10 s). Qué equipos salen
    lo elige Jordan aquí mismo («Elegir equipos», ajuste haEntities del servidor). Tocar uno lo enciende o apaga
-   (las escenas y scripts se activan) por POST /api/casa; el servidor solo deja tocar los elegidos. */
+   (escenas y scripts se activan; el aire cambia de modo y sube/baja la temperatura) por POST /api/casa; el
+   servidor solo deja tocar los elegidos. Las cámaras se ven por GET /api/casa/camara (el token no sale del CT),
+   se refrescan solas mientras la pestaña está a la vista y se ocultan en modo grabación. */
 (function () {
   'use strict';
   const { esc, setup } = Dash.util;
   const p = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
   const I = Object.assign({}, Dash.icons, {
     casa: p('<path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><path d="M12 13a2.5 2.5 0 0 0-1.5 4.5V19h3v-1.5A2.5 2.5 0 0 0 12 13z"/>'),
+    climate: p('<path d="M12 2v20M4.9 4.9l14.2 14.2M2 12h20M4.9 19.1 19.1 4.9"/><path d="m9 4 3 2 3-2M9 20l3-2 3 2M4 9l2 3-2 3M20 9l-2 3 2 3"/>'),
     light: p('<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/>'),
     switch: p('<rect x="6" y="3" width="12" height="18" rx="3"/><path d="M10 8v2M14 8v2M12 14v3"/>'),
     fan: p('<circle cx="12" cy="12" r="2"/><path d="M12 10c0-4 1-7 4-7 2 0 2.5 3 0 5M14 12c4 0 7 1 7 4 0 2-3 2.5-5 0M12 14c0 4-1 7-4 7-2 0-2.5-3 0-5M10 12c-4 0-7-1-7-4 0-2 3-2.5 5 0"/>'),
     input_boolean: p('<rect x="2" y="7" width="20" height="10" rx="5"/><circle cx="16" cy="12" r="3"/>'),
     scene: p('<path d="m12 3 2.2 4.6 5 .7-3.6 3.5.9 5L12 14.5l-4.5 2.3.9-5L4.8 8.3l5-.7z"/><path d="M5 21h14"/>'),
     script: p('<path d="m5 4 14 8-14 8z"/>'),
+    camera: p('<path d="M3 7h3l2-3h8l2 3h3v13H3z"/><circle cx="12" cy="13" r="4"/>'),
+    menos: p('<path d="M5 12h14"/>'), mas: p('<path d="M12 5v14M5 12h14"/>'),
   });
-  const TIPO = { light: 'Luz', switch: 'Enchufe', fan: 'Ventilador', input_boolean: 'Interruptor', scene: 'Escena', script: 'Script' };
+  const TIPO = { climate: 'Aire', light: 'Luz', switch: 'Enchufe', fan: 'Ventilador', input_boolean: 'Interruptor', scene: 'Escena', script: 'Script', camera: 'Cámara' };
+  const MODO = { cool: 'Frío', heat: 'Calor', dry: 'Seco', fan_only: 'Ventilador', auto: 'Auto', heat_cool: 'Auto', off: 'Apagado' };
   const OWNER = 'casa-elegir';
   const momentaneo = e => e.dominio === 'scene' || e.dominio === 'script';
-  const encendido = e => e.estado === 'on';
-  const textoEstado = e => e.estado === 'unavailable' ? 'Sin conexión' : momentaneo(e) ? 'Toca para activar'
+  const encendido = e => e.dominio === 'climate' ? !['off', 'unavailable', 'unknown'].includes(e.estado) : e.estado === 'on';
+  const grados = n => n == null ? '—' : `${String(n).replace('.', ',')} °C`;
+  const textoEstado = e => e.estado === 'unavailable' ? 'Sin conexión'
+    : e.dominio === 'camera' ? 'Toca para verla grande'
+    : e.dominio === 'climate' ? `${MODO[e.estado] || e.estado}${e.actual != null ? ` · ${grados(e.actual)} ahora` : ''}`
+    : momentaneo(e) ? 'Toca para activar'
     : e.dominio === 'light' ? (encendido(e) ? `Encendida${e.brillo != null ? ` · ${e.brillo} %` : ''}` : 'Apagada')
     : encendido(e) ? 'Encendido' : 'Apagado';
-  let elegidos = null, filtro = 'light', enviando = new Set();
+  const camUrl = id => `/api/casa/camara?id=${encodeURIComponent(id)}&t=${Date.now()}`;
+  let elegidos = null, filtro = 'climate', enviando = new Set(), firma = '', camTimer = null, visorId = null;
 
   function hojaElegir(entidades, msg = '') {
     const tipos = Object.keys(TIPO).filter(t => entidades.some(e => e.dominio === t));
     if (!tipos.includes(filtro)) filtro = tipos[0];
     const lista = entidades.filter(e => e.dominio === filtro);
     return `<div class="label">Casa · Home Assistant</div><h2>Elegir equipos</h2>
-      <p class="sub" style="white-space:normal">Marca lo que quieres ver y controlar en la pestaña. Solo aparecen luces, enchufes, ventiladores, interruptores, escenas y scripts.</p>
+      <p class="sub" style="white-space:normal">Marca lo que quieres ver y controlar en la pestaña: aires, luces, enchufes, ventiladores, interruptores, escenas, scripts y cámaras.</p>
       <div class="chips casa-filtros">${tipos.map(t => `<button class="chip" data-filtro="${t}" aria-pressed="${t === filtro}" type="button"><span>${TIPO[t]}</span><b>${entidades.filter(e => e.dominio === t).length}</b></button>`).join('')}</div>
       <div class="casa-elegir scroll">${lista.map(e => `<button class="tab-pick" data-elegir="${esc(e.id)}" aria-pressed="${elegidos.includes(e.id)}" type="button">${I[e.dominio]}<span>${esc(e.nombre)}</span><i>${elegidos.includes(e.id) ? 'En la pestaña' : 'No'}</i></button>`).join('') || '<div class="empty">No hay equipos de este tipo.</div>'}</div>
       ${msg ? `<p class="err">${esc(msg)}</p>` : ''}
       <div class="actions"><button class="btn" data-elegir-cancel type="button">Cancelar</button><button class="btn primary" data-elegir-guardar type="button">${I.save} Guardar (${elegidos.length})</button></div>`;
   }
 
-  async function accion(e) {
+  const tab = () => Dash.tabs.find(t => t.id === 'casa');
+  const repintar = () => { firma = ''; if (Dash.data && Dash.current === 'casa') tab().render(Dash.data, tab().el); };
+
+  async function accion(e, que) {
     if (enviando.has(e.id) || e.estado === 'unavailable') return;
-    enviando.add(e.id);
+    const orden = que || (momentaneo(e) ? 'activar' : 'toggle'), antes = e.estado;
+    enviando.add(e.id); repintar();
     try {
       const r = await fetch('/api/casa', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Panel': '1' },
-        body: JSON.stringify({ entity_id: e.id, accion: momentaneo(e) ? 'activar' : 'toggle' }) });
+        body: JSON.stringify({ entity_id: e.id, accion: orden }) });
       const data = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(data.error || `Error ${r.status}`);
       if (momentaneo(e)) Dash.toast(`${e.nombre} activada`, 'ok');
-      else e.estado = encendido(e) ? 'off' : 'on';   // se ve al momento; el sondeo confirma el estado real
       [800, 2500].forEach(t => setTimeout(() => Dash.emit('refresh'), t));
+      // Home Assistant puede aceptar la orden y el equipo no cambiar (p. ej. un aire por infrarrojos sin respuesta):
+      // si a los 12 s sigue igual, se dice, para no quedarse con la duda.
+      if (orden === 'toggle') setTimeout(() => {
+        const ahora = Dash.data?.integrations?.homeassistant?.data?.entidades?.find(x => x.id === e.id);
+        if (ahora && ahora.estado === antes) Dash.toast(`Home Assistant aceptó la orden, pero «${e.nombre}» sigue ${encendido(ahora) ? 'encendido' : 'apagado'}. Revísalo en Home Assistant.`, 'error');
+      }, 12000);
     } catch (err) { Dash.toast(err.message, 'error'); }
-    finally { enviando.delete(e.id); if (Dash.data && Dash.current === 'casa') Dash.tabs.find(t => t.id === 'casa').render(Dash.data, Dash.tabs.find(t => t.id === 'casa').el); }
+    finally { enviando.delete(e.id); repintar(); }
+  }
+
+  /* Cámaras: solo se cambia el src de cada <img> (sin redibujar la pestaña) y cuando la imagen nueva ya cargó. */
+  function refrescarCamaras() {
+    if (Dash.current !== 'casa' || Dash.settings.recording || document.hidden) return;
+    document.querySelectorAll('[data-view="casa"] img[data-cam], .casa-full img[data-cam]').forEach(img => {
+      const nueva = new Image();
+      nueva.onload = () => { img.src = nueva.src; img.closest('.casa-cam')?.classList.remove('sin-imagen'); };
+      nueva.onerror = () => img.closest('.casa-cam')?.classList.add('sin-imagen');
+      nueva.src = camUrl(img.dataset.cam);
+    });
+  }
+  function ritmoCamaras() {
+    clearInterval(camTimer); camTimer = null;
+    const hay = document.querySelector('[data-view="casa"] img[data-cam]');
+    if (Dash.current === 'casa' && hay && !Dash.settings.recording) {
+      const lento = document.body.classList.contains('yy-lite');
+      camTimer = setInterval(refrescarCamaras, visorId ? 1000 : lento ? 5000 : 3000);
+    }
+  }
+  /* Cámara a pantalla completa: un toque en cualquier sitio la cierra. Se refresca cada segundo. */
+  function visor(e) {
+    cerrarVisor();
+    visorId = e.id;
+    const capa = document.createElement('div');
+    capa.className = 'casa-full'; capa.setAttribute('role', 'dialog'); capa.setAttribute('aria-label', e.nombre);
+    capa.innerHTML = `<img data-cam="${esc(e.id)}" src="${camUrl(e.id)}" alt="${esc(e.nombre)}">
+      <span class="casa-full-pie"><b>${esc(e.nombre)}</b><small>Toca para cerrar</small></span>`;
+    capa.addEventListener('click', cerrarVisor);
+    document.body.appendChild(capa);
+    ritmoCamaras();
+  }
+  function cerrarVisor() {
+    document.querySelector('.casa-full')?.remove();
+    if (visorId) { visorId = null; ritmoCamaras(); }
+  }
+
+  function tarjeta(e) {
+    const cls = ['casa-eq', momentaneo(e) ? 'momento' : encendido(e) ? 'on' : '', e.dominio === 'climate' ? 'clima' : '',
+      e.estado === 'unavailable' ? 'off-line' : '', enviando.has(e.id) ? 'enviando' : ''].join(' ');
+    if (e.dominio === 'camera') {
+      return `<button class="casa-cam ${e.estado === 'unavailable' ? 'off-line' : ''}" data-camara="${esc(e.id)}" type="button">
+        ${Dash.settings.recording ? `<span class="casa-cam-oculta">${I.eyeOff}<b>Oculta mientras grabas</b></span>`
+          : `<img data-cam="${esc(e.id)}" src="${camUrl(e.id)}" alt="${esc(e.nombre)}">`}
+        <span class="casa-cam-pie"><b>${esc(e.nombre)}</b><small>${textoEstado(e)}</small></span></button>`;
+    }
+    const temp = e.dominio === 'climate' && e.objetivo != null ? `<div class="casa-temp">
+        <span role="button" tabindex="0" data-temp="temp_menos" aria-label="Bajar temperatura">${I.menos}</span>
+        <b>${String(e.objetivo).replace('.', ',')}°</b>
+        <span role="button" tabindex="0" data-temp="temp_mas" aria-label="Subir temperatura">${I.mas}</span></div>` : '';
+    return `<button class="${cls}" data-entidad="${esc(e.id)}" type="button" aria-pressed="${encendido(e)}">
+      <i>${I[e.dominio]}</i><span class="casa-tipo">${TIPO[e.dominio]}</span>${temp}
+      <b>${esc(e.nombre)}</b><small>${textoEstado(e)}</small></button>`;
   }
 
   Dash.registerTab({
@@ -73,9 +146,14 @@
       el.addEventListener('click', e => {
         const data = Dash.data?.integrations?.homeassistant?.data;
         if (e.target.closest('[data-casa-elegir]')) return abrirElegir();
+        const find = id => data?.entidades.find(x => x.id === id);
+        const cam = e.target.closest('[data-camara]');
+        if (cam && !Dash.settings.recording) return find(cam.dataset.camara) && visor(find(cam.dataset.camara));
         const b = e.target.closest('[data-entidad]');
-        const ent = b && data?.entidades.find(x => x.id === b.dataset.entidad);
-        if (ent) accion(ent);
+        const ent = b && find(b.dataset.entidad);
+        if (!ent) return;
+        const t = e.target.closest('[data-temp]');
+        accion(ent, t ? t.dataset.temp : undefined);
       });
       document.getElementById('sheet-body').addEventListener('click', async e => {
         if (Dash.sheet.owner !== OWNER || !elegidos) return;
@@ -93,10 +171,14 @@
         try {
           await Dash.saveSettings({ haEntities: elegidos });
           Dash.sheet.close(); Dash.toast('Equipos guardados', 'ok');
-          if (Dash.data) this.render(Dash.data, el);
+          repintar();
         } catch (err) { Dash.sheet.update(hojaElegir(todas, err.message), OWNER); }
       });
       Dash.on('sheet-closed', () => { elegidos = null; });
+      Dash.on('tab-shown', ({ id }) => { if (id !== 'casa') cerrarVisor(); ritmoCamaras(); });
+      Dash.on('settings', () => { if (Dash.settings.recording) cerrarVisor(); repintar(); ritmoCamaras(); });
+      document.addEventListener('keydown', e => { if (e.key === 'Escape') cerrarVisor(); });
+      document.addEventListener('visibilitychange', ritmoCamaras);
     },
 
     onShow() {
@@ -107,8 +189,9 @@
       const it = d.integrations.homeassistant, body = el.querySelector('[data-k="body"]');
       Dash.setHeading('casa', it?.data ? '<button class="btn" data-casa-elegir type="button">Elegir equipos</button>' : '');
       if (!it?.data) {
+        firma = '';
         body.innerHTML = setup(it, {
-          title: 'Home Assistant', what: 'Enciende y apaga las luces y equipos del rack (19″ y producción), y activa escenas, desde esta pantalla.',
+          title: 'Home Assistant', what: 'Enciende y apaga el aire, las luces y los equipos del rack (19″ y producción), activa escenas y mira las cámaras desde esta pantalla.',
           steps: ['En Home Assistant: tu perfil → <b>Seguridad</b> → <b>Tokens de acceso de larga duración</b> → Crear token.',
             'En el CT 111, en <code>/etc/homelab-panel/secrets.env</code>: <code>HOMEASSISTANT_TOKEN=</code> ese token.',
             '<code>systemctl restart homelab-panel</code>. Luego, aquí mismo, «Elegir equipos».'],
@@ -117,21 +200,26 @@
       }
       const todas = it.data.entidades || [], ids = Dash.settings.haEntities || [];
       const visibles = ids.map(id => todas.find(e => e.id === id)).filter(Boolean);
+      // Solo se redibuja si cambió algo visible: así las cámaras no parpadean con cada sondeo.
+      const nueva = JSON.stringify([visibles, [...enviando], !!Dash.settings.recording]);
+      if (nueva === firma) return;
+      firma = nueva;
       const perdidos = ids.length - visibles.length;
       if (!visibles.length) {
         body.innerHTML = `<div class="card casa-vacio"><i>${I.light}</i><div>
-          <b>${todas.length ? 'Elige qué quieres controlar' : 'Home Assistant todavía no tiene luces ni enchufes'}</b>
-          <p>${todas.length ? `Home Assistant tiene ${todas.length} equipos que se pueden encender o activar. Toca «Elegir equipos» y marca los del rack.`
-            : 'Cuando añadas las luces del rack (o un enchufe inteligente) a Home Assistant, aparecerán para elegirlas aquí.'}</p>
+          <b>${todas.length ? 'Elige qué quieres ver y controlar' : 'Home Assistant todavía no tiene equipos que mostrar'}</b>
+          <p>${todas.length ? `Home Assistant tiene ${todas.length} equipos (aires, luces, enchufes, cámaras…). Toca «Elegir equipos» y marca los que quieras aquí.`
+            : 'Cuando añadas el aire, las luces del rack o las cámaras a Home Assistant, aparecerán para elegirlas aquí.'}</p>
           ${todas.length ? '<button class="btn primary" data-casa-elegir type="button">Elegir equipos</button>' : ''}</div></div>`;
+        ritmoCamaras();
         return;
       }
-      body.innerHTML = `<div class="casa-grid">${visibles.map(e => `
-        <button class="casa-eq ${momentaneo(e) ? 'momento' : encendido(e) ? 'on' : ''} ${e.estado === 'unavailable' ? 'off-line' : ''} ${enviando.has(e.id) ? 'enviando' : ''}"
-          data-entidad="${esc(e.id)}" type="button" aria-pressed="${encendido(e)}">
-          <i>${I[e.dominio]}</i><span class="casa-tipo">${TIPO[e.dominio]}</span>
-          <b>${esc(e.nombre)}</b><small>${textoEstado(e)}</small></button>`).join('')}</div>
-        ${perdidos ? `<p class="casa-nota">${perdidos} equipo${perdidos > 1 ? 's' : ''} elegido${perdidos > 1 ? 's' : ''} ya no aparece${perdidos > 1 ? 'n' : ''} en Home Assistant.</p>` : ''}`;
+      const camaras = visibles.filter(e => e.dominio === 'camera'), equipos = visibles.filter(e => e.dominio !== 'camera');
+      body.innerHTML = `<div class="casa ${camaras.length && equipos.length ? 'con-camaras' : ''}">
+        ${equipos.length ? `<div class="casa-grid">${equipos.map(tarjeta).join('')}</div>` : ''}
+        ${camaras.length ? `<div class="casa-camaras">${camaras.map(tarjeta).join('')}</div>` : ''}
+        ${perdidos ? `<p class="casa-nota">${perdidos} equipo${perdidos > 1 ? 's' : ''} elegido${perdidos > 1 ? 's' : ''} ya no aparece${perdidos > 1 ? 'n' : ''} en Home Assistant.</p>` : ''}</div>`;
+      ritmoCamaras();
     },
   });
 })();

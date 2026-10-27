@@ -661,6 +661,9 @@ class FakeHA(BaseHTTPRequestHandler):
               {"entity_id": "switch.ventilador_rack", "state": "on", "attributes": {"friendly_name": "Ventilador del rack"}},
               {"entity_id": "scene.grabar", "state": "unknown", "attributes": {"friendly_name": "Grabar"}},
               {"entity_id": "lock.puerta", "state": "locked", "attributes": {"friendly_name": "Puerta"}},
+              {"entity_id": "climate.aire_rack", "state": "off", "attributes": {"friendly_name": "Aire del rack", "hvac_modes": ["off", "dry", "cool"],
+                                                                                "current_temperature": 27.5, "temperature": 24, "min_temp": 17, "max_temp": 24, "target_temp_step": 1}},
+              {"entity_id": "camera.rack", "state": "idle", "attributes": {"friendly_name": "Cámara del rack"}},
               {"entity_id": "sensor.temperatura", "state": "24", "attributes": {}}]
 
     def _auth(self):
@@ -669,8 +672,12 @@ class FakeHA(BaseHTTPRequestHandler):
         return True
 
     def do_GET(self):
-        if self._auth():
-            self.send_response(200); self.end_headers(); self.wfile.write(json.dumps(self.STATES).encode())
+        if not self._auth():
+            return
+        if self.path.startswith("/api/camera_proxy/"):
+            self.send_response(200); self.send_header("Content-Type", "image/jpeg"); self.end_headers(); self.wfile.write(b"\xff\xd8jpeg")
+            return
+        self.send_response(200); self.end_headers(); self.wfile.write(json.dumps(self.STATES).encode())
 
     def do_POST(self):
         if not self._auth():
@@ -697,7 +704,9 @@ class HomeAssistantTests(unittest.TestCase):
 
     def test_solo_equipos_controlables(self):
         data = server.HomeAssistant().fetch(self.cfg)
-        self.assertEqual([e["id"] for e in data["entidades"]], ["light.rack_19", "switch.ventilador_rack", "scene.grabar"])
+        self.assertEqual([e["id"] for e in data["entidades"]], ["climate.aire_rack", "light.rack_19", "switch.ventilador_rack", "scene.grabar", "camera.rack"])
+        aire = data["entidades"][0]
+        self.assertEqual((aire["actual"], aire["objetivo"], aire["modos"]), (27.5, 24.0, ["off", "dry", "cool"]))
         with self.assertRaises(server.IntegrationError):
             server.HomeAssistant().fetch({"url": self.base, "token": "malo"})
 
@@ -714,6 +723,59 @@ class HomeAssistantTests(unittest.TestCase):
         self.assertEqual(FakeHA.llamadas, [("/api/services/light/toggle", {"entity_id": "light.rack_19"}),
                                            ("/api/services/scene/turn_on", {"entity_id": "scene.grabar"})])
         self.assertEqual(evento.call_count, 2)
+
+
+class PcEncendidaTests(unittest.TestCase):
+    """La PC de Jordan no se da por caída solo porque el SSH (22) esté cerrado."""
+    CHECK = {"kind": "server", "url": "tcp://192.168.1.188:22", "ip": "192.168.1.188", "mac": "aa:bb:cc:00:00:03"}
+    DOWN = ("down", None, None, "Sin conexión: refused")
+
+    def test_agente_de_metricas_la_da_por_encendida(self):
+        with patch.object(server, "run_check", return_value=self.DOWN), patch.object(server, "read_server_metrics", return_value={"cpu_percent": 3}):
+            (status, _, _, detail), _ = server.run_check_bundle(self.CHECK)
+        self.assertEqual(status, "up")
+        self.assertIn("puerto 22 cerrado", detail)
+
+    def test_vista_en_la_red_por_su_mac(self):
+        with patch.object(server, "run_check", return_value=self.DOWN), patch.object(server, "read_server_metrics", return_value=None), \
+                patch.object(server, "arp_table", return_value={"aa:bb:cc:00:00:03": "192.168.1.188"}), patch.object(server.time, "sleep"):
+            (status, _, _, detail), _ = server.run_check_bundle(self.CHECK)
+        self.assertEqual((status, detail), ("up", "Encendido · visto en la red (puerto 22 cerrado)"))
+
+    def test_apagada_de_verdad(self):
+        with patch.object(server, "run_check", return_value=self.DOWN), patch.object(server, "read_server_metrics", return_value=None), \
+                patch.object(server, "arp_table", return_value={}), patch.object(server.time, "sleep"):
+            self.assertEqual(server.run_check_bundle(self.CHECK)[0][0], "down")
+
+
+class AireYCamarasTests(HomeAssistantTests):
+    """El aire (clima) se enciende cambiando de modo y la temperatura respeta su máximo; las cámaras solo se miran."""
+    def test_solo_equipos_controlables(self):   # ya cubierto en la clase base
+        pass
+
+    def test_accion_solo_en_equipos_elegidos(self):
+        pass
+
+    def run_with(self, chosen, fn):
+        snap = {"data": server.HomeAssistant().fetch(self.cfg)}
+        with patch.object(self.ha, "settings", return_value=self.cfg), patch.object(self.ha, "snapshot", return_value=snap), \
+                patch.object(server, "read_settings", return_value={"haEntities": chosen}), patch.object(server, "record_event"):
+            return fn()
+
+    def test_aire_encender_apagar_y_temperatura(self):
+        r = self.run_with(["climate.aire_rack"], lambda: [server.ha_action("climate.aire_rack", a)[1] for a in ("toggle", "temp_mas", "temp_menos", "off")])
+        self.assertEqual(r, [200, 200, 200, 200])
+        self.assertEqual(FakeHA.llamadas, [
+            ("/api/services/climate/set_hvac_mode", {"entity_id": "climate.aire_rack", "hvac_mode": "cool"}),   # «frío» antes que «seco»
+            ("/api/services/climate/set_temperature", {"entity_id": "climate.aire_rack", "temperature": 24}),  # no pasa del máximo
+            ("/api/services/climate/set_temperature", {"entity_id": "climate.aire_rack", "temperature": 23}),
+            ("/api/services/climate/set_hvac_mode", {"entity_id": "climate.aire_rack", "hvac_mode": "off"})])
+
+    def test_camara_solo_si_esta_elegida(self):
+        data, kind, _, code = self.run_with(["camera.rack"], lambda: server.ha_camera("camera.rack"))
+        self.assertEqual((code, kind, data[:2]), (200, "image/jpeg", b"\xff\xd8"))
+        self.assertEqual(self.run_with([], lambda: server.ha_camera("camera.rack"))[3], 403)
+        self.assertEqual(self.run_with(["camera.rack"], lambda: server.ha_action("camera.rack", "toggle"))[1], 400)   # no se controla
 
 
 class RssSummaryTests(unittest.TestCase):
