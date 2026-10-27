@@ -32,6 +32,7 @@
   const accionesValidas = new Set((catalogoVivo?.acciones || []).map(x => x.id));
   const estadosVivos = catalogoVivo?.estados || {};
   let actividadViva = null, actividadTimer = null, hablando = false, pantallaActiva = 'inicio';
+  let gestoAmbiental = null, timerAmbiental = null;
 
   // slot: 'hero' (Inicio), 'overlay' (menú) o el id de la pestaña donde vive (p. ej. 'workflows').
   function crearAvatar(el, slot) {
@@ -63,6 +64,7 @@
     if (m.sleeping) return { gesto: 'dormido' };
     if (m.o?.level === 'error') return { gesto: 'enfadado' };
     if (m.o?.level === 'warn') return { gesto: 'preocupado' };
+    if (gestoAmbiental) return { gesto: gestoAmbiental };
     return { gesto: 'contento' };
   }
   function aplicarEstadoVisual(m) {
@@ -70,6 +72,7 @@
     const key = JSON.stringify([state.gesto || 'neutral', state.accion || '', opts.items || []]);
     avatares.forEach(a => {
       if (a.key === key) return;
+      a.el.dataset.gesto = state.gesto || 'neutral';
       a.api.accion(state.accion || null, opts);
       a.api.gesto(state.gesto || 'neutral');
       a.key = key;
@@ -280,6 +283,8 @@
   /* alTerminar: se llama cuando acaba de sonar (o si no pudo sonar), nunca si otra frase la cortó. */
   async function speak(text, alTerminar) {
     if (!S.voice || !text) return alTerminar && alTerminar(false);
+    // Grabando, en voz alta tampoco se dice ninguna IP ni MAC (en pantalla ya están ocultas).
+    if (Dash.settings.recording) text = text.replace(/\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\b/g, 'una IP').replace(/\b(?:[0-9a-f]{2}:){5}[0-9a-f]{2}\b/gi, 'una MAC');
     stopVoice();
     const my = speakSeq;
     const fin = ok => { if (my === speakSeq && alTerminar) alTerminar(ok); };
@@ -367,7 +372,7 @@
     q('ask').addEventListener('submit', e => { e.preventDefault(); sendHermes(); });
     ov.querySelector('.yy-cloud').addEventListener('click', e => {
       if (e.target.closest('.yy-ask')) return; const go = S.target; close(); if (go) Dash.go(...go); });
-    press(q('big'), () => { if (oyendo) return oyendo.parar(); close(); }, () => { touchIdle(); hermesHold(); });
+    press(q('big'), () => { if (oyendo) return oyendo.parar(); close(); }, () => { touchIdle(); lector.apagar(); stopVoice(); paint(); hermesHold(); });
     syncVoice();
     window.addEventListener('resize', layout);
   }
@@ -435,7 +440,7 @@
     layout(); syncAvatarVisibility(); paint();
   }
 
-  /* ---------- noticiero (T-53) ----------
+  /* ---------- noticiero (T-57) ----------
      Yayen busca las noticias de palen.dev (las del RSS que ya trae el panel), presenta cada una en una
      tarjeta grande y la lee con su voz; al terminar pasa sola a la siguiente. Mientras lee saca su libro.
      Si la voz está apagada o no hay voz, avanza al ritmo de lectura. Todo sale de /api/status. */
@@ -732,6 +737,19 @@
   function paint() {
     const d = Dash.data;
     const m = d ? mood(d) : { face: 'think', badge: ['night', '…'], o: { level: 'ok', list: [] } };
+    const puedeAmbientar = !!d && pantallaActiva === 'inicio' && !S.menu && !actividadViva && !hablando && !S.temp &&
+      !Dash.settings.recording && !m.sleeping && m.o.level === 'ok' && !d.summary?.checking;
+    if (!puedeAmbientar) {
+      clearTimeout(timerAmbiental); timerAmbiental = null; gestoAmbiental = null;
+    } else if (!gestoAmbiental && !timerAmbiental) {
+      timerAmbiental = setTimeout(() => {
+        timerAmbiental = null;
+        const opciones = ['curioso', 'guino', 'timido', 'orgulloso'];
+        gestoAmbiental = opciones[Math.floor(Math.random() * opciones.length)];
+        paint();
+        timerAmbiental = setTimeout(() => { timerAmbiental = null; gestoAmbiental = null; paint(); }, 3800 + Math.random() * 1400);
+      }, 24000 + Math.random() * 18000);
+    }
     aplicarEstadoVisual(m);
     if (!hero) return;
     const badge = hero.querySelector('.yy-badge');
@@ -754,7 +772,9 @@
       press(el.querySelector('.yy'), () => open(false), () => open(true));
       setInterval(() => { if (Dash.data && !S.menu && Dash.overall(Dash.data).level === 'ok') { S.line++; paint(); } }, 9000);
       Dash.on('settings', paint);
-      Dash.on('navigate', ({ id }) => { pantallaActiva = id; if (S.menu) close(); syncAvatarVisibility(); });
+      Dash.on('navigate', () => { if (S.menu) close(); });
+      // La pestaña que de verdad se ve (también al tocar la barra o deslizar): cada Yayen se anima solo si está a la vista.
+      Dash.on('tab-shown', ({ id }) => { pantallaActiva = id; syncAvatarVisibility(); paint(); });
       document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.menu) close(); });
       paint();
     },

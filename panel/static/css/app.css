@@ -751,7 +751,7 @@ body.narrow .sn{grid-template-columns:1fr;height:auto}body.narrow .sn-grid{grid-
 .yy-ov:not(.on) .yy-big{transform:translate(-50%,-50%) scale(.4)}
 .yy-ov.answer .yy-big{transform:translate(-50%,calc(-50% + 40px)) scale(.7)}
 
-/* noticiero (T-53): Yayen a la izquierda con su libro y la noticia en una tarjeta blanca grande.
+/* noticiero (T-57): Yayen a la izquierda con su libro y la noticia en una tarjeta blanca grande.
    Medidas en unidades del escenario (1280×400; .compact = 560×440 en vertical). */
 .yy-news{position:absolute;left:430px;top:34px;width:800px;height:332px;display:none;flex-direction:column;gap:10px;padding:22px 30px 20px;border-radius:34px;
   background:#fff;color:#17122a;box-shadow:0 18px 50px -16px #a35cffaa,0 0 50px -14px #2fb6ff77}

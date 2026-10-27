@@ -521,7 +521,7 @@ class RssSummaryTests(unittest.TestCase):
 
 
 class ClearEventsTests(unittest.TestCase):
-    """T-52: borrar registros de Actividad, siempre detrás del PIN."""
+    """T-56: borrar registros de Actividad, siempre detrás del PIN."""
     @classmethod
     def setUpClass(cls):
         cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)

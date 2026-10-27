@@ -12,7 +12,7 @@
   let filter = 'all';
   let visibleEvents = [];
 
-  /* ---------- borrar registros (T-52) ----------
+  /* ---------- borrar registros (T-56) ----------
      Todo, lo que deja ver el filtro actual o un registro suelto. Pide el PIN del panel (misma sesión de
      5 min que los botones de encendido) y el servidor deja constancia cuando se borra más de uno. */
   const FILTER_LABEL = { all: 'Todo', failures: 'Caídas', infra: 'Infraestructura', paginas: 'Páginas', apis: 'APIs', red: 'Red', proxmox: 'Servidores' };
@@ -25,22 +25,22 @@
   function clearSheet(msg = '') {
     const askPin = needsPin() && !unlocked(), c = clearing;
     const what = c.event ? `«${title(c.event)}» · ${time(c.event.ts)}`
-      : c.filter === 'all' ? `Todo el historial de Actividad: ${c.count} ${c.count === 1 ? 'registro' : 'registros'}.`
-        : `Los registros de «${FILTER_LABEL[c.filter]}»: ${c.count} ${c.count === 1 ? 'registro' : 'registros'}.`;
+      : c.filter === 'all' ? `Todo el historial de Actividad (en pantalla ves ${c.count}; también se van los más antiguos).`
+        : `Todos los registros de «${FILTER_LABEL[c.filter]}» del historial (en pantalla ves ${c.count}; también se van los más antiguos).`;
     return `<div class="confirm">
       <div>
         <div class="label">Actividad · borrar</div>
         <h2>${c.event ? 'Borrar este registro' : 'Borrar registros'}</h2>
         <p>${esc(what)}</p>
         <p>${c.event ? 'Desaparece del historial del panel.' : 'Desaparecen del historial y quedará una línea diciendo cuántos se borraron.'} No se puede deshacer.</p>
-        ${!c.event && c.filter !== 'all' ? `<p><button class="btn" data-clear-all type="button">Mejor borrar todo (${c.total})</button></p>` : ''}
+        ${!c.event && c.filter !== 'all' ? `<p><button class="btn" data-clear-all type="button">Mejor borrar todo el historial</button></p>` : ''}
         ${askPin ? `<p>Introduce el PIN del panel.</p><div class="pin-display">${Array.from({ length: Math.max(4, pin.length) }, (_, i) => `<i class="${i < pin.length ? 'on' : ''}"></i>`).join('')}</div>` : ''}
         ${msg ? `<p class="err">${esc(msg)}</p>` : ''}
       </div>
       ${askPin ? `<div class="pin-pad">${pad.map(k => `<button class="pin-key ${/\d/.test(k) ? '' : 'fn'}" data-pin="${k}" type="button">${k}</button>`).join('')}</div>` : '<div></div>'}
       <div class="actions">
         <button class="btn" data-clear-cancel type="button">Cancelar</button>
-        <button class="btn danger" data-clear-run type="button">${I.trash || ''}${c.event ? 'Borrar registro' : `Borrar ${c.count}`}</button>
+        <button class="btn danger" data-clear-run type="button">${I.trash || ''}${c.event ? 'Borrar registro' : c.filter === 'all' ? 'Borrar todo' : `Borrar «${FILTER_LABEL[c.filter]}»`}</button>
       </div></div>`;
   }
   function askClear(opts) {
@@ -142,7 +142,7 @@
       fields.push(kv('Evento', workflow.event || '—'));
     }
     if (e.id && (e.source === 'backup' || e.source === 'accion' || e.source === 'proxmox')) fields.push(kv('Referencia', e.id));
-    const targetTab = isSettings(e) ? 'ajustes' : (SOURCE[e.source] || ['', 'inicio'])[1];
+    const targetTab = e.source === 'accion' && e.id === 'events' ? null : isSettings(e) ? 'ajustes' : (SOURCE[e.source] || ['', 'inicio'])[1];
     const action = targetTab && targetTab !== 'inicio'
       ? `<button class="btn" data-activity-nav="${targetTab}" data-open="${esc(check?.id || '')}" type="button">Abrir ${targetTab === 'ajustes' ? 'Ajustes' : targetTab === 'proxmox' ? 'Servidores' : targetTab}</button>` : '';
     const log = backup ? `<section class="task-log-wrap"><div class="label">Registro de la tarea · Proxmox</div>

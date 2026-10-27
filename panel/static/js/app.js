@@ -24,12 +24,30 @@
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     let n; while ((n = walker.nextNode())) maskNode(n);
   };
+  /* Cronómetro de la grabación junto a la etiqueta: cuánto llevas grabando (por pantalla, en este navegador). */
+  let recTimer = null;
+  function recordingClock(on) {
+    const key = 'homelab-recording-since';
+    let since = null;
+    try { since = Number(localStorage.getItem(key)) || null; } catch (_) { /* sin almacenamiento */ }
+    if (on && !since) { since = Date.now(); try { localStorage.setItem(key, String(since)); } catch (_) { /* solo esta sesión */ } }
+    if (!on) { try { localStorage.removeItem(key); } catch (_) { /* nada */ } }
+    clearInterval(recTimer); recTimer = null;
+    const label = $('#recording-label');
+    const tick = () => {
+      const s = Math.floor((Date.now() - (since || Date.now())) / 1000), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60;
+      const t = `${h ? h + ':' : ''}${String(m).padStart(h ? 2 : 1, '0')}:${String(s % 60).padStart(2, '0')}`;
+      label.textContent = `Grabando · ${t} · IPs ocultas`;
+    };
+    if (on) { tick(); recTimer = setInterval(tick, 1000); }
+  }
   function maskSensitive() {
     const recording = !!Dash.settings.recording;
     document.body.classList.toggle('recording', recording);
     $('#recording').setAttribute('aria-pressed', String(recording));
     $('#recording').innerHTML = recording ? Dash.icons.eyeOff : Dash.icons.eye;
     $('#recording-label').hidden = !recording;
+    recordingClock(recording);
     if (recording) {
       maskTree(document.body);
       if (!observer) {
@@ -111,6 +129,7 @@
     if (tab.id === 'actividad') { activitySeenAt = Date.now() / 1000; localStorage.setItem('homelab-activity-seen', String(activitySeenAt)); }
     if (Dash.data) tab.render(Dash.data, tab.el);
     tab.onShow?.(tab.el, params);
+    Dash.emit('tab-shown', { id: tab.id });   // siempre, se llegue por la barra, deslizando, Dash.go o la vuelta automática
     maskSensitive();
   }
   Dash.on('navigate', ({ id, params }) => show(id, params));
@@ -127,7 +146,8 @@
     const now = new Set(Dash.overall(d).list.filter(x => x.level === 'error').map(x => `${x.source}/${x.name}`));
     const fresh = knownErrors && [...now].some(k => !knownErrors.has(k));
     knownErrors = now;
-    if (!fresh || !Dash.settings.alertSound) return;
+    // Grabando no suena: un pitido arruina la toma. El aviso sigue en pantalla (marco y lista).
+    if (!fresh || !Dash.settings.alertSound || Dash.settings.recording) return;
     try {
       audio = audio || new (window.AudioContext || window.webkitAudioContext)();
       [0, 0.22].forEach(at => {
@@ -250,11 +270,12 @@
   }
   function idleTick() {
     const idle = Date.now() - lastTouch;
-    const dim = Dash.settings.nightDim && isNight() && idle > 60000;
+    const grabando = !!Dash.settings.recording;   // grabando: ni se atenúa ni salta a Inicio a mitad de toma
+    const dim = !grabando && Dash.settings.nightDim && isNight() && idle > 60000;
     dimmer.style.opacity = dim ? 0.85 : 0;
     dimmer.style.pointerEvents = dim ? 'auto' : 'none';
     const autoHomeAfter = Math.max(1, Number(Dash.settings.autoHomeMinutes) || 5) * 60000;
-    if (Dash.settings.autoHome && idle >= autoHomeAfter && Dash.current !== railTabs[0].id) show(railTabs[0].id);
+    if (!grabando && Dash.settings.autoHome && idle >= autoHomeAfter && Dash.current !== railTabs[0].id) show(railTabs[0].id);
   }
   // Con la pantalla atenuada, el primer toque solo despierta (no activa nada debajo).
   dimmer.addEventListener('pointerdown', e => { e.preventDefault(); lastTouch = Date.now(); idleTick(); });
