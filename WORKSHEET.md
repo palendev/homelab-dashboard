@@ -311,11 +311,14 @@ Estados: `pendiente` · `en curso` · `bloqueada` · `hecho`. *Sugerido* es solo
 | T-74 | **Hermes con acciones**: «reinicia jmts» → Yayen pide confirmación con PIN en pantalla y lo hace por `/api/action` | Jordan |  | pendiente | Hermes propone, el panel ejecuta; nunca sin PIN. |
 | T-75 | **Reporte semanal**: disponibilidad por servicio, incidentes y tiempo hasta resolverlos | Jordan |  | pendiente | Con el SQLite de T-03. |
 | T-76 | **Fechas clave**: vencimientos de la DGII (secuencias B hasta 31/10/2026, e-CF obligatorio desde 15/11/2026), dominios, certificados y garantías, con cuenta regresiva y aviso en Inicio | Jordan | Jordan | hecho | **Urgente**: las secuencias B vencen en días. Fechas en `config.json`. `key_dates()` en `server.py`: fechas de `config.json → fechas` (ya trae las dos de la DGII) + vencimientos de las secuencias NCF del sistema; días en hora de RD; rojo ≤ 3 días, ámbar dentro de `aviso_dias`. Pestaña Fechas, avisos en Inicio y Yayen («faltan 4 días para…»). Funciona sin el token del sistema (solo con las de config). 3 tests. |
-| T-77 | **Home Assistant**: escenas del rack (luces, ventilador), puertas e imagen de cámaras | Codex |  | pendiente | API `.230:8123` ya autenticada por token local (P-23). |
+| T-77 | **Home Assistant**: pestaña para encender/apagar luces, enchufes, escenas y scripts del rack (19″ y producción); se eligen desde la pantalla qué equipos salen | Codex | Jordan | en curso | Pedido de Jordan del 27-oct: «encender luces del rack»; aún no hay luces, queda listo para cuando se añadan. Token `HOMEASSISTANT_TOKEN` en secrets.env. |
 | T-78 | **OBS en modo grabación**: escena activa, grabando/en vivo y bitrate, para JordanTechRD | Jordan |  | pendiente | obs-websocket en la PC de Jordan; contraseña en `secrets.env`. |
 | T-79 | **Clima y agenda** en Inicio | Jordan |  | pendiente | Salen a Internet como YouTube: opcionales (principio 7). |
 | T-80 | **Pantalla de reposo**: Yayen dormido y un reloj grande cuando nadie toca | Jordan |  | pendiente | Respeta el modo grabación (no entra mientras se graba). |
 | T-81 | **Xeneon Edge**: diseño para esa pantalla con Yayen y su catálogo de gestos | Jordan |  | pendiente | Cuando Jordan diga la resolución y el uso. |
+| T-82 | **Pendientes del homelab**: lista de tareas en el panel (añadir, marcar hecha, borrar), guardada en el CT y compartida entre mini PC e iPad; reemplaza Fechas clave | Jordan | Jordan | en curso | Jordan: «quitar fecha y ponerle pendientes del homelab». Obsidian vive en su PC: se enlaza más adelante. |
+| T-83 | **Activar o desactivar pestañas desde Ajustes** | Jordan | Jordan | en curso | Negocio queda oculto por defecto (Jordan no quiere mezclar el negocio con el homelab). |
+| T-84 | **palen.dev: rellenar el hueco de la tarjeta «Noticias · Al día»** con datos reales | Jordan | Jordan | en curso | Visto en `real-t37-palendev.png`. |
 | T-19 | **Última copia**: tareas `vzdump` de Proxmox (`/nodes/{n}/tasks?typefilter=vzdump`) para la tarjeta de Actividad | Codex | Codex | hecho | Verificado que Proxmox devuelve tareas `vzdump` correctas; se consulta en ambos nodos. |
 
 ### T-01 · pasos para crear el LXC (Codex)
