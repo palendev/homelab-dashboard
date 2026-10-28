@@ -183,9 +183,18 @@
   Dash.unsilence = key => { const s = { ...(settings.silenced || {}) }; delete s[key]; return Dash.saveSettings({ silenced: s }); };
   /* Limpia lo omitido que ya no aplica: venció su hora, o era «hasta que vuelva» y el aviso ya no existe. */
   Dash.pruneSilenced = d => {
-    const now = Date.now() / 1000, keys = new Set(Dash.issues(d).map(x => x.key)), cur = settings.silenced || {};
-    const keep = Object.fromEntries(Object.entries(cur).filter(([k, s]) => s.hasta == null ? keys.has(k) : s.hasta > now));
-    if (Object.keys(keep).length !== Object.keys(cur).length) Dash.saveSettings({ silenced: keep }).catch(() => {});
+    const now = Date.now() / 1000, issues = Dash.issues(d), keys = new Set(issues.map(x => x.key)), cur = settings.silenced || {};
+    // Lo omitido por un apagado desde el panel (T-93) aguanta 15 min aunque el aviso aún no exista: el equipo tarda en caer.
+    const keep = Object.fromEntries(Object.entries(cur).filter(([k, s]) => s.hasta == null
+      ? keys.has(k) || (s.apagado && now - (s.desde || 0) < 900) : s.hasta > now));
+    // T-93: tras apagar o reiniciar desde el panel, lo que se caiga en los minutos siguientes se omite solo «hasta que vuelva».
+    const a = settings.apagadoIntencional;
+    const nuevos = a && a.hasta > now ? issues.filter(x => !(a.antes || []).includes(x.key) && !keep[x.key]) : [];
+    nuevos.forEach(x => { keep[x.key] = { nombre: x.name, hasta: null, apagado: true }; });
+    const patch = {};
+    if (nuevos.length || Object.keys(keep).length !== Object.keys(cur).length) patch.silenced = keep;
+    if (a && a.hasta <= now) patch.apagadoIntencional = null;
+    if (Object.keys(patch).length) Dash.saveSettings(patch).catch(() => {});
   };
 
   /* ---------- iconos (24×24, trazo) ---------- */

@@ -614,6 +614,23 @@ class PestanasYCasaAjustesTests(unittest.TestCase):
         self.assertEqual(self.save({"silenced": {"check:a": {"hasta": "mañana"}}})[0], 400)
         self.assertEqual(self.save({"silenced": {}})[1]["settings"]["silenced"], {})
 
+    def test_apagado_intencional_y_lista_de_equipos(self):
+        """T-93: tras apagar desde el panel se omiten solos los avisos nuevos; la lista de equipos se valida."""
+        code, body = self.save({"apagadoIntencional": {"hasta": time.time() + 600, "motivo": "Apagar sunny", "antes": ["check:web"]}})
+        self.assertEqual((code, body["settings"]["apagadoIntencional"]["antes"]), (200, ["check:web"]))
+        self.assertEqual(self.save({"apagadoIntencional": {"hasta": "luego"}})[0], 400)
+        self.assertNotIn("apagadoIntencional", self.save({"apagadoIntencional": None})[1]["settings"])
+        body = self.save({"silenced": {"Servidor:Nodo sunny": {"nombre": "Nodo sunny", "hasta": None, "apagado": True}}})[1]
+        desde = body["settings"]["silenced"]["Servidor:Nodo sunny"]["desde"]
+        self.assertTrue(body["settings"]["silenced"]["Servidor:Nodo sunny"]["apagado"])
+        time.sleep(0.05)
+        again = self.save({"silenced": {"Servidor:Nodo sunny": {"nombre": "Nodo sunny", "hasta": None, "apagado": True}}})[1]
+        self.assertEqual(again["settings"]["silenced"]["Servidor:Nodo sunny"]["desde"], desde)   # no se reinicia al guardar
+        ok = self.save({"equipos": [{"nombre": "NAS", "mac": "aa-bb-cc-dd-ee-01", "ip": "192.168.1.77"}]})
+        self.assertEqual((ok[0], ok[1]["settings"]["equipos"][0]["mac"]), (200, "aa:bb:cc:dd:ee:01"))
+        self.assertEqual(self.save({"equipos": [{"nombre": "NAS", "mac": "zz"}]})[0], 400)
+        self.assertEqual(self.save({"equipos": [{"nombre": "A", "mac": "aa:bb:cc:dd:ee:01"}, {"nombre": "B", "mac": "aa:bb:cc:dd:ee:01"}]})[0], 400)
+
     def test_solo_equipos_controlables(self):
         code, body = self.save({"haEntities": ["light.rack_19", "switch.ventilador"]})
         self.assertEqual((code, body["settings"]["haEntities"]), (200, ["light.rack_19", "switch.ventilador"]))

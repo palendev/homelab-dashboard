@@ -1,6 +1,6 @@
 # Encender y apagar los equipos (T-93)
 
-La pestaña **Energía** del panel enciende, apaga y reinicia los nodos de Proxmox, la PC y lo que añadas después.
+La pestaña **Servidores** del panel enciende, apaga y reinicia los nodos de Proxmox, la PC y lo que añadas después, junto a los controles de cada VM y LXC (T-94). Arriba de la columna izquierda está la tarjeta **Energía**, con «Encender todo», «Apagar todo» y «Equipos».
 
 | Pieza | Dónde | Qué hace |
 |---|---|---|
@@ -10,8 +10,9 @@ La pestaña **Energía** del panel enciende, apaga y reinicia los nodos de Proxm
 
 Cómo funciona el día a día:
 
-- **Encender** no pide PIN en la página de emergencia, porque encender no rompe nada.
-- **Apagar y reiniciar** solo se hacen desde el panel, con PIN y manteniendo pulsado 2 s.
+- **En el panel** todo pide el PIN, como con las VMs; apagar y reiniciar, además, mantener pulsado 2 s.
+- **En la página de emergencia** encender no pide PIN, porque encender no rompe nada. Esa página nunca apaga.
+- **Si apagas o reinicias desde el panel**, los avisos que aparezcan en los minutos siguientes (el nodo, la PC, los servicios que vivían ahí) se omiten solos «hasta que vuelva»: la pantalla no se pone roja por algo que apagaste tú. Siguen en «avisos omitidos».
 - **«Apagar todo»** apaga primero sunny y la PC, y LAB01 el último, porque ahí vive el panel.
 - **Cuando LAB01 se apaga**, a los 45 s sin respuesta la mini PC salta sola a la página de la Raspberry
   (`http://192.168.1.45:9124/`), con un botón «Encender» por equipo. Cuando el panel vuelve a responder, la
@@ -91,7 +92,7 @@ systemctl restart homelab-panel          # en el CT 111
 
 ## Añadir equipos más adelante
 
-En el panel: **Energía → Equipos**.
+En el panel: **Servidores → Energía → Equipos**.
 
 - **Buscar en la red**: con el equipo encendido, aparece en la lista con su IP y su MAC; tócalo y se añade. Si es un nodo de Proxmox ya unido al clúster, se reconoce solo.
 - **Escribir a mano** (desde el iPad o la PC, que tienen teclado): nombre, MAC (vale `AA:BB:…`, `aa-bb-…` o `aabb…`), IP opcional y tipo.

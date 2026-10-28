@@ -3413,7 +3413,7 @@ class Handler(SimpleHTTPRequestHandler):
         allowed = {"checkInterval", "manualRefreshSeconds", "requestPin", "brightness", "nightMode", "theme", "hideIPs", "recording",
                    "autoHome", "autoHomeMinutes", "nightDim", "nightFrom", "nightTo", "pollSeconds",
                    "retentionDays", "alertSound", "notificationChannel", "confirmRestart", "confirmShutdown", "newPin",
-                   "hiddenTabs", "haEntities", "silenced", "equipos"}
+                   "hiddenTabs", "haEntities", "silenced", "equipos", "apagadoIntencional"}
         if set(patch) - allowed:
             return self.send_json({"error": "Ajuste desconocido"}, 400)
         security_keys = {"requestPin", "confirmRestart", "confirmShutdown", "newPin"}
@@ -3453,8 +3453,21 @@ class Handler(SimpleHTTPRequestHandler):
                     if not isinstance(key, str) or not SILENCE_KEY.match(key) or not isinstance(item, dict): raise ValueError("silenced")
                     until = item.get("hasta")
                     if until is not None and (isinstance(until, bool) or not isinstance(until, (int, float))): raise ValueError("silenced")
-                    clean[key] = {"nombre": str(item.get("nombre") or key)[:80], "hasta": until, "desde": time.time()}
+                    antes = (settings.get("silenced") or {}).get(key) or {}
+                    clean[key] = {"nombre": str(item.get("nombre") or key)[:80], "hasta": until, "desde": antes.get("desde") or time.time()}
+                    if item.get("apagado") is True:   # T-93: lo apagó Jordan desde el panel
+                        clean[key]["apagado"] = True
                 settings["silenced"] = clean
+            if "apagadoIntencional" in patch:
+                # T-93: durante unos minutos tras apagar o reiniciar desde el panel, los avisos nuevos se omiten solos.
+                a = patch["apagadoIntencional"]
+                if a is None:
+                    settings.pop("apagadoIntencional", None)
+                else:
+                    if not isinstance(a, dict) or not isinstance(a.get("hasta"), (int, float)) or isinstance(a.get("hasta"), bool): raise ValueError("apagadoIntencional")
+                    antes = a.get("antes") or []
+                    if not isinstance(antes, list) or len(antes) > 80 or not all(isinstance(k, str) and SILENCE_KEY.match(k) for k in antes): raise ValueError("apagadoIntencional")
+                    settings["apagadoIntencional"] = {"hasta": min(float(a["hasta"]), time.time() + 1800), "motivo": str(a.get("motivo") or "")[:80], "antes": antes}
             if "equipos" in patch:
                 lista = patch["equipos"]
                 if not isinstance(lista, list) or len(lista) > EQUIPOS_MAX: raise ValueError("equipos")

@@ -15,19 +15,29 @@
   const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
   const servers = d => (d.checks || []).filter(c => c.kind === 'server');
   /* Servidores físicos: recursos solo cuando llegan de telemetría real del equipo. */
+  /* T-93: si el equipo está apagado a propósito (o encendiéndose), se ve en gris o ámbar, no como caído. */
+  const energia = d => Dash.energia || { botones: () => '', deNodo: () => null, deServidor: () => null, tarjetaSuelta: () => '', controles: () => '' };
+  const estadoApagado = eq => eq && ['apagado', 'encendiendo', 'apagando', 'reiniciando'].includes(eq.estado)
+    ? (eq.estado === 'apagado' ? ['apagado', 'idle', 'Apagado'] : ['warn', 'warn', Dash.energia.estadoDe(eq)[1]]) : null;
   const serverCard = c => {
+    const eq = energia().deServidor(Dash.data || {}, c), off = c.status !== 'up' && estadoApagado(eq);
     const lvl = Dash.util.checkLevel(c.status), up = c.status === 'up';
     const m = c.metrics, cpu = m ? Math.max(0, Math.min(100, m.cpu_percent)) : null;
     const mem = m ? Math.max(0, Math.min(100, m.memory_percent)) : null;
-    return `<button class="card node server" data-server="${esc(c.id)}" type="button">
+    return `<div class="card node server" data-server="${esc(c.id)}" role="button" tabindex="0">
       <div class="node-head"><h2>${esc(c.name)}</h2>
-        <span class="node-state ${up ? '' : 'off'}"><i class="dot ${lvl}"></i>${up ? 'En línea' : Dash.util.checkText(c.status)}</span></div>
+        ${off ? `<span class="node-state ${off[0]}"><i class="dot ${off[1]}"></i>${off[2]}</span>`
+          : `<span class="node-state ${up ? '' : 'off'}"><i class="dot ${lvl}"></i>${up ? 'En línea' : Dash.util.checkText(c.status)}</span>`}</div>
       <div class="kv server-check"><span>${Dash.target(c) ? `IP ${esc(Dash.target(c))} · ` : ''}TCP ${c.latency != null ? c.latency + ' ms' : '—'}</span><span>Disponible 24 h · ${c.uptime != null ? c.uptime + ' %' : '—'}</span></div>
       ${m ? `<div class="nbar"><div class="kv"><span>CPU</span><span>${cpu.toFixed(1)} %</span></div><div class="meter"><i style="width:${cpu}%"></i></div></div>
         <div class="nbar"><div class="kv"><span>RAM</span><span>${mem.toFixed(1)} % · ${bytes(m.memory_used)} / ${bytes(m.memory_total)}</span></div><div class="meter"><i style="width:${mem}%"></i></div></div>`
         : '<div class="metrics-empty">Sin telemetría de CPU/RAM</div>'}
-    </button>`;
+      ${energia().botones(eq)}
+    </div>`;
   };
+  /* Equipos de la lista de energía que no son un nodo del clúster ni un servidor con chequeo. */
+  const sueltas = (d, nodos) => (d.equipos || []).filter(e => !(e.tipo === 'proxmox' && nodos.includes(e.nodo))
+    && !servers(d).some(c => energia().deServidor(d, c) === e)).map(e => energia().tarjetaSuelta(e)).join('');
   const key = g => `${g.node}/${g.vmid}`;
   const guests = () => Dash.data?.integrations?.proxmox?.data?.guests || [];
   const find = k => guests().find(g => key(g) === k);
@@ -147,6 +157,7 @@
         if (b) { const g = find(b.dataset.key); if (g) openConfirm(g, b.dataset.op); return; }
         const card = e.target.closest('[data-guest]');
         if (card) { const g = find(card.dataset.guest); if (g) { pending = null; openKey = key(g); Dash.sheet.open(detail(g), OWNER); } return; }
+        if (e.target.closest('[data-en-op],[data-en]')) return;   // energía (T-93): lo atiende energia.js
         const srv = e.target.closest('[data-server]');
         if (srv) {
           const c = servers(Dash.data).find(x => x.id === srv.dataset.server);
@@ -203,7 +214,7 @@
       const srv = servers(d);
       if (!it?.data && srv.length) {
         Dash.setHeading('proxmox', '');
-        body.innerHTML = `<div class="pve"><div class="pve-side scroll">${srv.map(serverCard).join('')}</div>
+        body.innerHTML = `<div class="pve"><div class="pve-side scroll">${energia().controles(d)}${srv.map(serverCard).join('')}${sueltas(d, [])}</div>
           <div class="pve-main"><div class="empty">${esc(it?.configured ? (it.error || 'Conectando con Proxmox…') : 'Proxmox sin configurar: solo se muestran los servidores sueltos')}</div></div></div>`;
         return;
       }
@@ -230,18 +241,23 @@
       const bar = (v, memory = false) => `<div class="meter ${memory ? (v >= Dash.memoryThresholds.critical ? 'error' : v >= Dash.memoryThresholds.warning ? 'warn' : '') : ''}"><i style="width:${clamp(v)}%"></i></div>`;
       body.innerHTML = `<div class="pve">
         <div class="pve-side scroll">
+          ${energia().controles(d)}
           ${nodes.map(n => {
             const cpu = Math.round((n.cpu || 0) * 100), mem = pct(n.mem, n.maxmem), up = n.status === 'online';
             const memExact = n.maxmem > 0 ? n.mem / n.maxmem * 100 : 0;
             const memCritical = memExact >= Dash.memoryThresholds.critical;
+            const eq = energia().deNodo(d, n.node), off = !up && estadoApagado(eq);
             return `<div class="card node ${memCritical ? 'node-memory-high' : ''}">
               <div class="node-head"><h2>${esc(n.node)}${n.ip ? ` <span>· ${esc(n.ip)}</span>` : ''}</h2>
-                <span class="node-state ${up ? '' : 'off'}"><i class="dot ${up ? 'ok' : 'error'}"></i>${up ? 'En línea' : 'Caído'}</span></div>
+                ${off ? `<span class="node-state ${off[0]}"><i class="dot ${off[1]}"></i>${off[2]}</span>`
+                  : `<span class="node-state ${up ? '' : 'off'}"><i class="dot ${up ? 'ok' : 'error'}"></i>${up ? 'En línea' : 'Caído'}</span>`}</div>
               <div class="nbar"><div class="kv"><span>CPU</span><span>${cpu} %</span></div>${bar(cpu)}</div>
               <div class="nbar"><div class="kv"><span>RAM${memCritical ? ' · ALTA' : ''}</span><span>${mem} % · ${bytes(n.mem)} / ${bytes(n.maxmem)}</span></div>${bar(memExact, true)}</div>
+              ${energia().botones(eq)}
             </div>`;
           }).join('')}
           ${srv.map(serverCard).join('')}
+          ${sueltas(d, names)}
           <div class="card storage"><h3>Almacenamiento</h3>
             ${storage.map(s => { const v = pct(s.disk, s.maxdisk);
               return `<div class="sto">${I.database}<div class="kv"><span>${esc(s.storage)}${!s.shared && nodes.length > 1 ? ` · ${esc(s.node)}` : ''}</span><b>${v} %</b></div>${bar(v)}<small>${bytes(s.disk, 0)} / ${bytes(s.maxdisk, 1)}</small></div>`;

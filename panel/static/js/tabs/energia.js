@@ -1,4 +1,5 @@
-/* Pestaña Energía (T-93): encender, apagar y reiniciar los equipos del homelab (nodos de Proxmox, la PC…).
+/* Energía (T-93): encender, apagar y reiniciar los equipos del homelab (nodos de Proxmox, la PC…). No es una
+   pestaña: lo pinta la pestaña Servidores junto a los controles de cada VM y LXC (Dash.energia).
    - Encender: Wake-on-LAN desde el CT y desde la Raspberry (el «despertador»). Apagar/reiniciar: PIN y mantener 2 s.
    - «Apagar todo» deja para el final el nodo donde vive el panel; al apagarlo, la pantalla pasa sola a la página
      del despertador (app.js), desde la que se vuelve a encender.
@@ -19,7 +20,7 @@
   const ESTADO = { encendido: ['ok', 'Encendido'], apagado: ['off', 'Apagado'], encendiendo: ['warn', 'Encendiendo…'],
     apagando: ['warn', 'Apagando…'], reiniciando: ['warn', 'Reiniciando…'], desconocido: ['off', 'Comprobando…'] };
   const VERBO = { wake: 'Encender', shutdown: 'Apagar', reboot: 'Reiniciar' };
-  let token = '', expiry = 0, pending = null, pin = '', holdTimer = null, firma = '';
+  let token = '', expiry = 0, pending = null, pin = '', holdTimer = null;
   let hoja = null;   // { encontrados, buscando, error, form: {nombre, mac, ip, tipo, nodo} }
 
   const lista = () => Dash.data?.equipos || [];
@@ -68,6 +69,10 @@
         : { token, kind: 'equipo.power', id: eq.id, op, critical_confirm: op !== 'wake' });
       Dash.sheet.close();
       Dash.toast(r.message || 'Orden enviada', 'ok');
+      if (op !== 'wake') {   // lo que se caiga por este apagado no pinta la pantalla de rojo (core.js, pruneSilenced)
+        Dash.saveSettings({ apagadoIntencional: { hasta: Math.round(Date.now() / 1000) + (op === 'reboot' ? 300 : 600),
+          motivo: todos ? 'Apagar todo' : `${VERBO[op]} ${eq.nombre}`, antes: Dash.overall(Dash.data).list.map(x => x.key).slice(0, 80) } }).catch(() => {});
+      }
       if (r.fallos?.length) setTimeout(() => Dash.toast(r.fallos.join(' · '), 'error'), 2500);
       [1500, 6000, 15000, 30000, 60000].forEach(t => setTimeout(() => Dash.emit('refresh'), t));
       if (r.panel_se_apaga) Dash.toast('El panel se apaga en unos segundos: la pantalla pasará a la página de encendido.', 'warn');
@@ -127,119 +132,103 @@
     hoja.buscando = false; repintarHoja();
   }
 
-  function tarjeta(e) {
-    const [nivel, texto] = ESTADO[e.estado] || ESTADO.desconocido;
-    const enMarcha = ['encendiendo', 'apagando', 'reiniciando'].includes(e.estado);
-    const botones = enMarcha ? `<button class="btn" disabled type="button">${texto}</button>`
-      : e.estado === 'encendido'
-        ? (e.puede_apagar ? `<button class="btn" data-op="reboot" data-id="${esc(e.id)}" type="button">${I.restart} Reiniciar</button>
-            <button class="btn danger" data-op="shutdown" data-id="${esc(e.id)}" type="button">${I.power} Apagar</button>`
-          : '<span class="en-solo">Solo se enciende desde aquí</span>')
-        : `<button class="btn primary" data-op="wake" data-id="${esc(e.id)}" type="button">${I.power} Encender</button>`;
-    return `<div class="card en-eq ${nivel}">
-      <div class="en-top"><i class="en-ic">${ICONO[e.tipo]}</i><span class="en-nom"><b>${esc(e.nombre)}</b><small>${TIPO[e.tipo]}${e.ip ? ` · ${esc(e.ip)}` : ''}</small></span>
-        <span class="node-state ${nivel === 'ok' ? '' : 'off'}"><i class="dot ${nivel === 'ok' ? 'ok' : nivel === 'warn' ? 'warn' : 'idle'}"></i>${texto}</span></div>
-      <small class="en-mac">${esc(e.mac)}${e.aloja_panel ? ' · <b>aquí vive el panel</b>' : ''}</small>
-      <div class="en-acciones">${botones}</div></div>`;
+  /* ---------- lo que pinta la pestaña Servidores (proxmox.js) ---------- */
+  const estadoDe = e => ESTADO[e?.estado] || ESTADO.desconocido;
+  function botones(e) {
+    if (!e) return '';
+    const [, texto] = estadoDe(e), id = esc(e.id);
+    if (['encendiendo', 'apagando', 'reiniciando'].includes(e.estado)) return `<div class="en-acciones"><button class="btn" disabled type="button">${texto}</button></div>`;
+    if (e.estado === 'encendido') {
+      return e.puede_apagar ? `<div class="en-acciones"><button class="btn" data-en-op="reboot" data-en-id="${id}" type="button">${I.restart} Reiniciar</button>
+        <button class="btn danger" data-en-op="shutdown" data-en-id="${id}" type="button">${I.power} Apagar</button></div>` : '';
+    }
+    return `<div class="en-acciones"><button class="btn primary" data-en-op="wake" data-en-id="${id}" type="button">${I.power} Encender</button></div>`;
   }
+  const deNodo = (d, node) => (d.equipos || []).find(e => e.tipo === 'proxmox' && e.nodo === node);
+  function deServidor(d, c) {
+    const host = String(c.ip || String(c.url || '').replace(/^tcp:\/\//, '')).split(':')[0];
+    return (d.equipos || []).find(e => (c.mac && e.mac === String(c.mac).toLowerCase()) || (e.ip && e.ip === host));
+  }
+  /* Un equipo de la lista que no es nodo del clúster ni servidor con chequeo (p. ej. uno añadido después). */
+  function tarjetaSuelta(e) {
+    const [nivel, texto] = estadoDe(e);
+    return `<div class="card node en-suelto">
+      <div class="node-head"><h2>${esc(e.nombre)}${e.ip ? ` <span>· ${esc(e.ip)}</span>` : ''}</h2>
+        <span class="node-state ${nivel === 'ok' ? '' : nivel === 'warn' ? 'warn' : 'apagado'}"><i class="dot ${nivel === 'ok' ? 'ok' : nivel === 'warn' ? 'warn' : 'idle'}"></i>${texto}</span></div>
+      <div class="sub">${TIPO[e.tipo]}</div>${botones(e)}</div>`;
+  }
+  function controles(d) {
+    const eqs = d.equipos || [], apagables = eqs.some(e => e.estado === 'encendido' && e.puede_apagar);
+    return `<div class="card node en-control"><div class="node-head"><h2>${I.power} Energía</h2>
+        <button class="btn" data-en="equipos" type="button">Equipos · ${eqs.length}</button></div>
+      ${eqs.length ? `<div class="en-acciones"><button class="btn primary" data-en="wake" type="button">Encender todo</button>
+        ${apagables ? '<button class="btn danger" data-en="shutdown" type="button">Apagar todo</button>' : ''}</div>`
+        : '<div class="sub">Añade los equipos en «Equipos» para encenderlos desde aquí.</div>'}
+      ${eqs.length && !d.encendido?.despertador ? '<div class="sub">Sin despertador en la Raspberry: si se apaga el nodo del panel no podrás encenderlo desde la pantalla.</div>' : ''}</div>`;
+  }
+  Dash.energia = { botones, deNodo, deServidor, tarjetaSuelta, controles, estadoDe };
 
-  Dash.registerTab({
-    id: 'energia', label: 'Energía', icon: I.power, order: 52, title: 'Energía · encender y apagar',
-    subtitle: () => '',
-
-    mount(el) {
-      el.innerHTML = '<div data-k="body" style="height:100%"></div>';
-      document.getElementById('heading-slot').addEventListener('click', e => {
-        if (Dash.current !== 'energia') return;
-        const b = e.target.closest('[data-en]');
-        if (!b) return;
-        if (b.dataset.en === 'equipos') return abrirEquipos();
-        abrirConfirmar(b.dataset.en, null, true);
-      });
-      el.addEventListener('click', e => {
-        const b = e.target.closest('[data-op]');
-        if (b) { const eq = lista().find(x => x.id === b.dataset.id); if (eq) abrirConfirmar(b.dataset.op, eq); return; }
-        if (e.target.closest('[data-en-vacio]')) abrirEquipos();
-      });
-      const sheet = document.getElementById('sheet-body');
-      sheet.addEventListener('click', e => {
-        if (Dash.sheet.owner !== OWNER) return;
-        if (e.target.closest('[data-act="cancel"]')) return Dash.sheet.close();
-        if (pending) {
-          const k = e.target.closest('[data-pin]')?.dataset.pin;
-          if (k) {
-            pin = k === 'Borrar' ? pin.slice(0, -1) : k === 'C' ? '' : (pin + k).slice(0, 12);
-            return Dash.sheet.update(confirmar(), OWNER);
-          }
-          if (e.target.closest('[data-act="run"]:not(.hold)')) ejecutar();
-          return;
-        }
-        if (!hoja) return;
-        if (e.target.closest('[data-buscar]')) return buscar();
-        if (e.target.closest('[data-manual]')) { leerForm(); hoja.manual = !hoja.manual; return repintarHoja(); }
-        const t = e.target.closest('[data-tipo]');
-        if (t) { leerForm(); hoja.form.tipo = t.dataset.tipo; return repintarHoja(); }
-        const a = e.target.closest('[data-anadir]');
-        if (a) {
-          const x = hoja.encontrados[Number(a.dataset.anadir)];
-          hoja.encontrados = hoja.encontrados.filter(y => y !== x);
-          return guardar([...lista(), { nombre: x.nombre, mac: x.mac, ip: x.ip, tipo: x.tipo, nodo: x.nodo }], `${x.nombre} añadido`);
-        }
-        const q = e.target.closest('[data-quitar]');
-        if (q) {
-          if (hoja.quitar !== q.dataset.quitar) { hoja.quitar = q.dataset.quitar; return repintarHoja(); }   // segundo toque confirma
-          hoja.quitar = null;
-          return guardar(lista().filter(x => x.id !== q.dataset.quitar), 'Equipo quitado');
-        }
-      });
-      const leerForm = () => {
-        const form = sheet.querySelector('[data-form]');
-        if (form) ['nombre', 'mac', 'ip', 'nodo'].forEach(k => { if (form.elements[k]) hoja.form[k] = form.elements[k].value.trim(); });
-      };
-      sheet.addEventListener('submit', e => {
-        if (Dash.sheet.owner !== OWNER || !hoja || !e.target.matches('[data-form]')) return;
-        e.preventDefault(); leerForm();
-        const f = hoja.form;
-        if (!f.nombre || !f.mac) { hoja.error = 'Pon al menos el nombre y la MAC'; return repintarHoja(); }
-        const nuevo = { nombre: f.nombre, mac: f.mac, ip: f.ip || null, tipo: f.tipo, nodo: f.tipo === 'proxmox' ? f.nodo : null };
-        hoja.form = { nombre: '', mac: '', ip: '', tipo: 'otro', nodo: '' }; hoja.manual = false;
-        guardar([...lista(), nuevo], `${nuevo.nombre} añadido`);
-      });
-      sheet.addEventListener('pointerdown', e => {
-        const b = e.target.closest('[data-act="run"].hold');
-        if (!b || Dash.sheet.owner !== OWNER || !pending) return;
-        b.classList.add('holding');
-        holdTimer = setTimeout(() => { holdTimer = null; b.classList.remove('holding'); ejecutar(); }, 2000);
-      });
-      const cancelHold = () => {
-        if (!holdTimer) return;
-        clearTimeout(holdTimer); holdTimer = null;
-        sheet.querySelector('.hold.holding')?.classList.remove('holding');
-      };
-      ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => sheet.addEventListener(ev, cancelHold));
-      Dash.on('sheet-closed', () => { pending = null; hoja = null; });
-    },
-
-    render(d, el) {
-      const eqs = d.equipos || [];
-      const hayEncendidos = eqs.some(e => e.estado === 'encendido' && e.puede_apagar);
-      Dash.setHeading('energia', `<button class="btn" data-en="equipos" type="button">${I.list || I.gear} Equipos</button>
-        ${eqs.length ? `<button class="btn primary" data-en="wake" type="button">${I.power} Encender todo</button>` : ''}
-        ${hayEncendidos ? `<button class="btn danger" data-en="shutdown" type="button">${I.power} Apagar todo</button>` : ''}`);
-      const nueva = JSON.stringify([eqs, !!d.encendido?.despertador]);
-      if (nueva === firma) return;
-      firma = nueva;
-      const body = el.querySelector('[data-k="body"]');
-      if (!eqs.length) {
-        body.innerHTML = `<div class="card casa-vacio"><i>${I.power}</i><div><b>Añade los equipos que quieres encender desde aquí</b>
-          <p>Enciéndelos, toca «Equipos» → «Buscar en la red» y añádelos con un toque. Hace falta Wake-on-LAN en su BIOS (docs/ENERGIA.md).</p>
-          <button class="btn primary" data-en-vacio type="button">Equipos</button></div></div>`;
-        return;
-      }
-      body.innerHTML = `<div class="en">
-        <div class="en-grid">${eqs.map(tarjeta).join('')}</div>
-        ${d.encendido?.despertador ? '' : '<p class="casa-nota">Sin despertador en la Raspberry: si se apaga el nodo del panel, no podrás encenderlo desde esta pantalla (docs/ENERGIA.md).</p>'}
-      </div>`;
-    },
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-en-op]');
+    if (b) { const eq = lista().find(x => x.id === b.dataset.enId); if (eq) abrirConfirmar(b.dataset.enOp, eq); return; }
+    const t = e.target.closest('[data-en]');
+    if (t) { if (t.dataset.en === 'equipos') return abrirEquipos(); abrirConfirmar(t.dataset.en, null, true); }
   });
+  const sheet = document.getElementById('sheet-body');
+  sheet.addEventListener('click', e => {
+    if (Dash.sheet.owner !== OWNER) return;
+    if (e.target.closest('[data-act="cancel"]')) return Dash.sheet.close();
+    if (pending) {
+      const k = e.target.closest('[data-pin]')?.dataset.pin;
+      if (k) {
+        pin = k === 'Borrar' ? pin.slice(0, -1) : k === 'C' ? '' : (pin + k).slice(0, 12);
+        return Dash.sheet.update(confirmar(), OWNER);
+      }
+      if (e.target.closest('[data-act="run"]:not(.hold)')) ejecutar();
+      return;
+    }
+    if (!hoja) return;
+    if (e.target.closest('[data-buscar]')) return buscar();
+    if (e.target.closest('[data-manual]')) { leerForm(); hoja.manual = !hoja.manual; return repintarHoja(); }
+    const t = e.target.closest('[data-tipo]');
+    if (t) { leerForm(); hoja.form.tipo = t.dataset.tipo; return repintarHoja(); }
+    const a = e.target.closest('[data-anadir]');
+    if (a) {
+      const x = hoja.encontrados[Number(a.dataset.anadir)];
+      hoja.encontrados = hoja.encontrados.filter(y => y !== x);
+      return guardar([...lista(), { nombre: x.nombre, mac: x.mac, ip: x.ip, tipo: x.tipo, nodo: x.nodo }], `${x.nombre} añadido`);
+    }
+    const q = e.target.closest('[data-quitar]');
+    if (q) {
+      if (hoja.quitar !== q.dataset.quitar) { hoja.quitar = q.dataset.quitar; return repintarHoja(); }   // segundo toque confirma
+      hoja.quitar = null;
+      return guardar(lista().filter(x => x.id !== q.dataset.quitar), 'Equipo quitado');
+    }
+  });
+  const leerForm = () => {
+    const form = sheet.querySelector('[data-form]');
+    if (form) ['nombre', 'mac', 'ip', 'nodo'].forEach(k => { if (form.elements[k]) hoja.form[k] = form.elements[k].value.trim(); });
+  };
+  sheet.addEventListener('submit', e => {
+    if (Dash.sheet.owner !== OWNER || !hoja || !e.target.matches('[data-form]')) return;
+    e.preventDefault(); leerForm();
+    const f = hoja.form;
+    if (!f.nombre || !f.mac) { hoja.error = 'Pon al menos el nombre y la MAC'; return repintarHoja(); }
+    const nuevo = { nombre: f.nombre, mac: f.mac, ip: f.ip || null, tipo: f.tipo, nodo: f.tipo === 'proxmox' ? f.nodo : null };
+    hoja.form = { nombre: '', mac: '', ip: '', tipo: 'otro', nodo: '' }; hoja.manual = false;
+    guardar([...lista(), nuevo], `${nuevo.nombre} añadido`);
+  });
+  sheet.addEventListener('pointerdown', e => {
+    const b = e.target.closest('[data-act="run"].hold');
+    if (!b || Dash.sheet.owner !== OWNER || !pending) return;
+    b.classList.add('holding');
+    holdTimer = setTimeout(() => { holdTimer = null; b.classList.remove('holding'); ejecutar(); }, 2000);
+  });
+  const cancelHold = () => {
+    if (!holdTimer) return;
+    clearTimeout(holdTimer); holdTimer = null;
+    sheet.querySelector('.hold.holding')?.classList.remove('holding');
+  };
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => sheet.addEventListener(ev, cancelHold));
+  Dash.on('sheet-closed', () => { pending = null; hoja = null; });
 })();
