@@ -32,6 +32,8 @@
     : momentaneo(e) ? 'Toca para activar'
     : e.dominio === 'light' ? (encendido(e) ? `Encendida${e.brillo != null ? ` · ${e.brillo} %` : ''}` : 'Apagada')
     : encendido(e) ? 'Encendido' : 'Apagado';
+  // Cámaras directas (T-92): vienen en d.camaras (solo id y nombre) y se tratan como una cámara más.
+  const directas = d => (d?.camaras || []).map(c => ({ id: c.id, nombre: c.nombre, dominio: 'camera', estado: 'idle', directa: true }));
   const camUrl = id => `/api/casa/camara?id=${encodeURIComponent(id)}&t=${Date.now()}`;
   let elegidos = null, filtro = 'climate', enviando = new Set(), firma = '', camTimer = null, visorId = null;
 
@@ -181,7 +183,7 @@
       el.addEventListener('click', e => {
         const data = Dash.data?.integrations?.homeassistant?.data;
         if (e.target.closest('[data-casa-elegir]')) return abrirElegir();
-        const find = id => data?.entidades.find(x => x.id === id);
+        const find = id => (data?.entidades || []).concat(directas(Dash.data)).find(x => x.id === id);
         const cam = e.target.closest('[data-camara]');
         if (cam && !Dash.settings.recording) return find(cam.dataset.camara) && visor(find(cam.dataset.camara));
         const b = e.target.closest('[data-entidad]');
@@ -223,7 +225,8 @@
     render(d, el) {
       const it = d.integrations.homeassistant, body = el.querySelector('[data-k="body"]');
       Dash.setHeading('casa', it?.data ? '<button class="btn" data-casa-elegir type="button">Elegir equipos</button>' : '');
-      if (!it?.data) {
+      const propias = directas(d);
+      if (!it?.data && !propias.length) {
         firma = '';
         body.innerHTML = setup(it, {
           title: 'Home Assistant', what: 'Enciende y apaga el aire, las luces y los equipos del rack (19″ y producción), activa escenas y mira las cámaras desde esta pantalla.',
@@ -233,13 +236,13 @@
         });
         return;
       }
-      const todas = it.data.entidades || [], ids = Dash.settings.haEntities || [];
-      const visibles = ids.map(id => todas.find(e => e.id === id)).filter(Boolean);
+      const todas = it?.data?.entidades || [], ids = it?.data ? Dash.settings.haEntities || [] : [];
+      const visibles = propias.concat(ids.map(id => todas.find(e => e.id === id)).filter(Boolean));
       // Solo se redibuja si cambió algo visible: así las cámaras no parpadean con cada sondeo.
       const nueva = JSON.stringify([visibles, [...enviando], !!Dash.settings.recording]);
       if (nueva === firma) return;
       firma = nueva;
-      const perdidos = ids.length - visibles.length;
+      const perdidos = ids.length - (visibles.length - propias.length);
       if (!visibles.length) {
         body.innerHTML = `<div class="card casa-vacio"><i>${I.light}</i><div>
           <b>${todas.length ? 'Elige qué quieres ver y controlar' : 'Home Assistant todavía no tiene equipos que mostrar'}</b>

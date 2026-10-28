@@ -1065,6 +1065,72 @@ class GeminiTests(unittest.TestCase):
         self.assertNotIn("fc:b0", texto)
 
 
+class FakeCam(BaseHTTPRequestHandler):
+    """Cámara IP simulada: /snapshot.jpg con usuario y clave (Basic), y dice «image/jpg» como muchas cámaras."""
+    pedidas = 0
+
+    def do_GET(self):
+        import base64
+        if self.headers.get("Authorization") != "Basic " + base64.b64encode(b"admin:cl@ve").decode():
+            self.send_response(401); self.send_header("WWW-Authenticate", 'Basic realm="cam"'); self.end_headers(); return
+        FakeCam.pedidas += 1
+        self.send_response(200); self.send_header("Content-Type", "image/jpg"); self.end_headers(); self.wfile.write(b"\xff\xd8\xff\xe0directa")
+
+    def log_message(self, *args):
+        pass
+
+
+class CamarasDirectasTests(unittest.TestCase):
+    """T-92: cámaras sin Home Assistant; la URL y la clave no salen del CT."""
+    @classmethod
+    def setUpClass(cls):
+        cls.cam = ThreadingHTTPServer(("127.0.0.1", 0), FakeCam)
+        threading.Thread(target=cls.cam.serve_forever, daemon=True).start()
+        cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
+        cls.base = f"http://127.0.0.1:{cls.httpd.server_address[1]}"
+
+    @classmethod
+    def tearDownClass(cls):
+        for s in (cls.cam, cls.httpd):
+            s.shutdown(); s.server_close()
+
+    def setUp(self):
+        server.CAMARA_CACHE.clear()
+        puerto = self.cam.server_address[1]
+        os.environ["CAM_TEST_CLAVE"] = "cl@ve"
+        self.addCleanup(os.environ.pop, "CAM_TEST_CLAVE", None)
+        conf = {"camaras": [
+            {"id": "rack", "nombre": "Rack 19″", "url": f"http://127.0.0.1:{puerto}/snapshot.jpg", "usuario": "admin", "clave": "${CAM_TEST_CLAVE}"},
+            {"id": "url-con-clave", "url": f"http://admin:cl%40ve@127.0.0.1:{puerto}/snapshot.jpg"},
+            {"id": "mala", "nombre": "Mala", "url": f"http://127.0.0.1:{puerto}/snapshot.jpg"},
+            {"id": "MAL ID", "url": "http://x/"}, {"id": "ftp", "url": "ftp://x/"}]}
+        p = patch.object(server, "read_config", lambda: conf)
+        p.start(); self.addCleanup(p.stop)
+
+    def get(self, ruta):
+        try:
+            r = urlopen(self.base + ruta, timeout=5)
+        except error.HTTPError as err:
+            r = err
+        self.addCleanup(r.close)
+        return r.code, r.headers.get("Content-Type"), r.read()
+
+    def test_foto_directa_con_clave(self):
+        code, kind, data = self.get("/api/casa/camara?id=camara.rack")
+        self.assertEqual((code, kind, data), (200, "image/jpeg", b"\xff\xd8\xff\xe0directa"))
+        self.assertEqual(self.get("/api/casa/camara?id=camara.url-con-clave")[0], 200)   # usuario:clave@ en la URL
+        self.assertEqual(self.get("/api/casa/camara?id=camara.mala")[0], 502)            # sin clave → 401 de la cámara
+        self.assertEqual(self.get("/api/casa/camara?id=camara.otra")[0], 404)
+        self.assertEqual(self.get("/api/casa/camara?id=camara.../x")[0], 400)
+
+    def test_status_sin_url_ni_clave(self):
+        camaras = server.snapshot()["camaras"]
+        self.assertEqual([c["id"] for c in camaras], ["camara.rack", "camara.url-con-clave", "camara.mala"])
+        self.assertEqual(camaras[0], {"id": "camara.rack", "nombre": "Rack 19″"})
+        self.assertNotIn("cl@ve", json.dumps(camaras))
+
+
 class RssSummaryTests(unittest.TestCase):
     def test_corta_en_una_frase_completa(self):
         import xml.etree.ElementTree as ET

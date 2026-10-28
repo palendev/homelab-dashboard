@@ -40,8 +40,9 @@ from http.cookiejar import CookieJar
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.parse import parse_qs, quote, urlencode, urlsplit
-from urllib.request import HTTPCookieProcessor, HTTPRedirectHandler, HTTPSHandler, Request, build_opener
+from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
+from urllib.request import (HTTPBasicAuthHandler, HTTPCookieProcessor, HTTPDigestAuthHandler, HTTPPasswordMgrWithDefaultRealm,
+                            HTTPRedirectHandler, HTTPSHandler, Request, build_opener)
 
 VERSION = "3.3.0"
 ROOT = Path(__file__).resolve().parent
@@ -1986,51 +1987,100 @@ CAMARA_VIEJA = 60           # s: si HA falla, se sigue sirviendo la última imag
 
 
 def ha_camera(entity):
-    """Imagen actual de una cámara elegida (HA /api/camera_proxy). → (bytes, tipo, error, código, edad en s).
-
-    Las cámaras de Home Assistant (RTSP, ONVIF, nube) a veces tardan o fallan una petición suelta. Para que en la
-    pantalla no parpadeen: una sola petición en curso por cámara (las demás esperan su resultado) y, si falla,
-    se devuelve la última imagen buena con su edad, en vez de un error."""
+    """Imagen actual de una cámara elegida de Home Assistant (/api/camera_proxy). → (bytes, tipo, error, código, edad)."""
     cfg, known, problem, code = _ha_ready(entity, ("camera",))
     if problem:
         return None, None, problem, code, None
+
+    def traer():
+        base, token = require(cfg, "url", "token")
+        req = Request(f"{base.rstrip('/')}/api/camera_proxy/{entity}", headers={"User-Agent": USER_AGENT, "Authorization": f"Bearer {token}"})
+        with opener(cfg.get("verify_tls", True) is not False).open(req, timeout=8) as response:
+            return response.headers.get("Content-Type", "image/jpeg"), response.read(4 * 1024 * 1024)
+    return _camara(entity, traer, "Home Assistant")
+
+
+# ---------------- Cámaras directas (T-92) ----------------
+# Sin pasar por Home Assistant: el panel pide la foto a la cámara (o a go2rtc para las que solo dan RTSP).
+# En config.json: "camaras": [{"id": "rack", "nombre": "Rack", "url": "http://192.168.1.x/…", "usuario": "${CAM_USER}",
+# "clave": "${CAM_PASSWORD}"}]. La URL y la clave nunca salen del CT: la pantalla solo ve id y nombre.
+CAMARA_ID = re.compile(r"^[a-z0-9_-]{1,32}$")
+
+
+def camaras_directas():
+    """→ {"camara.<id>": {nombre, url, usuario, clave, verify_tls}} de config.json (las mal escritas se ignoran)."""
+    out = {}
+    for c in read_config().get("camaras") or []:
+        if not isinstance(c, dict) or not CAMARA_ID.match(str(c.get("id", ""))) or not c.get("url"):
+            continue
+        url = expand(c["url"])[0]
+        if not url.startswith(("http://", "https://")):
+            continue
+        out[f"camara.{c['id']}"] = {"nombre": str(c.get("nombre") or c["id"])[:60], "url": url,
+                                    "usuario": expand(c.get("usuario", ""))[0], "clave": expand(c.get("clave", ""))[0],
+                                    "verify_tls": c.get("verify_tls", True) is not False}
+    return out
+
+
+def camara_directa(cid):
+    cam = camaras_directas().get(cid)
+    if not cam:
+        return None, None, "Esa cámara no está en config.json", 404, None
+
+    def traer():
+        parts = urlsplit(cam["url"])
+        usuario, clave = cam["usuario"] or unquote(parts.username or ""), cam["clave"] or unquote(parts.password or "")
+        url = parts._replace(netloc=parts.hostname + (f":{parts.port}" if parts.port else "")).geturl()
+        handlers = [NoRedirect(), HTTPSHandler(context=ssl.create_default_context() if cam["verify_tls"] else ssl._create_unverified_context())]
+        if usuario:   # la mayoría pide Digest (Hikvision, Dahua); las sencillas, Basic
+            claves = HTTPPasswordMgrWithDefaultRealm()
+            claves.add_password(None, url, usuario, clave)
+            handlers += [HTTPDigestAuthHandler(claves), HTTPBasicAuthHandler(claves)]
+        with build_opener(*handlers).open(Request(url, headers={"User-Agent": USER_AGENT}), timeout=6) as response:
+            return response.headers.get("Content-Type", ""), response.read(4 * 1024 * 1024)
+    return _camara(cid, traer, "La cámara")
+
+
+def _camara(key, traer, quien):
+    """Una sola petición en curso por cámara aunque miren varias pantallas; si falla, la última imagen buena.
+
+    Las cámaras (y Home Assistant con RTSP/ONVIF/nube) a veces tardan o fallan una petición suelta: así en la
+    pantalla no parpadean. → (bytes, tipo, error, código, edad en s)."""
     with CAMARA_LOCK:
-        cached = CAMARA_CACHE.get(entity)
+        cached = CAMARA_CACHE.get(key)
         if cached and time.monotonic() - cached[0] < CAMARA_FRESCA:
             return cached[2], cached[1], None, 200, 0
-        waiting = CAMARA_EN_CURSO.get(entity)
+        waiting = CAMARA_EN_CURSO.get(key)
         leader = waiting is None
         if leader:
-            waiting = CAMARA_EN_CURSO[entity] = threading.Event()
+            waiting = CAMARA_EN_CURSO[key] = threading.Event()
     if not leader:
-        # Otra petición ya va a HA: se usa lo que traiga (o la última buena si falló).
         done = waiting.wait(10)
-        return _camara_vieja(entity, "La cámara no responde" if done else "La cámara está tardando en responder", 502 if done else 504)
+        return _camara_vieja(key, "La cámara no responde" if done else "La cámara está tardando en responder", 502 if done else 504)
     try:
         problem = None
         try:
-            base, token = require(cfg, "url", "token")
-            req = Request(f"{base.rstrip('/')}/api/camera_proxy/{entity}", headers={"User-Agent": USER_AGENT, "Authorization": f"Bearer {token}"})
-            with opener(cfg.get("verify_tls", True) is not False).open(req, timeout=8) as response:
-                kind = response.headers.get("Content-Type", "image/jpeg").split(";")[0].strip()
-                data = response.read(4 * 1024 * 1024)
+            kind, data = traer()
+            kind = kind.split(";")[0].strip().lower()
+            if data[:3] == b"\xff\xd8\xff":
+                kind = "image/jpeg"   # hay cámaras que dicen «image/jpg» u «octet-stream»
         except IntegrationError as error:
             return None, None, str(error), 409, None
         except HTTPError as error:
             error.close()
-            problem, code = f"Home Assistant respondió {auth_message(error.code)}", 502
-        except (URLError, OSError, TimeoutError) as error:
+            problem, code = f"{quien} respondió {auth_message(error.code)}", 502
+        except (URLError, OSError, TimeoutError, ValueError) as error:
             problem, code = f"La cámara no responde: {getattr(error, 'reason', error)}", 502
         if not problem and kind not in ("image/jpeg", "image/png", "image/webp"):
             problem, code = "La cámara no devolvió una imagen", 502
         if problem:
-            return _camara_vieja(entity, problem, code)
+            return _camara_vieja(key, problem, code)
         with CAMARA_LOCK:
-            CAMARA_CACHE[entity] = (time.monotonic(), kind, data)
+            CAMARA_CACHE[key] = (time.monotonic(), kind, data)
         return data, kind, None, 200, 0
     finally:
         with CAMARA_LOCK:
-            CAMARA_EN_CURSO.pop(entity, None)
+            CAMARA_EN_CURSO.pop(key, None)
         waiting.set()
 
 
@@ -2124,6 +2174,7 @@ def snapshot():
         "events": events(),
         "activity": STORE.activity(),
         **dict(zip(("pendientes", "pendientes_origen"), pendientes_estado())),
+        "camaras": [{"id": k, "nombre": v["nombre"]} for k, v in camaras_directas().items()],   # T-92: sin URL ni clave
         "settings": {k: v for k, v in read_settings().items() if not k.startswith("_")},
     }
 
@@ -3195,9 +3246,12 @@ class Handler(SimpleHTTPRequestHandler):
     def handle_camera(self):
         """GET /api/casa/camara?id=camera.x → imagen (el token de Home Assistant se queda en el servidor)."""
         entity = (parse_qs(urlsplit(self.path).query).get("id") or [""])[0]
-        if not HA_ENTITY.match(entity) or not entity.startswith("camera."):
+        if entity.startswith("camara.") and CAMARA_ID.match(entity[7:]):
+            data, kind, problem, code, edad = camara_directa(entity)
+        elif HA_ENTITY.match(entity) and entity.startswith("camera."):
+            data, kind, problem, code, edad = ha_camera(entity)
+        else:
             return self.send_json({"error": "Cámara no válida"}, 400)
-        data, kind, problem, code, edad = ha_camera(entity)
         if problem:
             return self.send_json({"error": problem}, code)
         self.send_response(200)
