@@ -213,6 +213,21 @@ class CheckTests(unittest.TestCase):
         self.assertIsNotNone(up[1])
         self.assertEqual(self.run_check(kind="server", url="tcp://127.0.0.1:1")[0], "down")
 
+    def test_slow_only_alerts_after_three_in_a_row(self):
+        checks = server.read_checks({"checks": [{"id": "web", "url": "http://x/"}]})
+        slow = (("degraded", 900, 200, "Latencia alta · 900 ms (umbral 500 ms)"), None)
+        fast = (("up", 20, 200, ""), None)
+        with patch.object(server, "STORE") as store, patch.object(server, "read_checks", return_value=checks), \
+                patch.object(server, "record_event"):
+            store.check_history.return_value = {}
+            monitor = server.CheckMonitor()
+            seen = []
+            for result in (slow, slow, fast, slow, slow, slow):
+                with patch.object(server, "run_check_bundle", return_value=result):
+                    monitor.run_checks()
+                seen.append(monitor.state["web"]["status"])
+        self.assertEqual(seen, ["up", "up", "up", "up", "up", "degraded"])
+
     def test_api_unexpected_and_invalid(self):
         self.assertEqual(self.run_check(kind="api", url=self.base + "/nada", expect=200)[0], "degraded")
         self.assertEqual(self.run_check(url="ftp://x")[0], "invalid")

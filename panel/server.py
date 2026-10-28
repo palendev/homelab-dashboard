@@ -796,6 +796,9 @@ class SystemSampler(threading.Thread):
 
 # ---------------------------------------------------- páginas y APIs ----
 
+SLOW_REPEAT = 3  # comprobaciones lentas seguidas antes de marcar «Latencia alta»
+
+
 def run_check(check):
     """→ (status, latency_ms, http_code, detail).
 
@@ -923,6 +926,7 @@ class CheckMonitor(threading.Thread):
         self.lock = threading.Lock()
         self.wake = threading.Event()
         self.state, self.history = {}, STORE.check_history()
+        self.slow = {}  # comprobaciones lentas seguidas por id
         self.last_run, self.running = None, False
 
     def run_checks(self):
@@ -937,6 +941,13 @@ class CheckMonitor(threading.Thread):
             for check, ((status, latency, code, detail), metrics) in zip(checks, results):
                 cid = check["id"]
                 known.add(cid)
+                # Un pico de latencia suelto no es una alerta: solo cuenta si se repite SLOW_REPEAT veces seguidas.
+                if status == "degraded" and detail.startswith("Latencia alta"):
+                    self.slow[cid] = self.slow.get(cid, 0) + 1
+                    if self.slow[cid] < SLOW_REPEAT:
+                        status, detail = "up", ""
+                else:
+                    self.slow.pop(cid, None)
                 previous = self.state.get(cid, {})
                 changed_at = previous.get("changed_at", ts)
                 if previous.get("status") and previous["status"] != status:
@@ -957,6 +968,7 @@ class CheckMonitor(threading.Thread):
                 if cid not in known:
                     self.state.pop(cid)
                     self.history.pop(cid, None)
+                    self.slow.pop(cid, None)
             self.last_run, self.running = ts, False
 
     def run(self):
