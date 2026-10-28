@@ -63,6 +63,15 @@
   "homeassistant": {"url": "http://192.168.1.230:8123", "token": "${HOMEASSISTANT_TOKEN}"},
 
   "camaras": [],
+  "encendido": {
+    "despertador": "http://192.168.1.45:9124", "token": "${DESPERTADOR_TOKEN}", "panel_url": "https://panel.lan", "aloja_panel": "lab01",
+    "equipos": [
+      {"id": "lab01", "nombre": "LAB01", "mac": "AA:BB:CC:00:00:01", "ip": "192.168.1.250", "tipo": "proxmox", "nodo": "lab01"},
+      {"id": "sunny", "nombre": "sunny", "mac": "AA:BB:CC:00:00:02", "ip": "192.168.1.200", "tipo": "proxmox", "nodo": "sunny"},
+      {"id": "pc", "nombre": "PC de Jordan", "mac": "aa:bb:cc:00:00:03", "ip": "192.168.1.188", "tipo": "pc"}
+    ],
+    "apagadores": {"pc": {"url": "http://192.168.1.188:9124", "token": "${APAGADOR_PC_TOKEN}"}}
+  },
   "pendientes": {"obsidian": "/var/lib/homelab-panel/obsidian", "nota": "Homelab/Pendientes.md", "carpetas": ["Homelab"], "etiqueta": "#homelab"},
   "negocio": {"enabled": false, "url": "http://192.168.1.242:3000", "token": "${SISTEMA_PANEL_TOKEN}"},
 

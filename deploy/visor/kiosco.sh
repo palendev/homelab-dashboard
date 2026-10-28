@@ -44,12 +44,21 @@ cat > /usr/local/bin/panel-kiosco <<SH
 #!/bin/sh
 # Lanza el panel. Espera a que el CT responda (p. ej. tras un corte de luz la mini PC arranca antes que el CT)
 # y, si Chromium se cierra, cage termina y el bucle lo vuelve a abrir.
+# T-93: si tras 60 s el panel sigue sin responder (LAB01 apagado) y la Raspberry sí, abre su página de
+# encendido; esa página vuelve sola al panel cuando arranca.
 URL="$URL"
+DESPERTADOR="${DESPERTADOR_URL:-http://192.168.1.45:9124}"
 while true; do
   # -k a propósito: esto solo comprueba que el panel ya responde. Si se validara el certificado,
   # un problema de confianza dejaría la pantalla en negro sin abrir Chromium nunca.
-  until curl -fsSk -m 3 -o /dev/null "\$URL/api/health"; do sleep 5; done
-  cage -s -- chromium --kiosk "\$URL" \\
+  ESPERA=0
+  until curl -fsSk -m 3 -o /dev/null "\$URL/api/health"; do
+    sleep 5; ESPERA=\$((ESPERA + 5))
+    [ "\$ESPERA" -ge 60 ] && curl -fs -m 3 -o /dev/null "\$DESPERTADOR/" && break
+  done
+  ABRIR="\$URL"
+  curl -fsSk -m 3 -o /dev/null "\$URL/api/health" || ABRIR="\$DESPERTADOR/?volver=\$URL"
+  cage -s -- chromium --kiosk "\$ABRIR" \\
     --noerrdialogs --disable-infobars --no-first-run --disable-session-crashed-bubble \\
     --unsafely-treat-insecure-origin-as-secure="\$URL" --use-fake-ui-for-media-stream \\
     --disable-features=Translate,TouchpadOverscrollHistoryNavigation --overscroll-history-navigation=0 \\

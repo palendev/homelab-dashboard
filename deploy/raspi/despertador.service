@@ -1,0 +1,29 @@
+[Unit]
+Description=Despertador del homelab: Wake-on-LAN y página de emergencia (T-93)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+StateDirectory=despertador
+EnvironmentFile=/etc/despertador/despertador.env
+LoadCredential=token:/etc/despertador/token
+Environment=DESPERTADOR_TOKEN_FILE=%d/token
+ExecStart=/usr/bin/python3 /opt/despertador/despertador.py
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_UNIX
+CapabilityBoundingSet=
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

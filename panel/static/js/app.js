@@ -161,7 +161,19 @@
   }
 
   /* ---------- datos ---------- */
+  /* T-93: si el panel deja de responder 45 s (p. ej. se apagó LAB01, donde vive), la pantalla pasa a la página
+     del despertador de la Raspberry para poder encenderlo; esa página vuelve sola aquí cuando el panel responde. */
+  let sinPanelDesde = 0;
+  const DESPERTADOR = 'homelab-despertador';
+  function irAlDespertador() {
+    let url = '';
+    try { url = localStorage.getItem(DESPERTADOR) || ''; } catch (_) { /* sin almacenamiento */ }
+    if (!/^https?:\/\//.test(url)) return;
+    location.href = `${url}?volver=${encodeURIComponent(location.href)}`;
+  }
+
   function paint(d) {
+    try { if (d.encendido?.despertador) localStorage.setItem(DESPERTADOR, d.encendido.despertador); } catch (_) { /* sin almacenamiento */ }
     Dash.data = d;
     const saturated = Dash.saturatedNodes(d);
     const overall = Dash.overall(d);
@@ -202,10 +214,12 @@
     clearTimeout(pollTimer);
     try {
       paint(await Dash.api.status());
-      failures = 0;
+      failures = 0; sinPanelDesde = 0;
       $('#banner').hidden = true;
     } catch (_) {
       failures++;
+      if (!sinPanelDesde) sinPanelDesde = Date.now();
+      else if (Date.now() - sinPanelDesde > 45000) irAlDespertador();
       if (failures >= 2) {
         const b = $('#banner');
         b.hidden = false;

@@ -1131,6 +1131,98 @@ class CamarasDirectasTests(unittest.TestCase):
         self.assertNotIn("cl@ve", json.dumps(camaras))
 
 
+class FakeDespertador(BaseHTTPRequestHandler):
+    """Raspberry/PC simulada: /despertar, /equipos y /apagar con X-Despertador-Token."""
+    TOKEN = "d" * 48
+    recibidos = []
+
+    def do_POST(self):
+        cuerpo = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))) or b"{}")
+        if self.headers.get("X-Despertador-Token") != self.TOKEN:
+            self.send_response(401); self.end_headers(); return
+        FakeDespertador.recibidos.append((self.path, cuerpo))
+        self.send_response(200); self.end_headers(); self.wfile.write(b'{"ok": true}')
+
+    def log_message(self, *args):
+        pass
+
+
+class EnergiaTests(unittest.TestCase):
+    """T-93: encender y apagar los equipos."""
+    @classmethod
+    def setUpClass(cls):
+        cls.rasp = ThreadingHTTPServer(("127.0.0.1", 0), FakeDespertador)
+        threading.Thread(target=cls.rasp.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.rasp.shutdown(); cls.rasp.server_close()
+
+    def setUp(self):
+        FakeDespertador.recibidos = []
+        server.POWER_PENDIENTE.clear(); server.EQUIPOS_ESTADO.clear()
+        url = f"http://127.0.0.1:{self.rasp.server_address[1]}"
+        os.environ["DESP_T"] = FakeDespertador.TOKEN
+        self.addCleanup(os.environ.pop, "DESP_T", None)
+        self.conf = {"proxmox": {"url": "https://pve:8006", "token": "panel@pve!x=y"},
+                     "encendido": {"despertador": url, "token": "${DESP_T}", "aloja_panel": "lab01", "equipos": [
+                         {"id": "lab01", "nombre": "LAB01", "mac": "AA-BB-CC-00-00-01", "ip": "192.168.1.250", "tipo": "proxmox", "nodo": "lab01"},
+                         {"id": "sunny", "nombre": "sunny", "mac": "aabbcc000002", "ip": "192.168.1.200", "tipo": "proxmox", "nodo": "sunny"},
+                         {"id": "pc", "nombre": "PC de Jordan", "mac": "aa:bb:cc:00:00:03", "tipo": "pc"},
+                         {"id": "tele", "nombre": "Tele", "mac": "no-es-mac"}],
+                         "apagadores": {"pc": {"url": url, "token": "${DESP_T}"}}}}
+        for obj, attr, val in ((server, "read_config", lambda: self.conf), (server, "read_settings", lambda: dict(server.DEFAULT_SETTINGS)),
+                               (server, "record_event", lambda *a, **k: None), (server, "enviar_wol", lambda mac, ip=None: True)):
+            p = patch.object(obj, attr, val); p.start(); self.addCleanup(p.stop)
+        self.pve = []
+        def http_falso(url, headers=None, verify_tls=True, method="GET", data=None, **k):
+            self.pve.append((url, data)); return 200, b"{}", 5
+        p = patch.object(server, "http", http_falso); p.start(); self.addCleanup(p.stop)
+
+    def test_lista_limpia_y_mac_normalizada(self):
+        lista = server.equipos()
+        self.assertEqual([e["id"] for e in lista], ["lab01", "sunny", "pc"])          # la de MAC rota se ignora
+        self.assertEqual(lista[1]["mac"], "aa:bb:cc:00:00:02")
+        self.assertEqual(server.paquete_magico("aa:bb:cc:00:00:02")[:12], b"\xff" * 6 + bytes.fromhex("aabbcc000002"))
+        with self.assertRaises(ValueError):
+            server.limpiar_equipo({"nombre": "x", "mac": "aa:bb:cc:dd:ee:ff", "tipo": "proxmox"})   # nodo obligatorio
+        with self.assertRaises(ValueError):
+            server.limpiar_equipo({"nombre": "x", "mac": "aa:bb:cc:dd:ee:ff", "ip": "8.8.8.8"})      # solo LAN
+
+    def test_encender_pasa_por_la_raspberry(self):
+        r, code = server.accion_energia({"kind": "equipo.power", "id": "sunny", "op": "wake"})
+        self.assertEqual(code, 202)
+        self.assertEqual(FakeDespertador.recibidos, [("/despertar", {"mac": "aa:bb:cc:00:00:02"})])
+        server.EQUIPOS_ESTADO["sunny"] = "apagado"
+        estado = {e["id"]: e for e in server.equipos_estado()[0]}
+        self.assertEqual(estado["sunny"]["estado"], "encendiendo")
+        self.assertTrue(estado["lab01"]["aloja_panel"]); self.assertTrue(estado["pc"]["puede_apagar"])
+        self.assertNotIn("token", json.dumps(server.equipos_estado()))
+
+    def test_apagar_pide_confirmacion_y_usa_proxmox_o_apagador(self):
+        self.assertEqual(server.accion_energia({"kind": "equipo.power", "id": "sunny", "op": "shutdown"})[1], 409)
+        r, code = server.accion_energia({"kind": "equipo.power", "id": "sunny", "op": "shutdown", "critical_confirm": True})
+        self.assertEqual((code, r["panel_se_apaga"]), (202, False))
+        self.assertEqual(self.pve, [("https://pve:8006/api2/json/nodes/sunny/status", b"command=shutdown")])
+        server.accion_energia({"kind": "equipo.power", "id": "pc", "op": "reboot", "critical_confirm": True})
+        self.assertEqual(FakeDespertador.recibidos[-1], ("/apagar", {"op": "reboot"}))
+
+    def test_apagar_todo_deja_el_nodo_del_panel_para_el_final(self):
+        with patch.object(server, "apagar", wraps=lambda eq, op, retraso=0: (f"{eq['id']}:{retraso}", 202)) as ap:
+            r, code = server.accion_energia({"kind": "equipos.todos", "op": "shutdown", "critical_confirm": True})
+        self.assertEqual(code, 202)
+        self.assertEqual([c.args[0]["id"] for c in ap.call_args_list], ["sunny", "pc", "lab01"])
+        self.assertEqual(ap.call_args_list[-1].args[2], 45)
+        self.assertTrue(r["panel_se_apaga"])
+        self.assertEqual(server.accion_energia({"kind": "equipos.todos", "op": "reboot", "critical_confirm": True})[1], 400)
+
+    def test_ajustes_validan_la_lista(self):
+        settings = dict(server.DEFAULT_SETTINGS)
+        ok = [{"nombre": "NAS nuevo", "mac": "AA-BB-CC-DD-EE-01", "ip": "192.168.1.77"}]
+        self.assertEqual(server.limpiar_equipo(ok[0])["id"], "nas-nuevo")
+        self.assertEqual(server.limpiar_equipo(ok[0])["tipo"], "otro")
+
+
 class RssSummaryTests(unittest.TestCase):
     def test_corta_en_una_frase_completa(self):
         import xml.etree.ElementTree as ET

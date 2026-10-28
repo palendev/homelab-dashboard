@@ -68,7 +68,7 @@ if [ "$CREAR_TOKEN" = "1" ]; then
   echo "» Token de solo lectura para el panel (panel@pve!lectura)"
   pveum user list --output-format json | grep -q '"userid":"panel@pve"' || pveum user add panel@pve --comment "Panel HomeLab JMTS (solo lectura)"
   pveum role list --output-format json | grep -q '"roleid":"PanelOperador"' \
-    || pveum role add PanelOperador --privs 'VM.Audit VM.PowerMgmt VM.GuestAgent.Audit'
+    || pveum role add PanelOperador --privs 'VM.Audit VM.PowerMgmt VM.GuestAgent.Audit Sys.PowerMgmt'
   pveum acl modify / --users panel@pve --roles 'PVEAuditor,PanelOperador'
   if pveum user token list panel@pve --output-format json 2>/dev/null | grep -q '"tokenid":"lectura"'; then
     echo "  El token ya existía: su secreto no se puede volver a leer. Para regenerarlo:"

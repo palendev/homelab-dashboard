@@ -2154,6 +2154,340 @@ def network_map():
     return {k: clean(net.get(k)) for k in ("isp", "firewall", "switch")} | {"devices": devices}
 
 
+# ---------------- Encendido de equipos (T-93) ----------------
+# Los nodos de Proxmox, la PC y lo que se añada después se encienden por Wake-on-LAN y se apagan con PIN.
+# Encender: el panel manda el paquete mágico desde el CT y, además, se lo pide al «despertador» de la Raspberry
+# (deploy/raspi/despertador.py), que nunca se apaga. Si LAB01 está apagado, el panel también: la pantalla salta
+# sola a la página del despertador para poder encenderlo. Apagar: Proxmox para sus nodos (Sys.PowerMgmt) y el
+# «apagador» (el mismo programa en modo apagar) para la PC. Lista de equipos: Ajustes → la pestaña Energía
+# (se guarda en `settings.equipos`); mientras no se toque, la de config.json `encendido.equipos`.
+MAC_RE = re.compile(r"^[0-9a-f]{2}(?::[0-9a-f]{2}){5}$")
+EQUIPO_ID = re.compile(r"^[a-z0-9-]{1,32}$")
+NODO_PVE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.-]{0,62}$")
+EQUIPO_TIPOS = ("proxmox", "pc", "otro")
+EQUIPOS_MAX = 30
+EQUIPO_PUERTOS = {"proxmox": (8006, 22), "pc": (22, 9123, 9124, 445, 3389), "otro": (22, 80, 443)}
+POWER_LOCK = threading.Lock()
+POWER_PENDIENTE = {}    # id → (op, instante): «encendiendo…», «apagando…» hasta que el estado cambie (como mucho 5 min)
+EQUIPOS_ESTADO = {}     # id → "encendido" | "apagado" (lo actualiza EquiposMonitor)
+
+
+def norm_mac(valor):
+    """«AA-BB-CC-00-00-02», «aabbcc000002»… → «aa:bb:cc:00:00:02», o None si no es una MAC."""
+    texto = re.sub(r"[\s.-]", ":", str(valor or "").strip().lower())
+    if re.fullmatch(r"[0-9a-f]{12}", texto):
+        texto = ":".join(texto[i:i + 2] for i in range(0, 12, 2))
+    return texto if MAC_RE.match(texto) else None
+
+
+def limpiar_equipo(e):
+    """Equipo de la lista → dict limpio, o ValueError con el motivo."""
+    if not isinstance(e, dict):
+        raise ValueError("equipo")
+    nombre = re.sub(r"\s+", " ", str(e.get("nombre") or "")).strip()[:40]
+    mac = norm_mac(e.get("mac"))
+    if not nombre or not mac:
+        raise ValueError("cada equipo necesita nombre y una MAC válida")
+    ident = str(e.get("id") or "").strip().lower() or re.sub(r"[^a-z0-9]+", "-", nombre.lower()).strip("-")[:32] or mac.replace(":", "")
+    if not EQUIPO_ID.match(ident):
+        raise ValueError("id de equipo")
+    ip = str(e.get("ip") or "").strip()
+    if ip:
+        try:
+            if not ipaddress.ip_address(ip).is_private:
+                raise ValueError
+        except ValueError:
+            raise ValueError("la IP debe ser de la red local") from None
+    tipo = e.get("tipo") if e.get("tipo") in EQUIPO_TIPOS else "otro"
+    nodo = str(e.get("nodo") or "").strip()
+    if tipo == "proxmox" and not NODO_PVE.match(nodo):
+        raise ValueError("un nodo de Proxmox necesita su nombre de nodo")
+    return {"id": ident, "nombre": nombre, "mac": mac, "ip": ip or None, "tipo": tipo, "nodo": nodo if tipo == "proxmox" else None}
+
+
+def encendido_cfg():
+    c = read_config().get("encendido")
+    return c if isinstance(c, dict) else {}
+
+
+def equipos():
+    """La lista en uso: la de Ajustes si ya se editó en la pantalla; si no, la de config.json."""
+    guardada = read_settings().get("equipos")
+    base = guardada if isinstance(guardada, list) else encendido_cfg().get("equipos") or []
+    out, vistos = [], set()
+    for e in base[:EQUIPOS_MAX]:
+        try:
+            limpio = limpiar_equipo(e)
+        except ValueError:
+            continue
+        if limpio["id"] not in vistos:
+            vistos.add(limpio["id"])
+            out.append(limpio)
+    return out
+
+
+def apagador(eid):
+    """{url, token} del apagador de un equipo que no es de Proxmox (config.json `encendido.apagadores`), o None."""
+    a = (encendido_cfg().get("apagadores") or {}).get(eid)
+    if not isinstance(a, dict) or not a.get("url"):
+        return None
+    url, token = expand(a["url"])[0].rstrip("/"), expand(a.get("token", ""))[0]
+    return {"url": url, "token": token} if url.startswith("http") and token else None
+
+
+def despertador():
+    """{url, token} del despertador de la Raspberry, o None."""
+    c = encendido_cfg()
+    url, token = expand(c.get("despertador", ""))[0].rstrip("/"), expand(c.get("token", ""))[0]
+    return {"url": url, "token": token} if url.startswith("http") else None
+
+
+def nodo_del_panel():
+    """El nodo de Proxmox donde vive el CT del panel: apagarlo apaga también el panel."""
+    px = next((i for i in INTEGRATIONS if i.key == "proxmox"), None)
+    for g in ((px.snapshot().get("data") or {}).get("guests") or []) if px else []:
+        if g.get("name") in ("homelab-panel", os.uname().nodename):
+            return g.get("node")
+    return str(encendido_cfg().get("aloja_panel") or "") or None
+
+
+def paquete_magico(mac):
+    return b"\xff" * 6 + bytes.fromhex(mac.replace(":", "")) * 16
+
+
+def enviar_wol(mac, ip=None):
+    """Paquete mágico desde el CT a la difusión de la LAN (y a la IP, por si acaso). → True si salió."""
+    datos, salio = paquete_magico(mac), False
+    destinos = {"255.255.255.255"}
+    mine = local_ip()
+    if mine:
+        destinos.add(mine.rsplit(".", 1)[0] + ".255")
+    if ip:
+        destinos.add(ip.rsplit(".", 1)[0] + ".255")
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        for destino in destinos:
+            for puerto in (9, 7):
+                try:
+                    sock.sendto(datos, (destino, puerto)); salio = True
+                except OSError:
+                    pass
+    return salio
+
+
+def pedir_a(base, ruta, token, cuerpo, timeout=5):
+    """POST JSON a un despertador/apagador con su token. → (código, dict)."""
+    req = Request(base + ruta, data=json.dumps(cuerpo).encode(), method="POST",
+                  headers={"Content-Type": "application/json", "X-Despertador-Token": token, "User-Agent": USER_AGENT})
+    try:
+        with build_opener().open(req, timeout=timeout) as res:
+            return res.status, json.loads(res.read(65536) or b"{}")
+    except HTTPError as error:
+        error.close()
+        return error.code, {}
+    except (URLError, OSError, ValueError):
+        return 0, {}
+
+
+def despertar(eq):
+    """Enciende un equipo: desde el CT y desde la Raspberry. → (mensaje, código)."""
+    desde_ct = enviar_wol(eq["mac"], eq["ip"])
+    rasp, desde_rasp = despertador(), False
+    if rasp:
+        desde_rasp = pedir_a(rasp["url"], "/despertar", rasp["token"], {"mac": eq["mac"]})[0] == 200
+    if not (desde_ct or desde_rasp):
+        return "No pude mandar la señal de encendido", 502
+    with POWER_LOCK:
+        POWER_PENDIENTE[eq["id"]] = ("wake", time.time())
+    record_event("accion", f"equipo/{eq['id']}", eq["nombre"], EQUIPOS_ESTADO.get(eq["id"], "apagado"), "encender", "ok",
+                 "Wake-on-LAN " + " y ".join(x for x, ok in (("desde el panel", desde_ct), ("desde la Raspberry", desde_rasp)) if ok))
+    return f"{eq['nombre']}: señal de encendido enviada", 202
+
+
+def apagar(eq, op, retraso=0):
+    """Apaga o reinicia un equipo (Proxmox para sus nodos; el apagador para el resto). → (mensaje, código)."""
+    if eq["tipo"] == "proxmox":
+        try:
+            base, token = require(read_config().get("proxmox", {}), "url", "token")
+        except IntegrationError as error:
+            return str(error), 409
+        def enviar():
+            return http(f"{base.rstrip('/')}/api2/json/nodes/{quote(eq['nodo'], safe='')}/status",
+                        {"Authorization": f"PVEAPIToken={token}", "Content-Type": "application/x-www-form-urlencoded"},
+                        False, method="POST", data=urlencode({"command": op}).encode())[0]
+    else:
+        a = apagador(eq["id"])
+        if not a:
+            return f"{eq['nombre']} solo se puede encender desde aquí (le falta el apagador: docs/ENERGIA.md)", 409
+        def enviar():
+            return pedir_a(a["url"], "/apagar", a["token"], {"op": op})[0]
+    if retraso:
+        # El nodo del panel se apaga el último y con unos segundos de margen, para que la respuesta llegue y la
+        # pantalla pase a la página del despertador.
+        def luego():
+            time.sleep(retraso)
+            try:
+                print(f"energía: {op} {eq['id']} → {enviar()}")
+            except (URLError, OSError, TimeoutError) as error:
+                print(f"energía: {op} {eq['id']} falló: {error}")
+        threading.Thread(target=luego, daemon=True).start()
+        codigo = 200
+    else:
+        try:
+            codigo = enviar()
+        except (URLError, OSError, TimeoutError):
+            codigo = 0
+    if codigo not in (200, 201, 202):
+        return ({403: f"Proxmox no deja apagar {eq['nombre']}: al token le falta Sys.PowerMgmt (docs/ENERGIA.md)",
+                 401: "El apagador rechazó el token"}.get(codigo, f"{eq['nombre']} no respondió a la orden de apagado")), 502
+    with POWER_LOCK:
+        POWER_PENDIENTE[eq["id"]] = (op, time.time())
+    record_event("accion", f"equipo/{eq['id']}", eq["nombre"], EQUIPOS_ESTADO.get(eq["id"], "encendido"),
+                 {"shutdown": "apagar", "reboot": "reiniciar"}[op], "warn", "Proxmox" if eq["tipo"] == "proxmox" else "apagador")
+    return f"{eq['nombre']}: {'apagando' if op == 'shutdown' else 'reiniciando'}", 202
+
+
+def accion_energia(body):
+    """kind «equipo.power» {id, op} o «equipos.todos» {op}. → (respuesta, código)."""
+    op = body.get("op")
+    if op not in ("wake", "shutdown", "reboot") or (body.get("kind") == "equipos.todos" and op == "reboot"):
+        return {"error": "Operación no permitida"}, 400
+    if op != "wake" and body.get("critical_confirm") is not True:
+        return {"error": "Confirma manteniendo pulsado 2 segundos"}, 409
+    lista, propio = equipos(), nodo_del_panel()
+    es_panel = lambda e: e["tipo"] == "proxmox" and e["nodo"] == propio
+    if body.get("kind") == "equipo.power":
+        eq = next((e for e in lista if e["id"] == body.get("id")), None)
+        if not eq:
+            return {"error": "Ese equipo no está en la lista"}, 404
+        msg, code = despertar(eq) if op == "wake" else apagar(eq, op, 20 if es_panel(eq) else 0)
+        return ({"ok": True, "message": msg, "panel_se_apaga": op != "wake" and es_panel(eq)} if code < 300 else {"error": msg}), code
+    hechos, fallos = [], []
+    orden = lista if op == "wake" else sorted(lista, key=es_panel)   # al apagar, el nodo del panel el último
+    for eq in orden:
+        if op == "shutdown" and EQUIPOS_ESTADO.get(eq["id"]) == "apagado":
+            continue
+        if op == "shutdown" and eq["tipo"] != "proxmox" and not apagador(eq["id"]):
+            continue   # sin apagador: se deja como está
+        msg, code = despertar(eq) if op == "wake" else apagar(eq, op, 45 if es_panel(eq) else 0)
+        (hechos if code < 300 else fallos).append(eq["nombre"] if code < 300 else msg)
+    if not hechos and fallos:
+        return {"error": "; ".join(fallos)}, 502
+    return {"ok": True, "message": (("Encendiendo: " if op == "wake" else "Apagando: ") + ", ".join(hechos)) if hechos else "Nada que hacer",
+            "fallos": fallos, "panel_se_apaga": op == "shutdown" and any(es_panel(e) and e["nombre"] in hechos for e in lista)}, 202
+
+
+def equipo_encendido(eq):
+    """¿Responde? Un puerto típico de su tipo o, si no, su MAC en la tabla ARP tras un datagrama."""
+    if eq["ip"]:
+        for puerto in EQUIPO_PUERTOS[eq["tipo"]]:
+            try:
+                with socket.create_connection((eq["ip"], puerto), timeout=0.6):
+                    return True
+            except ConnectionRefusedError:
+                return True   # rechazó: hay alguien en esa IP
+            except OSError:
+                continue
+    ip = eq["ip"] or arp_table().get(eq["mac"])
+    return bool(ip) and seen_on_lan(ip, eq["mac"])
+
+
+class EquiposMonitor(threading.Thread):
+    """Cada 20 s mira qué equipos están encendidos; cada 10 min (o al cambiar la lista) se la pasa al despertador."""
+    def __init__(self):
+        super().__init__(daemon=True)
+        self.wake, self.firma, self.sync_at = threading.Event(), None, 0.0
+
+    def run(self):
+        while True:
+            lista = equipos()
+            if lista:
+                with ThreadPoolExecutor(max_workers=8) as pool:
+                    for eq, on in zip(lista, pool.map(equipo_encendido, lista)):
+                        EQUIPOS_ESTADO[eq["id"]] = "encendido" if on else "apagado"
+            self.sincronizar(lista)
+            self.wake.wait(20)
+            self.wake.clear()
+
+    def sincronizar(self, lista):
+        rasp = despertador()
+        if not rasp or not rasp["token"]:
+            return
+        firma = json.dumps(lista, sort_keys=True)
+        if firma == self.firma and time.time() - self.sync_at < 600:
+            return
+        cuerpo = {"equipos": [{k: e[k] for k in ("id", "nombre", "mac", "ip", "tipo")} for e in lista],
+                  "panel": str(encendido_cfg().get("panel_url") or "https://panel.lan")}
+        if pedir_a(rasp["url"], "/equipos", rasp["token"], cuerpo)[0] == 200:
+            self.firma, self.sync_at = firma, time.time()
+
+
+def equipos_estado():
+    """Para /api/status: la lista con su estado. Sin tokens ni URLs de apagadores."""
+    propio, ahora, out = nodo_del_panel(), time.time(), []
+    for eq in equipos():
+        estado = EQUIPOS_ESTADO.get(eq["id"], "desconocido")
+        with POWER_LOCK:
+            op, at = POWER_PENDIENTE.get(eq["id"], (None, 0))
+            listo = {"wake": estado == "encendido" and ahora - at > 5, "shutdown": estado == "apagado",
+                     "reboot": estado == "encendido" and ahora - at > 90}.get(op, True)
+            if op and (listo or ahora - at > 300):
+                POWER_PENDIENTE.pop(eq["id"], None); op = None
+        if op:
+            estado = {"wake": "encendiendo", "shutdown": "apagando", "reboot": "reiniciando"}[op]
+        out.append({**eq, "estado": estado, "aloja_panel": eq["tipo"] == "proxmox" and eq["nodo"] == propio,
+                    "puede_apagar": eq["tipo"] == "proxmox" or apagador(eq["id"]) is not None})
+    rasp = despertador()
+    return out, {"despertador": rasp["url"] + "/" if rasp else None}
+
+
+EQUIPOS = EquiposMonitor()
+
+
+def buscar_equipos():
+    """Lo que hay encendido en la LAN y todavía no está en la lista: IP, MAC y un nombre probable."""
+    mine = local_ip()
+    if not mine:
+        return []
+    prefix = mine.rsplit(".", 1)[0]
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        for i in range(1, 255):
+            try:
+                sock.sendto(b"", (f"{prefix}.{i}", 9))
+            except OSError:
+                pass
+    time.sleep(1.5)
+    ya = {e["mac"] for e in equipos()}
+    tabla = {mac: ip for mac, ip in arp_table().items() if ip.startswith(prefix + ".") and ip != mine and mac not in ya}
+    px = next((i for i in INTEGRATIONS if i.key == "proxmox"), None)
+    nodos = {n.get("ip"): n.get("node") for n in ((px.snapshot().get("data") or {}).get("nodes") or [])} if px else {}
+    conocidos = {}
+    for c in read_config().get("checks") or []:
+        if isinstance(c, dict) and c.get("name"):
+            host = str(c.get("ip") or "").split(":")[0] or (str(c.get("url", ""))[6:].split(":")[0] if str(c.get("url", "")).startswith("tcp://") else "")
+            if host:
+                conocidos[host] = c["name"]
+    for dev in (read_config().get("network") or {}).get("devices") or []:
+        if isinstance(dev, dict) and dev.get("mac"):
+            conocidos[str(dev["mac"]).lower()] = dev.get("name")
+
+    def nombre(item):
+        mac, ip = item
+        if ip in nodos:
+            return nodos[ip]
+        if conocidos.get(mac) or conocidos.get(ip):
+            return conocidos.get(mac) or conocidos.get(ip)
+        try:
+            return socket.gethostbyaddr(ip)[0].split(".")[0]
+        except OSError:
+            return f"Equipo .{ip.rsplit('.', 1)[1]}"
+    items = sorted(tabla.items(), key=lambda x: tuple(int(p) for p in x[1].split(".")))[:60]
+    with ThreadPoolExecutor(max_workers=16) as pool:
+        nombres = list(pool.map(nombre, items))
+    return [{"mac": mac, "ip": ip, "nombre": str(n)[:40], "tipo": "proxmox" if ip in nodos else "otro", "nodo": nodos.get(ip)}
+            for (mac, ip), n in zip(items, nombres)]
+
+
 def snapshot():
     system, cpu_history = SAMPLER.snapshot()
     checks, last_run, running = CHECKS.snapshot()
@@ -2175,6 +2509,7 @@ def snapshot():
         "activity": STORE.activity(),
         **dict(zip(("pendientes", "pendientes_origen"), pendientes_estado())),
         "camaras": [{"id": k, "nombre": v["nombre"]} for k, v in camaras_directas().items()],   # T-92: sin URL ni clave
+        **dict(zip(("equipos", "encendido"), equipos_estado())),   # T-93
         "settings": {k: v for k, v in read_settings().items() if not k.startswith("_")},
     }
 
@@ -2893,6 +3228,10 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_avatar()
         if path == "/api/casa/camara":
             return self.handle_camera()
+        if path == "/api/equipos/buscar":
+            if self.headers.get("X-Panel") != "1":
+                return self.send_json({"error": "Cabecera X-Panel requerida"}, 403)
+            return self.send_json({"equipos": buscar_equipos()})
         if path in ("/api/yayen/pregunta", "/api/yayen/hermes"):   # «hermes»: ruta antigua, por si queda una pantalla sin recargar
             quien = cerebro()
             return self.send_json({"configured": quien is not None})
@@ -3062,7 +3401,7 @@ class Handler(SimpleHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             return self.send_json({"error": "Longitud inválida"}, 400)
-        if length < 1 or length > 4096:
+        if length < 1 or length > 16384:
             return self.send_json({"error": "Cuerpo inválido"}, 413)
         try:
             body = json.loads(self.rfile.read(length))
@@ -3074,7 +3413,7 @@ class Handler(SimpleHTTPRequestHandler):
         allowed = {"checkInterval", "manualRefreshSeconds", "requestPin", "brightness", "nightMode", "theme", "hideIPs", "recording",
                    "autoHome", "autoHomeMinutes", "nightDim", "nightFrom", "nightTo", "pollSeconds",
                    "retentionDays", "alertSound", "notificationChannel", "confirmRestart", "confirmShutdown", "newPin",
-                   "hiddenTabs", "haEntities", "silenced"}
+                   "hiddenTabs", "haEntities", "silenced", "equipos"}
         if set(patch) - allowed:
             return self.send_json({"error": "Ajuste desconocido"}, 400)
         security_keys = {"requestPin", "confirmRestart", "confirmShutdown", "newPin"}
@@ -3116,6 +3455,14 @@ class Handler(SimpleHTTPRequestHandler):
                     if until is not None and (isinstance(until, bool) or not isinstance(until, (int, float))): raise ValueError("silenced")
                     clean[key] = {"nombre": str(item.get("nombre") or key)[:80], "hasta": until, "desde": time.time()}
                 settings["silenced"] = clean
+            if "equipos" in patch:
+                lista = patch["equipos"]
+                if not isinstance(lista, list) or len(lista) > EQUIPOS_MAX: raise ValueError("equipos")
+                limpios = [limpiar_equipo(e) for e in lista]
+                if len({e["id"] for e in limpios}) != len(limpios) or len({e["mac"] for e in limpios}) != len(limpios):
+                    raise ValueError("hay dos equipos con el mismo nombre o la misma MAC")
+                settings["equipos"] = limpios
+                EQUIPOS.wake.set()
             if "haEntities" in patch:
                 ids = patch["haEntities"]
                 if not isinstance(ids, list) or len(ids) > 40 or not all(isinstance(t, str) and HA_ENTITY.match(t) for t in ids): raise ValueError("haEntities")
@@ -3199,6 +3546,10 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json({"error": "Desbloquea el panel con tu PIN"}, 401)
         if body.get("kind") == "events.clear":
             return self.clear_events(body)
+        if body.get("kind") in ("equipo.power", "equipos.todos"):
+            respuesta, code = accion_energia(body)
+            EQUIPOS.wake.set()
+            return self.send_json(respuesta, code)
         if body.get("kind") != "proxmox.power":
             return self.send_json({"error": "Acción no permitida"}, 400)
         op = body.get("op")
@@ -3329,6 +3680,7 @@ def main():
     host, port = env("HOST", "0.0.0.0"), int(env("PORT", "8080"))
     SAMPLER.start()
     CHECKS.start()
+    EQUIPOS.start()
     for integration in INTEGRATIONS:
         integration.start()
     server = ThreadingHTTPServer((host, port), Handler)

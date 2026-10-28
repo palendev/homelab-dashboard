@@ -117,6 +117,10 @@ Hace `git pull`, copia al CT y reinstala. **`config.lab.json` del repo se instal
 
 El vault de la PC se copia al CT con Syncthing: `bash deploy/lxc/obsidian-syncthing.sh 111` y los pasos de [OBSIDIAN.md](OBSIDIAN.md).
 
+## Encender y apagar equipos
+
+Wake-on-LAN desde la Raspberry y apagado desde el panel: [ENERGIA.md](ENERGIA.md).
+
 ## HTTPS local: https://panel.lan
 
 El micrófono de Yayen **solo funciona en un origen seguro**: en `http://192.168.1.30:8080` el navegador no lo abre. La
