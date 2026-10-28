@@ -127,7 +127,7 @@ detecta por separado qué tarjeta reproduce y cuál graba y las fija con un `asy
 
 ## Cerebro: Gemini (T-88)
 
-Lo que le preguntas manteniéndolo pulsado lo contesta **Gemini**, con la API gratis de Google AI Studio. Junto a la
+Desde T-91, **«Charlar» usa siempre Gemini**, y al mantener pulsado contesta primero Hermes, con Gemini de respaldo (`YAYEN_CEREBRO=gemini` lo invierte). Cuando contesta Gemini (API gratis de Google AI Studio), junto a la
 pregunta, el panel le manda un resumen del homelab: chequeos caídos o lentos, nodos y VMs de Proxmox, último backup,
 equipos de Casa, pendientes y suscriptores. Así puede contestar «¿cómo va sunny?» con datos de verdad.
 
@@ -160,6 +160,22 @@ GEMINI_API_KEY=      # https://aistudio.google.com/apikey → Create API key
 GEMINI_MODEL=        # vacío = gemini-flash-latest
 YAYEN_CEREBRO=auto   # auto · gemini · hermes
 ```
+
+## Charlar (T-91)
+
+Para hablar de cualquier cosa sin teclado: toca a Yayen y luego **«Charlar»** (arriba a la izquierda).
+
+1. Yayen saluda y se pone a escuchar. Habla y, cuando te calles, te contesta en voz alta con la cara que toque.
+2. Debajo te propone 3 ideas (por ejemplo «Otro chiste», «Dato curioso», «¿Qué tiempo hace?»). Tocar una es como decirla.
+3. Al terminar de hablar vuelve a escuchar solo, como en una llamada. Si no dices nada, espera a que toques «Hablar» o una idea.
+4. «Terminar», o tocar fuera, cierra la charla.
+
+Detalles:
+
+- La charla la contesta el modelo gratis (`GEMINI_API_KEY`), con su propia memoria: recuerda 6 turnos durante 15 minutos y no se mezcla con lo del homelab.
+- Puede buscar en Internet (clima, noticias, deportes).
+- Para cualquier cosa del rack, mantén pulsado a Yayen: eso va al agente del homelab (Hermes), y el modelo gratis solo contesta si Hermes falla.
+- En la mini PC, el micrófono necesita entrar por `https://panel.lan`. Si no hay micrófono, la charla funciona igual, solo con las ideas.
 
 ## Hermes
 

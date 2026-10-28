@@ -928,6 +928,8 @@ class FakeGemini(BaseHTTPRequestHandler):
         if "inline_data" in partes[0]:
             return responder(200, {"candidates": [{"content": {"parts": [{"text": "¿Cómo está el rack?"}]}}]})
         texto = partes[0]["text"]
+        if "modo charla" in body.get("systemInstruction", {}).get("parts", [{}])[0].get("text", ""):
+            return responder(200, {"candidates": [{"content": {"parts": [{"text": f"[risa] Soy Gemini y te cuento: {texto}\nIDEAS: Otro chiste | Dato curioso | **¿Qué tiempo hace?**"}]}}]})
         responder(200, {"candidates": [{"content": {"parts": [{"text": f"[alegre] **Todo bien**, me dijiste: {texto}"}]}}]})
 
     def log_message(self, *args):
@@ -1019,6 +1021,35 @@ class GeminiTests(unittest.TestCase):
         self.assertEqual((code, data), (200, {"text": "¿Cómo está el rack?"}))
         parte = FakeGemini.peticiones[-1][1]["contents"][0]["parts"][0]["inline_data"]
         self.assertEqual(parte, {"mime_type": "audio/webm", "data": "AAAA"})
+
+    def test_charla_con_ideas_y_memoria_propia(self):
+        """T-91: charlar va al modelo gratis aunque haya Hermes, y propone ideas tocables."""
+        code, data = self.post("/api/yayen/charla", {"text": ""})
+        self.assertEqual((code, len(data["ideas"]), data["configured"]), (200, 4, True))
+        with patch.object(server, "hermes_listo", lambda: True), patch.object(server, "ask_hermes", lambda t: "Hermes"):
+            code, data = self.post("/api/yayen/charla", {"text": "Cuéntame un chiste"})
+        self.assertEqual(code, 200)
+        self.assertEqual(data, {"reply": "Soy Yayen y te cuento: Cuéntame un chiste", "gesto": "risa",
+                                "ideas": ["Otro chiste", "Dato curioso", "¿Qué tiempo hace?"]})
+        self.assertIn("modo charla", FakeGemini.peticiones[-1][1]["systemInstruction"]["parts"][0]["text"])
+        self.post("/api/yayen/charla", {"text": "Otro chiste"})
+        self.assertEqual([c["role"] for c in FakeGemini.peticiones[-1][1]["contents"]], ["user", "model", "user"])
+        self.assertEqual(server.GEMINI_MEMORIA["turnos"], [])   # la charla no se mezcla con las preguntas del homelab
+
+    def test_mantener_pulsado_prefiere_hermes(self):
+        with patch.object(server, "hermes_listo", lambda: True), patch.object(server, "ask_hermes", lambda t: "Del rack"):
+            self.assertEqual(self.post("/api/yayen/pregunta", {"text": "¿Cómo va sunny?"})[1], {"reply": "Del rack", "gesto": None})
+        def falla(_):
+            raise server.VoiceError("Hermes está tardando demasiado")
+        with patch.object(server, "hermes_listo", lambda: True), patch.object(server, "ask_hermes", falla):
+            self.assertEqual(self.post("/api/yayen/pregunta", {"text": "Hola"})[1]["gesto"], "alegre")   # respaldo
+        self.assertEqual(FakeGemini.peticiones and len(FakeGemini.peticiones), 1)
+
+    def test_charla_sin_clave(self):
+        self.gemini("")
+        code, data = self.post("/api/yayen/charla", {"text": "Hola"})
+        self.assertEqual(code, 502)
+        self.assertNotIn("GEMINI", data["error"])
 
     def test_gesto_desconocido_y_contexto_sin_ips(self):
         self.assertEqual(server.separar_gesto("[bailando] Hola"), (None, "Hola"))

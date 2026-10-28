@@ -2638,13 +2638,16 @@ def hermes_listo():
 
 
 def cerebro():
-    """Quién contesta: «gemini» o «hermes» (o None si no hay ninguno)."""
+    """Quién contesta al mantener pulsado: «hermes» o «gemini» (o None si no hay ninguno).
+
+    T-91: el agente del homelab (Hermes) va primero, porque es el que sabe del rack y puede mirar; el modelo
+    gratis queda de respaldo y para «Charlar». Con YAYEN_CEREBRO=gemini, al revés."""
     g, hay_hermes = gemini_settings(), hermes_listo()
-    if g["cerebro"] == "hermes" and hay_hermes:
-        return "hermes"
-    if g["key"]:
+    if g["cerebro"] == "gemini" and g["key"]:
         return "gemini"
-    return "hermes" if hay_hermes else None
+    if hay_hermes:
+        return "hermes"
+    return "gemini" if g["key"] else None
 
 
 PROVEEDOR = re.compile(r"\b(?:Google\s+)?(?:Gemini|Hermes)(?:\s+[\d.]+)?(?:\s+(?:Flash|Pro|Agent|Lite|Ultra))*\b", re.I)
@@ -2677,7 +2680,7 @@ def mensaje_yayen(error):
 
 
 def ask_yayen(text):
-    """Pregunta de Jordan → {reply, via, gesto}. Gemini primero (si hay clave); Hermes de respaldo."""
+    """Pregunta de Jordan (mantener pulsado) → {reply, gesto}. Ver `cerebro()`: Hermes primero; el otro, de respaldo."""
     quien = cerebro()
     if quien is None:
         if hermes_settings()["url"]:
@@ -2691,8 +2694,76 @@ def ask_yayen(text):
             if not hermes_listo():
                 raise
             print(f"yayen: Gemini falló ({error}); pregunto a Hermes")
-    print("yayen: contesta el respaldo")
-    return {"reply": sin_proveedor(ask_hermes(text)), "gesto": None}
+        return {"reply": sin_proveedor(ask_hermes(text)), "gesto": None}
+    try:
+        return {"reply": sin_proveedor(ask_hermes(text)), "gesto": None}
+    except VoiceError as error:
+        if not gemini_settings()["key"]:
+            raise
+        print(f"yayen: Hermes falló ({error}); contesta Gemini")
+    reply, gesto = ask_gemini(gemini_settings(), text)
+    return {"reply": sin_proveedor(reply), "gesto": gesto}
+
+
+# ---------------- Charlar (T-91) ----------------
+# Conversación relajada con el modelo gratis, para la pantalla sin teclado: se habla por voz o se toca una de
+# las ideas que propone Yayen después de cada respuesta. Nada del homelab salvo una línea de ambiente.
+CHARLA_SYSTEM = (
+    IDENTIDAD_YAYEN + "Ahora estás en modo charla: relajado, simpático, con humor sano y sabor dominicano, como un pana que "
+    "vive en el rack. Hablas español. **Máximo 40 palabras**, frases cortas: te leen en voz alta. Nada de listas, "
+    "markdown ni emojis. Puedes buscar en Internet para el clima, noticias, deportes o datos. Si te piden algo del "
+    "homelab en detalle, di que para eso lo mantengan pulsado. "
+    "Formato EXACTO: empieza con tu gesto entre corchetes (uno de: " + ", ".join(GESTOS_YAYEN) + "), luego tu respuesta, "
+    "y en la última línea «IDEAS:» con 3 cosas cortas (2 a 4 palabras) que Jordan te podría decir después, separadas "
+    "por « | ». Ejemplo:\n[risa] ¿Sabes por qué el servidor fue al médico? ¡Tenía un virus!\nIDEAS: Otro chiste | Dato curioso | ¿Qué tiempo hace?")
+CHARLA_IDEAS = ["Cuéntame un chiste", "Un dato curioso", "¿Qué tiempo hace?", "¿Qué pasó hoy?", "Recomiéndame música",
+                "Una adivinanza", "Frase para hoy", "¿Qué cocino hoy?", "Juguemos a algo", "Un reto rápido",
+                "Cuéntame un cuento", "¿Cómo va la pelota?"]
+CHARLA_MEMORIA = {"at": 0.0, "turnos": []}
+
+
+def charla_ideas_base(n=4):
+    return [CHARLA_IDEAS[i] for i in sorted(secrets.SystemRandom().sample(range(len(CHARLA_IDEAS)), n))]
+
+
+def separar_ideas(texto):
+    """«…\nIDEAS: a | b | c» → (texto sin esa línea, [a, b, c])."""
+    m = re.search(r"\n?\s*IDEAS?\s*:\s*(.+?)\s*$", texto, re.I | re.S)
+    if not m:
+        return texto, []
+    ideas = [re.sub(r"[*_#`«»\"]+", "", x).strip(" .") for x in m.group(1).split("|")]
+    return texto[:m.start()].strip(), [sin_proveedor(x)[:40] for x in ideas if 1 < len(x) <= 40][:3]
+
+
+def charlar(text):
+    """Una vuelta de charla → {reply, gesto, ideas}. Sin el modelo gratis no hay charla (Hermes es para el homelab)."""
+    cfg = gemini_settings()
+    if not cfg["key"]:
+        raise VoiceError("Falta configurar la charla: GEMINI_API_KEY en secrets.env")
+    with GEMINI_LOCK:
+        if time.time() - CHARLA_MEMORIA["at"] > 900:
+            CHARLA_MEMORIA["turnos"] = []
+        previos = list(CHARLA_MEMORIA["turnos"])
+    o = ambiente_homelab()
+    ambiente = f"Ahora: {datetime.now(timezone(timedelta(hours=-4))).strftime('%A %d/%m/%Y %H:%M')} en República Dominicana. {o}"
+    contents = previos + [{"role": "user", "parts": [{"text": str(text)[:600]}]}]
+    respuesta = gemini_call(cfg, contents, CHARLA_SYSTEM + "\n\n" + ambiente, tokens=320)
+    cuerpo, ideas = separar_ideas(respuesta)
+    gesto, limpio = separar_gesto(cuerpo)
+    with GEMINI_LOCK:
+        CHARLA_MEMORIA["turnos"] = (previos + [contents[-1], {"role": "model", "parts": [{"text": respuesta}]}])[-12:]
+        CHARLA_MEMORIA["at"] = time.time()
+    return {"reply": sin_proveedor(limpio) or "Me quedé en blanco, jaja.", "gesto": gesto, "ideas": ideas or charla_ideas_base(3)}
+
+
+def ambiente_homelab():
+    """Una línea de ambiente sobre el homelab, para que Yayen pueda comentarlo de pasada."""
+    try:
+        checks = [c for c in CHECKS.snapshot()[0] if not c.get("hidden")]
+    except Exception:   # noqa: BLE001 — la charla no debe caerse por esto
+        return ""
+    malos = sum(1 for c in checks if c.get("status") != "up")
+    return "En el homelab todo está en verde." if not malos else f"En el homelab hay {malos} servicio{'s' if malos > 1 else ''} con problemas (no entres en detalle)."
 
 
 def ask_hermes(text):
@@ -2825,6 +2896,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self.handle_casa()
         if path in ("/api/unlock", "/api/action", "/api/lock"):
             return self.handle_panel_action(path)
+        if path == "/api/yayen/charla":
+            return self.handle_charla()
         if path in ("/api/yayen/voz", "/api/yayen/pregunta", "/api/yayen/hermes"):
             return self.handle_voice(hermes=path != "/api/yayen/voz")
         if path == "/api/yayen/escucha":
@@ -2888,6 +2961,21 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_json({"error": "Se esperaba un objeto JSON"}, 400)
             return None
         return cuerpo
+
+    def handle_charla(self):
+        """POST {"text"} → {"reply", "gesto", "ideas"}; {"text": ""} solo pide ideas para empezar. Solo desde el panel."""
+        cuerpo = self.leer_json(2048)
+        if cuerpo is None:
+            return
+        texto = cuerpo.get("text")
+        if not isinstance(texto, str):
+            return self.send_json({"error": "Se esperaba {\"text\": \"…\"}"}, 400)
+        if not texto.strip():
+            return self.send_json({"ideas": charla_ideas_base(4), "configured": bool(gemini_settings()["key"])})
+        try:
+            return self.send_json(charlar(texto))
+        except VoiceError as error:
+            return self.send_json({"error": mensaje_yayen(error)}, 502)
 
     def handle_escucha(self):
         """POST {"audio": "data:audio/webm;base64,…"} → {"text": "lo que dijiste"}."""

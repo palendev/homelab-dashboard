@@ -2,6 +2,8 @@
    - En la tarjeta de estado: personaje con dos hojas y su globo, con la cara y el mensaje según Dash.overall().
    - Un toque: abre sus opciones en órbita y responde EN LOCAL con los datos de /api/status, en una nube
      blanca de pensamiento y en voz alta (voz del navegador o la voz propia del servidor).
+   - «Charlar» (T-91): conversación relajada solo con voz y toques: Yayen escucha, contesta en voz alta, propone
+     ideas para tocar y vuelve a escuchar solo, como una llamada. Sin teclado.
    - Mantener pulsado: hablarle a Yayen. Contesta el modelo que haya detrás (T-88) con el estado del homelab y
      elige el gesto. En pantalla y en voz nunca se nombra ese servicio: Yayen es el agente del homelab (T-90).
    - Modo ligero automático en equipos con poca RAM o pocos núcleos (la mini PC): Yayen sigue vivo a 12 fps,
@@ -55,6 +57,10 @@
     if (S.lector === 'buscando') return { gesto: 'curioso', accion: 'buscando' };
     if (S.lector === 'leyendo') return { gesto: 'contento', accion: 'leyendo' };
     if (S.lector === 'fin') return { gesto: 'alegre' };
+    if (S.charla === 'oyendo') return { gesto: 'escucha' };
+    if (S.charla === 'pensando') return { gesto: 'piensa' };
+    if (S.charla && hablando) return { gesto: S.gestoRespuesta || 'contento', accion: 'hablando' };
+    if (S.charla && S.gestoRespuesta) return { gesto: S.gestoRespuesta };
     if (hablando) return { gesto: 'contento', accion: 'hablando' };
     if (Dash.data?.summary?.checking) return { accion: 'buscando' };
     if (S.temp === 'think') return { gesto: 'piensa' };
@@ -324,6 +330,8 @@
     prev: svgIcon('<path d="M19 6 9 12l10 6zM5 6v12"/>'), next: svgIcon('<path d="m5 6 10 6-10 6zM19 6v12"/>'),
     pause: svgIcon('<path d="M8 5v14M16 5v14"/>'), play: svgIcon('<path d="m7 5 12 7-12 7z"/>'),
   };
+  const CHARLA_ICON = svgIcon('<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/><path d="M8.5 12h.01M12 12h.01M15.5 12h.01"/>');
+  const MIC_ICON = svgIcon('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>');
   const OPTS = [
     { id: 'check', label: 'Revisar todo', icon: I.refresh },
     { id: 'what', label: '¿Qué hay de nuevo?', icon: I.bell },
@@ -358,6 +366,17 @@
       <div class="yy yy-big yy-avatar" data-k="big" role="button" tabindex="0" aria-label="Yayen"></div>
       <div class="yy-opts">${OPTS.map((o, i) => `<button class="yy-opt ${i < 3 ? 'l' : i < 5 ? 'b' : 'r'}" type="button" data-opt="${o.id}"><i>${o.icon}<s></s></i><span>${o.label}</span></button>`).join('')}</div>
       <button class="yy-voice" type="button" data-k="voice" aria-pressed="true" aria-label="Voz de Yayen">${I.speaker}<span>Voz</span></button>
+      <button class="yy-charlar" type="button" data-k="charlar" aria-label="Charlar con Yayen">${CHARLA_ICON}<span>Charlar</span></button>
+      <section class="yy-charla" data-k="charla" aria-live="polite">
+        <div class="yy-charla-head"><span class="yy-news-src">${CHARLA_ICON}<span>Charla</span></span><span data-k="c-estado"></span><span class="yy-charla-nivel" aria-hidden="true"><i data-k="c-nivel"></i></span></div>
+        <span class="yy-charla-oido" data-k="c-oido"></span>
+        <p data-k="c-texto"></p>
+        <div class="yy-charla-ctl">
+          <button type="button" class="yy-charla-mic" data-c="mic" aria-label="Hablar">${MIC_ICON}<span>Hablar</span></button>
+          <div class="yy-charla-ideas" data-k="c-ideas"></div>
+          <button type="button" class="ghost" data-c="fin">Terminar</button>
+        </div>
+      </section>
       <section class="yy-news" data-k="news" aria-live="polite">
         <div class="yy-news-head"><span class="yy-news-src">${NEWS_ICON}<span>palen.dev</span></span><span data-k="n-meta"></span><span class="yy-news-dots" data-k="n-dots"></span></div>
         <h2 data-k="n-title"></h2>
@@ -382,6 +401,14 @@
     });
     ov.querySelector('.yy-opts').addEventListener('click', e => { const b = e.target.closest('[data-opt]'); if (b) act(b.dataset.opt); });
     q('news').addEventListener('click', e => { e.stopPropagation(); const b = e.target.closest('[data-news]'); if (b) lector[b.dataset.news](); });
+    q('charlar').addEventListener('click', e => { e.stopPropagation(); charla.abrir(); });
+    q('charla').addEventListener('click', e => {
+      e.stopPropagation(); touchIdle();
+      const idea = e.target.closest('[data-idea]'), b = e.target.closest('[data-c]');
+      if (idea) return charla.enviar(idea.dataset.idea);
+      if (b?.dataset.c === 'mic') return charla.microfono();
+      if (b?.dataset.c === 'fin') return close();
+    });
     q('ask').addEventListener('submit', e => { e.preventDefault(); enviarPregunta(); });
     ov.querySelector('.yy-cloud').addEventListener('click', e => {
       if (e.target.closest('.yy-ask')) return; const go = S.target; close(); if (go) Dash.go(...go); });
@@ -438,7 +465,7 @@
     S.temp = 'happy'; paint(); bump('hop'); bump('flap');
     const o = Dash.data ? Dash.overall(Dash.data) : null;
     say({ t: pick(['¿Qué necesitas, Jordan?', 'Dime, Jordan.', '¿En qué te ayudo?']),
-      p: o && o.level === 'error' ? 'Hay algo caído; pregúntame qué hay de nuevo.' : 'Toca una opción, o mantenme pulsado y háblame.' }, false);
+      p: o && o.level === 'error' ? 'Hay algo caído; pregúntame qué hay de nuevo.' : 'Toca una opción o «Charlar». Para el homelab, mantenme pulsado.' }, false);
     later(() => { S.temp = null; paint(); }, 1300);
   }
   function close() {
@@ -448,6 +475,7 @@
     if (oyendo) oyendo.cancelar();
     ov.classList.remove('oyendo');
     lector.apagar();
+    charla.apagar();
     stopVoice();
     ov.classList.remove('on', 'answer', 'thinking', 'agente', 'linked');
     ov.setAttribute('aria-hidden', 'true');
@@ -557,6 +585,105 @@
     S.temp = 'think'; paint(); cloud(true, true); say({ t: pick(['Déjame ver', 'Un segundo', 'A ver']), p: '' }, false);
     later(() => { S.temp = null; cloud(true); const r = then(); if (r) { say(r); if (r.face) { S.temp = r.face === 'happy' ? 'happy' : null; if (r.face === 'happy') { bump('hop'); setTimeout(() => { S.temp = null; paint(); }, 1400); } } } paint(); }, ms);
   }
+
+  /* ---------- charla (T-91) ----------
+     Pensado para la pantalla del rack, sin teclado: Yayen saluda y se pone a escuchar; cuando te callas,
+     contesta en voz alta con su gesto y te propone ideas para tocar; al terminar de hablar vuelve a escuchar
+     solo, como en una llamada. Si no dices nada, se queda esperando un toque (micrófono o idea). Sin
+     micrófono (falta HTTPS en la mini PC) funciona igual, solo con las ideas. POST /api/yayen/charla. */
+  const charla = {
+    turno: 0,
+    q(k) { return ov.querySelector(`[data-k="${k}"]`); },
+    estado(nombre, texto) {
+      S.charla = nombre;
+      ov.classList.toggle('charla-oyendo', nombre === 'oyendo');
+      this.q('c-estado').textContent = texto;
+      const mic = ov.querySelector('[data-c="mic"]');
+      mic.hidden = !puedeOir();
+      mic.classList.toggle('on', nombre === 'oyendo');
+      mic.querySelector('span').textContent = nombre === 'oyendo' ? 'Listo' : 'Hablar';
+      paint();
+    },
+    ideas(lista) {
+      this.q('c-ideas').innerHTML = (lista || []).slice(0, puedeOir() ? 3 : 4)
+        .map(x => `<button type="button" data-idea="${esc(x)}">${esc(x)}</button>`).join('');
+    },
+    async abrir() {
+      lector.apagar(); stopVoice(); touchIdle();
+      S.agente = false; S.gestoRespuesta = 'alegre'; this.turno++;
+      ov.classList.remove('agente'); ov.classList.add('charla'); cloud(false); layout();
+      this.q('c-oido').textContent = '';
+      this.q('c-texto').textContent = '¡Vamos a charlar! Dime lo que quieras, o toca una idea.';
+      this.ideas([]); this.estado('espera', '');
+      bump('flap');
+      let datos = {};
+      try { datos = await (await fetch('/api/yayen/charla', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Panel': '1' }, body: '{"text":""}' })).json(); }
+      catch (_) { /* sin servidor */ }
+      if (S.charla == null) return;
+      if (datos.configured === false) {
+        this.q('c-texto').textContent = 'Para charlar me falta terminar de configurarme en el panel.';
+        S.gestoRespuesta = 'triste'; return this.estado('espera', '');
+      }
+      this.ideas(datos.ideas);
+      const t = this.turno;
+      speak('¡Vamos a charlar! Dime lo que quieras.', () => { if (t === this.turno && S.charla === 'espera') this.escuchar(); });
+    },
+    microfono() {
+      if (oyendo) return oyendo.parar();             // ya escucha: un toque manda lo dicho
+      stopVoice(); this.escuchar();
+    },
+    async escuchar() {
+      if (!puedeOir()) return this.estado('espera', 'Toca una idea');
+      const t = ++this.turno;
+      touchIdle();
+      this.estado('oyendo', 'Te escucho…');
+      const barra = this.q('c-nivel');
+      let audio = null;
+      try { audio = await grabar(n => barra.style.setProperty('--n', Math.min(1, n * 12).toFixed(2))); }
+      catch (error) { if (t === this.turno) this.estado('espera', error?.name === 'NotAllowedError' ? 'Sin permiso para el micrófono: toca una idea' : 'Toca una idea'); return; }
+      if (t !== this.turno || S.charla == null) return;
+      if (!audio) return this.estado('espera', 'Toca «Hablar» o una idea');   // no dijiste nada: espera un toque
+      this.estado('pensando', 'Te entendí, dame un segundo…');
+      try {
+        const r = await fetch('/api/yayen/escucha', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Panel': '1' },
+          body: JSON.stringify({ audio: await comoDataURL(audio), mime: audio.type }) });
+        const data = await r.json().catch(() => ({}));
+        if (t !== this.turno) return;
+        if (!r.ok || !data.text) { S.gestoRespuesta = 'confundido'; this.q('c-texto').textContent = data.error || 'No te entendí; prueba otra vez.'; return this.estado('espera', 'Toca «Hablar» o una idea'); }
+        this.enviar(data.text);
+      } catch (_) { if (t === this.turno) this.estado('espera', 'No me llega el panel'); }
+    },
+    async enviar(texto) {
+      if (oyendo) oyendo.cancelar();
+      stopVoice(); touchIdle();
+      const t = ++this.turno;
+      this.q('c-oido').textContent = `«${texto}»`;
+      this.estado('pensando', 'Pensando…');
+      let data = {}, ok = false;
+      try {
+        const r = await fetch('/api/yayen/charla', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Panel': '1' }, body: JSON.stringify({ text: texto }) });
+        data = await r.json().catch(() => ({})); ok = r.ok;
+      } catch (_) { data = { error: 'No me llega el panel ahora mismo.' }; }
+      if (t !== this.turno || S.charla == null) return;
+      S.gestoRespuesta = ok ? data.gesto || 'contento' : 'triste';
+      this.q('c-texto').textContent = ok ? data.reply : data.error || 'No pude pensar eso.';
+      if (ok) this.ideas(data.ideas);
+      if (ok && data.gesto === 'risa') bump('hop');
+      this.estado('hablando', '');
+      touchIdle();
+      speak(ok ? data.reply : this.q('c-texto').textContent, () => {
+        if (t !== this.turno || S.charla == null) return;
+        this.estado('espera', '');
+        if (ok) this.escuchar();                       // manos libres: vuelve a escuchar solo
+      });
+    },
+    apagar() {
+      if (S.charla == null) return;
+      this.turno++; S.charla = null; S.gestoRespuesta = null;
+      if (oyendo) oyendo.cancelar();
+      ov.classList.remove('charla', 'charla-oyendo');
+    },
+  };
 
   function act(id) {
     touchIdle();
