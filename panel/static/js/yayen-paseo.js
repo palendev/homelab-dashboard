@@ -68,11 +68,11 @@
 
   /* Sitios donde merece la pena pararse: tarjetas y chips de la pestaña que se ve. */
   function sitios() {
-    const panel = document.querySelector('.tab.on, .tab[style*="block"]') || document;
+    const panel = document.querySelector('.view.active') || document;
     const lista = [...panel.querySelectorAll('.card, .tile, .chip')]
       .filter(n => {
         const r = n.getBoundingClientRect();
-        return r.width > 90 && r.height > 40 && r.top > 40 && r.bottom < innerHeight - 4 && r.left >= 0;
+        return r.width > 90 && r.height > 40 && r.top > 40 && r.bottom < alto() - 4 && r.left >= 0;
       });
     return lista;
   }
@@ -156,6 +156,7 @@
     if (!visible()) { capa.classList.remove('on'); return; }
     capa.classList.add('on');
 
+    if (!ancho()) return;                    // sin diseño todavía
     if (!S.destino && ahora > S.hasta) siguiente();
 
     if (S.destino) {
@@ -182,13 +183,22 @@
   }
 
   /* ---------- arranque y cortesías ---------- */
+  const ancho = () => document.documentElement.clientWidth || innerWidth || 0;
+  const alto = () => document.documentElement.clientHeight || innerHeight || 0;
+
   function colocar() {
-    S.x = innerWidth / 2 - TAM / 2;
-    S.y = innerHeight - TAM - 40;
+    const w = ancho(), h = alto();
+    if (!w || !h) return false;              // todavía sin diseño: se reintenta
+    S.x = w / 2 - TAM / 2;
+    S.y = h - TAM - 40;
     S.destino = null;
     S.hasta = performance.now() + 1200;
+    return true;
   }
-  colocar();
+  if (!colocar()) {                          // la pantalla aún no mide nada; espera a que mida
+    const reintento = setInterval(() => { if (colocar()) clearInterval(reintento); }, 400);
+    setTimeout(() => clearInterval(reintento), 15000);
+  }
   addEventListener('resize', colocar);
   Dash.on?.('tab-shown', () => { S.destino = null; S.hasta = performance.now() + 900; });
   document.addEventListener('visibilitychange', () => { ultimo = performance.now(); });
