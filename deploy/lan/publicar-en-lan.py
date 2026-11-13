@@ -101,8 +101,26 @@ def main():
     print("  entrado en NPM")
 
     cod, certs = pide(f"{NPM}/api/nginx/certificates", token=token)
-    mio = next((c for c in (certs if isinstance(certs, list) else [])
-                if c.get("nice_name") == f"*.{dominio} (JMTS HomeLab CA)"), None)
+    lista = certs if isinstance(certs, list) else []
+
+    def cubre(c):
+        """¿Este certificado vale para el nombre pedido? Acepta el comodín de un nivel."""
+        for d in (c.get("domain_names") or []):
+            d = d.lower()
+            if d == nombre:
+                return True
+            if d.startswith("*.") and nombre.endswith(d[1:]) and nombre.count(".") == d.count("."):
+                return True
+        return False
+
+    ya_valido = next((c for c in lista if cubre(c)), None)
+    if ya_valido:
+        cert_id = ya_valido["id"]
+        print(f"  reutilizo el certificado que ya tienes: «{ya_valido.get('nice_name')}»"
+              f" ({', '.join(ya_valido.get('domain_names') or [])}) · id {cert_id}")
+        return publicar(token, cert_id, nombre, host, puerto)
+
+    mio = next((c for c in lista if c.get("nice_name") == f"*.{dominio} (JMTS HomeLab CA)"), None)
     if mio:
         cert_id = mio["id"]
     else:
@@ -122,6 +140,10 @@ def main():
                              capture_output=True, text=True).stdout.strip().splitlines()[-1].strip()
     print(f"  certificado subido (id {cert_id}) · {nombres}")
 
+    return publicar(token, cert_id, nombre, host, puerto)
+
+
+def publicar(token, cert_id, nombre, host, puerto):
     cod, hosts = pide(f"{NPM}/api/nginx/proxy-hosts", token=token)
     ya = next((h for h in (hosts if isinstance(hosts, list) else []) if nombre in (h.get("domain_names") or [])), None)
     ajustes = {
