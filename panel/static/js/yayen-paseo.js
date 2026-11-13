@@ -225,6 +225,11 @@
   document.addEventListener('visibilitychange', () => { ultimo = performance.now(); });
   rafId = setInterval(bucle, LIGERO() ? 66 : 33);     // 15 fps en la mini PC, 30 en lo demás
 
+  /* Se le puede tocar aunque la capa no capture toques: solo él, y abre su menú de siempre. */
+  sitio.style.pointerEvents = 'auto';
+  sitio.style.cursor = 'pointer';
+  sitio.addEventListener('click', () => Dash.yayen?.open?.(false));
+
   /* Para poder apagarlo desde Ajustes o la consola sin recargar. */
   Dash.yayenPaseo = {
     parar() { S.pausado = true; capa.classList.remove('on'); },
