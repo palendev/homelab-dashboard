@@ -206,6 +206,28 @@
   const ancho = () => document.documentElement.clientWidth || innerWidth || 0;
   const alto = () => document.documentElement.clientHeight || innerHeight || 0;
 
+  /* Yayen es uno solo: el de la tarjeta de Inicio se apea de su sitio y a partir de ahí vive en la
+     pantalla. Se arranca justo donde estaba posado para que se lea como que baja de ahí. */
+  function percha() {
+    const n = document.querySelector('.yy-hero .yy-avatar, .yy-hero .yy');
+    if (!n) return null;
+    const r = n.getBoundingClientRect();
+    return r.width ? { x: r.left + r.width / 2 - TAM / 2, y: r.top } : null;
+  }
+
+  let apeado = false;
+  function apearse() {
+    apeado = true;
+    document.body.classList.add('yy-paseo-on');     // la tarjeta se queda sin su muñeco
+    const p = percha();
+    if (p) { S.x = p.x; S.y = p.y; }
+    capa.classList.add('on');
+    sitio.classList.add('bajando');
+    setTimeout(() => sitio.classList.remove('bajando'), 900);
+    S.destino = null;
+    S.hasta = performance.now() + 1100;             // un momento de pie antes de echar a andar
+  }
+
   function colocar() {
     const w = ancho(), h = alto();
     if (!w || !h) return false;              // todavía sin diseño: se reintenta
@@ -220,7 +242,10 @@
     const reintento = setInterval(() => { if (colocar()) clearInterval(reintento); }, 400);
     setTimeout(() => clearInterval(reintento), 15000);
   }
-  addEventListener('resize', colocar);
+  addEventListener('resize', () => { calibrar(); colocar(); });
+  // Se apea en cuanto Inicio esté pintado; si no aparece la tarjeta, sale igual por su cuenta.
+  setTimeout(() => { if (!apeado && percha()) apearse(); }, 1500);
+  setTimeout(() => { if (!apeado) apearse(); }, 4000);
   Dash.on?.('tab-shown', () => { S.destino = null; S.hasta = performance.now() + 900; });
   document.addEventListener('visibilitychange', () => { ultimo = performance.now(); });
   rafId = setInterval(bucle, LIGERO() ? 66 : 33);     // 15 fps en la mini PC, 30 en lo demás

@@ -1111,3 +1111,11 @@ body.narrow .en-hoja{grid-template-columns:1fr}
 body.yy-lite .yy-paseo-pos{transition:none}
 body.yy-lite .yy-paseo-yy.anda{animation:none}
 body.yy-lite .yy-señalado{animation:none}
+
+/* Un solo Yayen: con el paseante en marcha, la tarjeta de Inicio se queda sin su muñeco (se guarda
+   el hueco para que no salte el diseño) y lo que dice sigue en su globo. */
+body.yy-paseo-on .yy-hero .yy-wrap{visibility:hidden}
+/* El salto de bajarse de la tarjeta. */
+.yy-paseo-pos.bajando{animation:yy-apearse .9s cubic-bezier(.3,1.3,.5,1)}
+@keyframes yy-apearse{0%{translate:0 -6px;rotate:-6deg}45%{translate:0 -16px;rotate:4deg}100%{translate:0 0;rotate:0deg}}
+body.yy-lite .yy-paseo-pos.bajando{animation:none}
