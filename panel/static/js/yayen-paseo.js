@@ -149,8 +149,11 @@
     irA(alguno(puntos), alguno(['barrer', 'revisar', 'revisar', 'descansar']));
   }
 
-  function bucle(ahora) {
-    rafId = requestAnimationFrame(bucle);
+  /* Temporizador propio en vez de requestAnimationFrame: hay navegadores que lo congelan en estados
+     en los que la página sigue a la vista, y entonces Yayen se quedaba tieso. El ahorro de CPU lo da
+     `visible()`, que ya duerme el paseo cuando la pestaña no se ve o el menú está abierto. */
+  function bucle() {
+    const ahora = performance.now();
     const dt = Math.min((ahora - ultimo) / 1000, 0.1);
     ultimo = ahora;
     if (!visible()) { capa.classList.remove('on'); return; }
@@ -202,7 +205,7 @@
   addEventListener('resize', colocar);
   Dash.on?.('tab-shown', () => { S.destino = null; S.hasta = performance.now() + 900; });
   document.addEventListener('visibilitychange', () => { ultimo = performance.now(); });
-  rafId = requestAnimationFrame(bucle);
+  rafId = setInterval(bucle, LIGERO() ? 66 : 33);     // 15 fps en la mini PC, 30 en lo demás
 
   /* Para poder apagarlo desde Ajustes o la consola sin recargar. */
   Dash.yayenPaseo = {
