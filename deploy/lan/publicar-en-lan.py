@@ -81,12 +81,9 @@ def main():
 
     cert = CASA / f"{dominio}.crt"
     clave = CASA / f"{dominio}.key"
-    if not cert.exists() or not clave.exists():
-        raise SystemExit(f"No encuentro el certificado de *.{dominio} en {CASA}.\n"
-                         f"Créalo antes:  bash deploy/lan/crear-ca.sh")
 
     print(f"» {nombre}  →  http://{host}:{puerto}")
-    print(f"  proxy: {NPM} · dns: {', '.join(ADGUARD)} · certificado: {cert}")
+    print(f"  proxy: {NPM} · dns: {', '.join(ADGUARD)}")
 
     # --- Nginx Proxy Manager ---
     correo = input("Usuario (correo) de Nginx Proxy Manager: ").strip()
@@ -119,6 +116,13 @@ def main():
         print(f"  reutilizo el certificado que ya tienes: «{ya_valido.get('nice_name')}»"
               f" ({', '.join(ya_valido.get('domain_names') or [])}) · id {cert_id}")
         return publicar(token, cert_id, nombre, host, puerto)
+
+    if not cert.exists() or not clave.exists():
+        raise SystemExit(f"NPM no tiene ningún certificado que cubra {nombre}, y tampoco encuentro uno\n"
+                         f"  propio en {CASA}. Dos salidas:\n"
+                         f"   · usa un nombre cubierto por un certificado que ya tengas, o\n"
+                         f"   · crea el tuyo:  NOMBRES=\"{nombre}\" bash deploy/lan/crear-ca.sh")
+    print(f"  no hay certificado que cubra {nombre}; subo el propio: {cert}")
 
     mio = next((c for c in lista if c.get("nice_name") == f"*.{dominio} (JMTS HomeLab CA)"), None)
     if mio:
