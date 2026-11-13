@@ -26,9 +26,14 @@
   const capa = document.createElement('div');
   capa.className = 'yy-paseo';
   capa.setAttribute('aria-hidden', 'true');
+  // Dos elementos a propósito: el de dentro es del personaje (la librería le pone estilos suyos) y el
+  // de fuera es el que muevo yo. Mezclarlos hacía que el transform del paseo no llegara nunca.
+  const sitio = document.createElement('div');
+  sitio.className = 'yy-paseo-pos';
   const cuerpo = document.createElement('div');
   cuerpo.className = 'yy-paseo-yy';
-  capa.appendChild(cuerpo);
+  sitio.appendChild(cuerpo);
+  capa.appendChild(sitio);
   document.body.appendChild(capa);
 
   const yy = YayenVivo.crear(cuerpo, { vida: true, seguir: false, interactivo: false, logo: false, encuadre: 'cerca' });
@@ -71,8 +76,8 @@
     const panel = document.querySelector('.view.active') || document;
     const lista = [...panel.querySelectorAll('.card, .tile, .chip')]
       .filter(n => {
-        const z = zoom(), r = n.getBoundingClientRect();
-        return r.width / z > 90 && r.height / z > 40 && r.top / z > 40 && r.bottom / z < alto() - 4 && r.left >= 0;
+        const r = n.getBoundingClientRect();
+        return r.width > 90 && r.height > 40 && r.top > 40 && r.bottom < alto() - 4 && r.left >= 0;
       });
     return lista;
   }
@@ -86,8 +91,8 @@
 
   function irA(nodo, tarea) {
     if (!nodo) return;
-    const z = zoom(), r = nodo.getBoundingClientRect();   // viene en píxeles ya escalados
-    S.destino = { x: (r.left + r.width / 2) / z - TAM / 2, y: r.bottom / z - TAM + SUELO, nodo };
+    const r = nodo.getBoundingClientRect();               // píxeles reales de pantalla
+    S.destino = { x: r.left + r.width / 2 - TAM / 2, y: r.bottom - TAM + SUELO, nodo };
     S.tarea = tarea;
   }
 
@@ -181,14 +186,25 @@
       cuerpo.classList.remove('anda');
     }
     const brinco = cuerpo.classList.contains('anda') ? Math.abs(Math.sin(ahora / 150)) * 5 : 0;
-    capa.style.setProperty('--x', `${Math.round(S.x)}px`);
-    capa.style.setProperty('--y', `${Math.round(S.y - brinco)}px`);
+    sitio.style.transform = `translate(${(S.x / factor).toFixed(1)}px, ${((S.y - brinco) / factor).toFixed(1)}px)`;
   }
 
   /* ---------- arranque y cortesías ---------- */
-  const zoom = () => parseFloat(document.body.style.zoom) || parseFloat(getComputedStyle(document.body).zoom) || 1;
-  const ancho = () => (document.documentElement.clientWidth || innerWidth || 0) / zoom();
-  const alto = () => (document.documentElement.clientHeight || innerHeight || 0) / zoom();
+  /* El panel escala el body con zoom y eso descuadra cualquier cuenta a mano. En vez de suponer cómo
+     se comporta, se mide una vez: se mueve el envoltorio una distancia conocida y se ve cuánto se
+     desplazó de verdad en pantalla. Ese factor sirve para todo lo demás. */
+  let factor = 1;
+  function calibrar() {
+    const antes = sitio.getBoundingClientRect().left;
+    sitio.style.transform = 'translate(100px, 0px)';
+    const despues = sitio.getBoundingClientRect().left;
+    sitio.style.transform = '';
+    const f = (despues - antes) / 100;
+    if (f > 0.05 && f < 4) factor = f;
+    return factor;
+  }
+  const ancho = () => document.documentElement.clientWidth || innerWidth || 0;
+  const alto = () => document.documentElement.clientHeight || innerHeight || 0;
 
   function colocar() {
     const w = ancho(), h = alto();
@@ -199,6 +215,7 @@
     S.hasta = performance.now() + 1200;
     return true;
   }
+  calibrar();
   if (!colocar()) {                          // la pantalla aún no mide nada; espera a que mida
     const reintento = setInterval(() => { if (colocar()) clearInterval(reintento); }, 400);
     setTimeout(() => clearInterval(reintento), 15000);

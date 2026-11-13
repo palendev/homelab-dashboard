@@ -1095,9 +1095,8 @@ body.narrow .en-hoja{grid-template-columns:1fr}
    tarjetas y arregla lo que ve. Se aparta solo cuando se abre su menú. */
 .yy-paseo{position:fixed;inset:0;z-index:40;pointer-events:none;opacity:0;transition:opacity .35s ease}
 .yy-paseo.on{opacity:1}
-.yy-paseo-yy{position:absolute;width:92px;height:92px;left:0;top:0;
-  transform:translate3d(var(--x,0),var(--y,0),0) scaleX(var(--lado,1));
-  transition:transform .09s linear;will-change:transform}
+.yy-paseo-pos{position:absolute;left:0;top:0;will-change:transform}
+.yy-paseo-yy{width:92px;height:92px;transform:scaleX(var(--lado,1))}
 .yy-paseo-yy.anda{animation:yy-anda .42s ease-in-out infinite}
 @keyframes yy-anda{0%,100%{rotate:-2.5deg}50%{rotate:2.5deg}}
 
@@ -1109,6 +1108,6 @@ body.narrow .en-hoja{grid-template-columns:1fr}
 @keyframes yy-senalado{0%,100%{outline-color:#ffb02066}50%{outline-color:#ffb020}}
 
 /* En la mini PC: sin brinco, sin balanceo y más discreto. */
-body.yy-lite .yy-paseo-yy{transition:none}
+body.yy-lite .yy-paseo-pos{transition:none}
 body.yy-lite .yy-paseo-yy.anda{animation:none}
 body.yy-lite .yy-señalado{animation:none}
