@@ -1,0 +1,203 @@
+/* Yayen ambulante (T-101): el personaje deja de estar clavado en un hueco y vive en toda la pantalla.
+   Camina, se para en las tarjetas, endereza lo que encuentra torcido, barre, señala lo que falla y
+   descansa cuando no hay nada que hacer.
+
+   Va en archivo aparte a propósito: `yayen.js` lo toca Codex a menudo, y aquí solo se usa su API
+   pública (`Dash.yayen`) y la librería del personaje (`YayenVivo`), sin tocar sus interioridades.
+
+   Reglas que se respetan:
+   - No estorba al táctil: la capa es `pointer-events: none`.
+   - Se aparta cuando se abre el menú de Yayen, y se duerme si la pestaña no está a la vista.
+   - En modo ligero (la mini PC) pasea más despacio, sin efectos y sin tareas de adorno. */
+(function () {
+  'use strict';
+  if (!window.Dash || !window.YayenVivo) return;
+
+  const LIGERO = () => document.body.classList.contains('yy-lite');
+  const TAM = 92;                       // lado del personaje, en píxeles
+  const SUELO = 18;                     // cuánto se separa del borde inferior de la tarjeta
+  const PASO = { normal: 130, ligero: 80 };   // píxeles por segundo
+  const ESPERA = { min: 2600, max: 6000 };    // cuánto dura cada parada
+
+  const azar = (a, b) => a + Math.random() * (b - a);
+  const alguno = lista => lista[Math.floor(Math.random() * lista.length)];
+
+  /* ---------- la capa donde vive ---------- */
+  const capa = document.createElement('div');
+  capa.className = 'yy-paseo';
+  capa.setAttribute('aria-hidden', 'true');
+  const cuerpo = document.createElement('div');
+  cuerpo.className = 'yy-paseo-yy';
+  capa.appendChild(cuerpo);
+  document.body.appendChild(capa);
+
+  const yy = YayenVivo.crear(cuerpo, { vida: true, seguir: false, interactivo: false, logo: false, encuadre: 'cerca' });
+
+  /* ---------- una escoba, para que barrer se vea ---------- */
+  const SVG = 'http://www.w3.org/2000/svg';
+  const el = (tipo, attrs, padre) => {
+    const n = document.createElementNS(SVG, tipo);
+    for (const k in attrs) n.setAttribute(k, attrs[k]);
+    if (padre) padre.appendChild(n);
+    return n;
+  };
+  YayenVivo.registrarAccion('barriendo', {
+    nombre: 'Barriendo',
+    pose: { pitch: .3, gy: .55, armR: 34, armL: -10, smile: .45, lidL: .1, lidR: .1 },
+    montar(c) {
+      const g = el('g', { transform: 'translate(132 146)' }, c.props);
+      el('rect', { x: -2, y: -46, width: 4, height: 52, rx: 2, fill: '#8a6a44' }, g);        // palo
+      const cepillo = el('g', {}, g);
+      el('path', { d: 'M-13 4H13L17 22H-17Z', fill: '#c9a227', stroke: '#8a6a44', 'stroke-width': 1.2 }, cepillo);
+      for (let i = -3; i <= 3; i++) el('line', { x1: i * 4, y1: 6, x2: i * 4.8, y2: 22, stroke: '#e0bd45', 'stroke-width': 1.1 }, cepillo);
+      return (t) => { g.setAttribute('transform', `translate(132 146) rotate(${Math.sin(t / 180) * 16})`); };
+    },
+  });
+
+  /* Gestos nuevos: son solo números de la pose, no hace falta dibujar nada. */
+  YayenVivo.registrarGesto('ordenando', { nombre: 'Ordenando', pitch: -.1, armR: -46, armL: -8, brow: .5, smile: .5, lidL: .18, lidR: .18 });
+  YayenVivo.registrarGesto('señalando', { nombre: 'Señalando', armR: -62, yaw: .2, gx: .6, brow: .6, bA: -6, smile: .2 });
+
+  /* ---------- estado del paseo ---------- */
+  const S = { x: 0, y: 0, destino: null, tarea: null, hasta: 0, mirando: null, pausado: false };
+  let ultimo = performance.now(), rafId = null;
+
+  function visible() {
+    return !document.hidden && !document.querySelector('.yy-ov.on') && !S.pausado;
+  }
+
+  /* Sitios donde merece la pena pararse: tarjetas y chips de la pestaña que se ve. */
+  function sitios() {
+    const panel = document.querySelector('.tab.on, .tab[style*="block"]') || document;
+    const lista = [...panel.querySelectorAll('.card, .tile, .chip')]
+      .filter(n => {
+        const r = n.getBoundingClientRect();
+        return r.width > 90 && r.height > 40 && r.top > 40 && r.bottom < innerHeight - 4 && r.left >= 0;
+      });
+    return lista;
+  }
+
+  /* Lo que de verdad está mal, para que lo que hace signifique algo. */
+  function loQueFalla() {
+    return [...document.querySelectorAll('.dot.error, .card.error, .chip.error, [data-estado="error"]')]
+      .map(n => n.closest('.card, .chip, .tile') || n)
+      .filter(n => n.getBoundingClientRect().width > 0)[0] || null;
+  }
+
+  function irA(nodo, tarea) {
+    if (!nodo) return;
+    const r = nodo.getBoundingClientRect();
+    S.destino = { x: r.left + r.width / 2 - TAM / 2, y: r.bottom - TAM + SUELO, nodo };
+    S.tarea = tarea;
+  }
+
+  /* ---------- las tareas ---------- */
+  const TAREAS = {
+    enderezar(nodo) {
+      // Lo torcido se endereza: la inclinación la pone el propio paseo un rato antes (ver «torcer»).
+      yy.gesto('ordenando');
+      setTimeout(() => {
+        nodo.style.transition = 'transform .6s cubic-bezier(.34,1.4,.5,1)';
+        nodo.style.transform = '';
+        nodo.classList.remove('yy-torcido');
+        yy.gesto('contento');
+      }, 700);
+    },
+    barrer() {
+      yy.gesto('barriendo');
+      if (!LIGERO()) yy.efecto?.('humo');
+    },
+    revisar(nodo) {
+      yy.gesto('curioso');
+      yy.mirar?.(0.4, -0.2);
+      setTimeout(() => yy.gesto(nodo && nodo.querySelector('.dot.error') ? 'preocupado' : 'contento'), 900);
+    },
+    avisar(nodo) {
+      yy.gesto('señalando');
+      nodo?.classList.add('yy-señalado');
+      setTimeout(() => nodo?.classList.remove('yy-señalado'), 2200);
+    },
+    descansar() {
+      yy.gesto(alguno(['neutral', 'contento', 'piensa']));
+    },
+  };
+
+  /* De vez en cuando algo queda torcido; Yayen lo encontrará y lo enderezará. */
+  function torcer() {
+    if (LIGERO()) return null;
+    const candidatos = sitios().filter(n => !n.classList.contains('yy-torcido'));
+    if (!candidatos.length) return null;
+    const n = alguno(candidatos);
+    n.classList.add('yy-torcido');
+    n.style.transition = 'transform .8s ease';
+    n.style.transform = `rotate(${azar(-1.6, 1.6).toFixed(2)}deg)`;
+    return n;
+  }
+
+  function siguiente() {
+    const roto = loQueFalla();
+    if (roto) return irA(roto, 'avisar');
+
+    const torcido = document.querySelector('.yy-torcido');
+    if (torcido) return irA(torcido, 'enderezar');
+
+    const puntos = sitios();
+    if (!puntos.length) { S.tarea = 'descansar'; S.hasta = performance.now() + 3000; return; }
+
+    // Cada tanto deja algo torcido para tener trabajo después.
+    if (Math.random() < 0.35) torcer();
+    irA(alguno(puntos), alguno(['barrer', 'revisar', 'revisar', 'descansar']));
+  }
+
+  function bucle(ahora) {
+    rafId = requestAnimationFrame(bucle);
+    const dt = Math.min((ahora - ultimo) / 1000, 0.1);
+    ultimo = ahora;
+    if (!visible()) { capa.classList.remove('on'); return; }
+    capa.classList.add('on');
+
+    if (!S.destino && ahora > S.hasta) siguiente();
+
+    if (S.destino) {
+      const vel = (LIGERO() ? PASO.ligero : PASO.normal) * dt;
+      const dx = S.destino.x - S.x, dy = S.destino.y - S.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist < 4) {                                   // ha llegado: hace lo suyo
+        const { nodo } = S.destino;
+        S.destino = null;
+        S.hasta = ahora + azar(ESPERA.min, ESPERA.max);
+        (TAREAS[S.tarea] || TAREAS.descansar)(nodo);
+      } else {
+        S.x += (dx / dist) * Math.min(vel, dist);
+        S.y += (dy / dist) * Math.min(vel, dist);
+        cuerpo.classList.add('anda');
+        cuerpo.style.setProperty('--lado', dx < 0 ? -1 : 1);
+      }
+    } else {
+      cuerpo.classList.remove('anda');
+    }
+    const brinco = cuerpo.classList.contains('anda') ? Math.abs(Math.sin(ahora / 150)) * 5 : 0;
+    capa.style.setProperty('--x', `${Math.round(S.x)}px`);
+    capa.style.setProperty('--y', `${Math.round(S.y - brinco)}px`);
+  }
+
+  /* ---------- arranque y cortesías ---------- */
+  function colocar() {
+    S.x = innerWidth / 2 - TAM / 2;
+    S.y = innerHeight - TAM - 40;
+    S.destino = null;
+    S.hasta = performance.now() + 1200;
+  }
+  colocar();
+  addEventListener('resize', colocar);
+  Dash.on?.('tab-shown', () => { S.destino = null; S.hasta = performance.now() + 900; });
+  document.addEventListener('visibilitychange', () => { ultimo = performance.now(); });
+  rafId = requestAnimationFrame(bucle);
+
+  /* Para poder apagarlo desde Ajustes o la consola sin recargar. */
+  Dash.yayenPaseo = {
+    parar() { S.pausado = true; capa.classList.remove('on'); },
+    seguir() { S.pausado = false; ultimo = performance.now(); },
+    estado: () => ({ x: S.x, y: S.y, tarea: S.tarea, pausado: S.pausado }),
+  };
+})();
