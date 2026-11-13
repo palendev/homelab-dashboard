@@ -177,7 +177,8 @@
     const dt = Math.min((ahora - ultimo) / 1000, 0.1);
     ultimo = ahora;
     if (!visible()) { capa.classList.remove('on'); return; }
-    capa.classList.add('on');
+    // La capa solo se enciende cuando él está fuera de casa; si duerme en su tarjeta, no pinta nada.
+    capa.classList.toggle('on', apeado);
 
     if (!ancho()) return;                    // sin diseño todavía
     // Si está en casa y ya no es de noche (o algo se cayó), se levanta y vuelve a la calle.
