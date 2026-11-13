@@ -91,7 +91,8 @@
 
   /* Nunca fuera de la pantalla: con el personaje más grande, pararse al pie de una tarjeta baja lo
      dejaba medio cortado por el borde. */
-  const dentro = (v, max) => Math.max(8, Math.min(v, max - TAM - 8));
+  // Ojo: ocupa TAM*factor en pantalla, no TAM. Acotar con el valor sin escalar lo dejaba asomado.
+  const dentro = (v, max) => Math.max(8, Math.min(v, max - TAM * factor - 8));
 
   function irA(nodo, tarea) {
     if (!nodo) return;
