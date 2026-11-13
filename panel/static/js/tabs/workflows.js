@@ -1,5 +1,5 @@
 /* Pestaña Workflows (mapa del homelab, diseño de Jordan 09/10): los nodos de Proxmox a los lados del
-   centro (Yayen vivo con «HomeLab» debajo) y sus VMs/LXC en columnas, unidos por cables animados (encendida = morado
+   centro (marca de Proxmox con «HomeLab» debajo) y sus VMs/LXC en columnas, unidos por cables animados (encendida = morado
    en movimiento, apagada = gris quieto). Tocar un nodo o un guest abre su ficha. Solo usa el inventario
    real de Proxmox; lo que no llega se muestra como «—».
    Todo se dibuja en un único SVG con las medidas reales del contenedor: sin medir el DOM ni depender
@@ -128,6 +128,11 @@
     const center = `<g class="mcenter" data-ref="center" tabindex="0">
         <circle class="halo" cx="${cx}" cy="${cy}" r="${r + 14}"/>
         <circle class="ring" cx="${cx}" cy="${cy}" r="${r}"/>
+          ${`<g class="mmarca" transform="translate(${cx} ${cy - r * 0.12})">
+            <path d="M${-r * 0.52} ${-r * 0.52}L${-r * 0.073} ${-r * 0.073}L${-r * 0.52} ${r * 0.52}Z" fill="#e57000"/>
+            <path d="M${r * 0.52} ${-r * 0.52}L${r * 0.073} ${-r * 0.073}L${r * 0.52} ${r * 0.52}Z" fill="#e57000"/>
+            <path d="M${-r * 0.32} ${-r * 0.52}L${r * 0.32} ${-r * 0.52}L0 ${-r * 0.11}Z" fill="#e57000" opacity=".85"/>
+            <path d="M${-r * 0.32} ${r * 0.52}L${r * 0.32} ${r * 0.52}L0 ${r * 0.11}Z" fill="#e57000" opacity=".85"/></g>`}
         <text class="ctitle" x="${cx}" y="${cy + r * 0.64}" font-size="${r * 0.16}">HomeLab</text>
         <text class="csub" x="${cx}" y="${cy + r * 0.83}" font-size="${r * 0.11}">${nodesOn}/${pve.nodes.length} nodos · ${guests} guests</text></g>`;
     centro = { cx, cy, r };
@@ -157,8 +162,7 @@
 
     mount(el) {
       // Yayen vive encima del círculo del centro: el SVG se redibuja en cada sondeo y él no debe reiniciarse.
-      el.innerHTML = '<div class="mapa"><div class="mapa-dibujo" data-k="body"></div><div class="mapa-yayen" data-k="yayen" aria-hidden="true"></div></div>';
-      Dash.yayen?.avatar?.(el.querySelector('[data-k="yayen"]'), 'workflows');
+      el.innerHTML = '<div class="mapa"><div class="mapa-dibujo" data-k="body"></div></div>';
       el.addEventListener('click', e => {
         const g = e.target.closest('[data-ref]');
         if (g) openSheet(g.dataset.ref);
@@ -184,11 +188,6 @@
         return;
       }
       body.innerHTML = draw(body, pve);
-      const yy = el.querySelector('[data-k="yayen"]');
-      if (yy && centro) {
-        const size = centro.r * 1.42;
-        Object.assign(yy.style, { width: `${size}px`, height: `${size}px`, left: `${centro.cx - size / 2}px`, top: `${centro.cy - centro.r * 0.17 - size / 2}px` });
-      }
       if (openRef && Dash.sheet.owner === OWNER) openSheet(openRef);   // la ficha abierta se mantiene al día
     },
   });

@@ -156,16 +156,7 @@
     const roto = loQueFalla();
     if (roto) return irA(roto, 'avisar');
 
-    if (esDeNoche()) {                      // nada que arreglar y es tarde: a dormir
-      if (S.tarea !== 'dormir') {
-        const w = ancho();
-        S.destino = { x: w - TAM - 24, y: alto() - TAM - 24, nodo: null };
-        S.tarea = 'dormir';
-      } else {
-        S.hasta = performance.now() + 60000;   // ya duerme: se revisa cada minuto
-      }
-      return;
-    }
+    if (esDeNoche()) { aCasa(); return; }   // nada que arreglar y es tarde: a dormir a su sitio
 
     const torcido = document.querySelector('.yy-torcido');
     if (torcido) return irA(torcido, 'enderezar');
@@ -189,6 +180,9 @@
     capa.classList.add('on');
 
     if (!ancho()) return;                    // sin diseño todavía
+    // Si está en casa y ya no es de noche (o algo se cayó), se levanta y vuelve a la calle.
+    if (!apeado && ahora > S.hasta && (!esDeNoche() || loQueFalla())) { apearse(); return; }
+    if (!apeado) return;
     if (!S.destino && ahora > S.hasta) siguiente();
 
     if (S.destino) {
@@ -239,6 +233,18 @@
     return r.width ? { x: r.left + r.width / 2 - TAM / 2, y: r.top } : null;
   }
 
+  /* Dormir es volver a casa: la tarjeta de Inicio es su sitio. Se le devuelve el muñeco a la tarjeta
+     y el paseante se retira, en vez de dejarlo tirado en una esquina de la pantalla. */
+  function aCasa() {
+    if (!apeado) return;
+    apeado = false;
+    document.body.classList.remove('yy-paseo-on');   // la tarjeta recupera su Yayen
+    capa.classList.remove('on');
+    S.destino = null;
+    S.tarea = 'dormir';
+    S.hasta = performance.now() + 60000;             // se mira cada minuto por si amanece o se cae algo
+  }
+
   let apeado = false;
   function apearse() {
     apeado = true;
@@ -268,8 +274,8 @@
   }
   addEventListener('resize', () => { calibrar(); colocar(); });
   // Se apea en cuanto Inicio esté pintado; si no aparece la tarjeta, sale igual por su cuenta.
-  setTimeout(() => { if (!apeado && percha()) apearse(); }, 1500);
-  setTimeout(() => { if (!apeado) apearse(); }, 4000);
+  setTimeout(() => { if (!apeado && !esDeNoche() && percha()) apearse(); }, 1500);
+  setTimeout(() => { if (!apeado && !esDeNoche()) apearse(); }, 4000);
   Dash.on?.('tab-shown', () => { S.destino = null; S.hasta = performance.now() + 900; });
   document.addEventListener('visibilitychange', () => { ultimo = performance.now(); });
   rafId = setInterval(bucle, LIGERO() ? 66 : 33);     // 15 fps en la mini PC, 30 en lo demás
