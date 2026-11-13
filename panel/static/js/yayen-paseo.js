@@ -89,10 +89,15 @@
       .filter(n => n.getBoundingClientRect().width > 0)[0] || null;
   }
 
+  /* Nunca fuera de la pantalla: con el personaje más grande, pararse al pie de una tarjeta baja lo
+     dejaba medio cortado por el borde. */
+  const dentro = (v, max) => Math.max(8, Math.min(v, max - TAM - 8));
+
   function irA(nodo, tarea) {
     if (!nodo) return;
     const r = nodo.getBoundingClientRect();               // píxeles reales de pantalla
-    S.destino = { x: r.left + r.width / 2 - TAM / 2, y: r.bottom - TAM + SUELO, nodo };
+    S.destino = { x: dentro(r.left + r.width / 2 - TAM / 2, ancho()),
+                  y: dentro(r.bottom - TAM + SUELO, alto()), nodo };
     S.tarea = tarea;
   }
 
@@ -186,7 +191,7 @@
     if (Math.random() < 0.35) torcer();
     // De vez en cuando no va a una tarjeta: solo pasea por donde le apetece, como quien da una vuelta.
     if (Math.random() < 0.22) {
-      S.destino = { x: azar(20, ancho() - TAM - 20), y: azar(alto() * 0.35, alto() - TAM - 20), nodo: null };
+      S.destino = { x: dentro(azar(20, ancho()), ancho()), y: dentro(azar(alto() * 0.35, alto()), alto()), nodo: null };
       S.tarea = alguno(['estirarse', 'descansar']);
       return;
     }
