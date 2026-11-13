@@ -71,8 +71,8 @@
     const panel = document.querySelector('.view.active') || document;
     const lista = [...panel.querySelectorAll('.card, .tile, .chip')]
       .filter(n => {
-        const r = n.getBoundingClientRect();
-        return r.width > 90 && r.height > 40 && r.top > 40 && r.bottom < alto() - 4 && r.left >= 0;
+        const z = zoom(), r = n.getBoundingClientRect();
+        return r.width / z > 90 && r.height / z > 40 && r.top / z > 40 && r.bottom / z < alto() - 4 && r.left >= 0;
       });
     return lista;
   }
@@ -86,8 +86,8 @@
 
   function irA(nodo, tarea) {
     if (!nodo) return;
-    const r = nodo.getBoundingClientRect();
-    S.destino = { x: r.left + r.width / 2 - TAM / 2, y: r.bottom - TAM + SUELO, nodo };
+    const z = zoom(), r = nodo.getBoundingClientRect();   // viene en píxeles ya escalados
+    S.destino = { x: (r.left + r.width / 2) / z - TAM / 2, y: r.bottom / z - TAM + SUELO, nodo };
     S.tarea = tarea;
   }
 
@@ -186,8 +186,9 @@
   }
 
   /* ---------- arranque y cortesías ---------- */
-  const ancho = () => document.documentElement.clientWidth || innerWidth || 0;
-  const alto = () => document.documentElement.clientHeight || innerHeight || 0;
+  const zoom = () => parseFloat(document.body.style.zoom) || parseFloat(getComputedStyle(document.body).zoom) || 1;
+  const ancho = () => (document.documentElement.clientWidth || innerWidth || 0) / zoom();
+  const alto = () => (document.documentElement.clientHeight || innerHeight || 0) / zoom();
 
   function colocar() {
     const w = ancho(), h = alto();
