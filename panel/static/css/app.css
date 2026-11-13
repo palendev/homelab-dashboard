@@ -1096,7 +1096,7 @@ body.narrow .en-hoja{grid-template-columns:1fr}
 .yy-paseo{position:fixed;inset:0;z-index:40;pointer-events:none;opacity:0;transition:opacity .35s ease}
 .yy-paseo.on{opacity:1}
 .yy-paseo-pos{position:absolute;left:0;top:0;will-change:transform}
-.yy-paseo-yy{width:92px;height:92px;transform:scaleX(var(--lado,1))}
+.yy-paseo-yy{width:118px;height:118px;transform:scaleX(var(--lado,1))}
 .yy-paseo-yy.anda{animation:yy-anda .42s ease-in-out infinite}
 @keyframes yy-anda{0%,100%{rotate:-2.5deg}50%{rotate:2.5deg}}
 
@@ -1119,3 +1119,7 @@ body.yy-paseo-on .yy-hero .yy-wrap{visibility:hidden}
 .yy-paseo-pos.bajando{animation:yy-apearse .9s cubic-bezier(.3,1.3,.5,1)}
 @keyframes yy-apearse{0%{translate:0 -6px;rotate:-6deg}45%{translate:0 -16px;rotate:4deg}100%{translate:0 0;rotate:0deg}}
 body.yy-lite .yy-paseo-pos.bajando{animation:none}
+
+/* Lo que Yayen toca al pasar: un destello breve, para que se vea que interactúa. */
+.yy-tocado{box-shadow:0 0 0 2px #b07aff88, 0 0 18px -4px #b07affaa !important;transition:box-shadow .3s ease}
+body.yy-lite .yy-tocado{box-shadow:0 0 0 2px #b07aff88 !important}

@@ -14,7 +14,7 @@
   if (!window.Dash || !window.YayenVivo) return;
 
   const LIGERO = () => document.body.classList.contains('yy-lite');
-  const TAM = 92;                       // lado del personaje, en píxeles
+  const TAM = 118;                       // lado del personaje, en píxeles
   const SUELO = 18;                     // cuánto se separa del borde inferior de la tarjeta
   const PASO = { normal: 130, ligero: 80 };   // píxeles por segundo
   const ESPERA = { min: 2600, max: 6000 };    // cuánto dura cada parada
@@ -122,6 +122,24 @@
       nodo?.classList.add('yy-señalado');
       setTimeout(() => nodo?.classList.remove('yy-señalado'), 2200);
     },
+    tocar(nodo) {
+      yy.gesto('señalando');
+      if (!nodo) return;
+      nodo.classList.add('yy-tocado');
+      setTimeout(() => nodo.classList.remove('yy-tocado'), 1400);
+    },
+    empujar(nodo) {
+      yy.gesto('concentrado');
+      if (!nodo) return;
+      // Un empujoncito: la tarjeta cede y vuelve sola, como si la hubiera movido al pasar.
+      nodo.style.transition = 'transform .25s ease-out';
+      nodo.style.transform = 'translateX(6px)';
+      setTimeout(() => { nodo.style.transition = 'transform .7s cubic-bezier(.3,1.4,.5,1)'; nodo.style.transform = ''; }, 260);
+    },
+    estirarse() {
+      yy.gesto('orgulloso');
+      setTimeout(() => yy.gesto('contento'), 1100);
+    },
     descansar() {
       yy.gesto(alguno(['neutral', 'contento', 'piensa']));
     },
@@ -166,7 +184,13 @@
 
     // Cada tanto deja algo torcido para tener trabajo después.
     if (Math.random() < 0.35) torcer();
-    irA(alguno(puntos), alguno(['barrer', 'revisar', 'revisar', 'descansar']));
+    // De vez en cuando no va a una tarjeta: solo pasea por donde le apetece, como quien da una vuelta.
+    if (Math.random() < 0.22) {
+      S.destino = { x: azar(20, ancho() - TAM - 20), y: azar(alto() * 0.35, alto() - TAM - 20), nodo: null };
+      S.tarea = alguno(['estirarse', 'descansar']);
+      return;
+    }
+    irA(alguno(puntos), alguno(['barrer', 'revisar', 'tocar', 'empujar', 'descansar', 'estirarse']));
   }
 
   /* Temporizador propio en vez de requestAnimationFrame: hay navegadores que lo congelan en estados
