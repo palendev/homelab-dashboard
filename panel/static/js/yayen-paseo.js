@@ -125,6 +125,10 @@
     descansar() {
       yy.gesto(alguno(['neutral', 'contento', 'piensa']));
     },
+    dormir() {
+      yy.gesto('dormido');
+      cuerpo.classList.remove('anda');
+    },
   };
 
   /* De vez en cuando algo queda torcido; Yayen lo encontrará y lo enderezará. */
@@ -139,9 +143,29 @@
     return n;
   }
 
+  /* De noche se va a dormir a un rincón: si el panel se atenúa para ayudar a Jordan a acostarse,
+     verlo a él dando vueltas contaría lo contrario. Si algo se cae, se despierta igual. */
+  function esDeNoche() {
+    const c = Dash.settings || {};
+    if (!c.nightDim) return false;
+    const h = new Date().getHours(), desde = c.nightFrom ?? 22, hasta = c.nightTo ?? 7;
+    return desde < hasta ? (h >= desde && h < hasta) : (h >= desde || h < hasta);
+  }
+
   function siguiente() {
     const roto = loQueFalla();
     if (roto) return irA(roto, 'avisar');
+
+    if (esDeNoche()) {                      // nada que arreglar y es tarde: a dormir
+      if (S.tarea !== 'dormir') {
+        const w = ancho();
+        S.destino = { x: w - TAM - 24, y: alto() - TAM - 24, nodo: null };
+        S.tarea = 'dormir';
+      } else {
+        S.hasta = performance.now() + 60000;   // ya duerme: se revisa cada minuto
+      }
+      return;
+    }
 
     const torcido = document.querySelector('.yy-torcido');
     if (torcido) return irA(torcido, 'enderezar');
