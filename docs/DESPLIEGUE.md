@@ -117,6 +117,23 @@ Hace `git pull`, copia al CT y reinstala. **`config.lab.json` del repo se instal
 
 El vault de la PC se copia al CT con Syncthing: `bash deploy/lxc/obsidian-syncthing.sh 111` y los pasos de [OBSIDIAN.md](OBSIDIAN.md).
 
+## Mientras llega la mini PC: LAB01 como visor (T-102)
+
+Con la pantalla conectada a LAB01, como root en el nodo (en la web de Proxmox: LAB01 → Shell):
+
+```sh
+cd /root/dashboard-homelab-jmts && git pull
+sh deploy/lxc/kiosco-lab01.sh              # la pantalla de LAB01 pasa a mostrar el panel, sin reiniciar
+sh deploy/lxc/kiosco-lab01.sh --quitar     # cuando llegue la mini PC: lo deja todo como estaba
+```
+
+Qué hace y qué no toca:
+
+- Solo cambia la consola física 1 (tty1).
+- La consola de rescate sigue en Ctrl+Alt+F2 y la web de Proxmox en :8006.
+- No toca `/etc/hosts`, el arranque, la red ni el sonido.
+- `--quitar` borra solo los paquetes que instaló (anotados en `/var/lib/kiosco-lab01/paquetes`), el usuario `kiosco` y sus archivos.
+
 ## Encender y apagar equipos
 
 Wake-on-LAN desde la Raspberry y apagado desde el panel: [ENERGIA.md](ENERGIA.md).
