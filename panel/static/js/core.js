@@ -244,7 +244,7 @@
   };
 
   /* ---------- ajustes de esta pantalla ---------- */
-  const settings = { autoHome: true, autoHomeMinutes: 5, nightDim: true, nightFrom: 22, nightTo: 7, pollSeconds: 5, recording: false, hiddenTabs: ['negocio'], haEntities: [], silenced: {} };
+  const settings = { autoHome: true, autoHomeMinutes: 5, nightDim: true, nightFrom: 22, nightTo: 7, pollSeconds: 5, recording: false, hiddenTabs: ['negocio'], haEntities: [], silenced: {}, yayenPasea: false };
   Dash.tabHidden = id => id !== 'inicio' && id !== 'ajustes' && (settings.hiddenTabs || []).includes(id);
   Dash.settings = settings;
   Dash.applySettings = incoming => {

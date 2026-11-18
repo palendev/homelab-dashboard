@@ -141,6 +141,8 @@ DEFAULT_SETTINGS = {
     "haEntities": [],
     # Avisos omitidos (T-86): clave del aviso → {"nombre", "hasta": epoch o null = hasta que vuelva a estar bien}.
     "silenced": {},
+    # T-103: Yayen caminando por toda la pantalla (T-101). Apagado: se queda en su hueco de Inicio y en Workflows.
+    "yayenPasea": False,
 }
 SILENCE_KEY = re.compile(r"^[\w:./#@ -]{1,120}$")
 TAB_ID = re.compile(r"^[a-z0-9-]{1,24}$")
@@ -3413,7 +3415,7 @@ class Handler(SimpleHTTPRequestHandler):
         allowed = {"checkInterval", "manualRefreshSeconds", "requestPin", "brightness", "nightMode", "theme", "hideIPs", "recording",
                    "autoHome", "autoHomeMinutes", "nightDim", "nightFrom", "nightTo", "pollSeconds",
                    "retentionDays", "alertSound", "notificationChannel", "confirmRestart", "confirmShutdown", "newPin",
-                   "hiddenTabs", "haEntities", "silenced", "equipos", "apagadoIntencional"}
+                   "hiddenTabs", "haEntities", "silenced", "equipos", "apagadoIntencional", "yayenPasea"}
         if set(patch) - allowed:
             return self.send_json({"error": "Ajuste desconocido"}, 400)
         security_keys = {"requestPin", "confirmRestart", "confirmShutdown", "newPin"}
@@ -3432,7 +3434,7 @@ class Handler(SimpleHTTPRequestHandler):
                 value = int(patch["retentionDays"])
                 if value not in (1, 7, 30, 90): raise ValueError("retentionDays")
                 settings["retentionDays"] = value
-            for key in ("requestPin", "nightMode", "nightDim", "hideIPs", "recording", "alertSound", "confirmRestart", "confirmShutdown", "autoHome"):
+            for key in ("requestPin", "nightMode", "nightDim", "hideIPs", "recording", "alertSound", "confirmRestart", "confirmShutdown", "autoHome", "yayenPasea"):
                 if key in patch:
                     if not isinstance(patch[key], bool): raise ValueError(key)
                     settings[key] = patch[key]

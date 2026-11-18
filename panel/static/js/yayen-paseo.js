@@ -14,6 +14,8 @@
   if (!window.Dash || !window.YayenVivo) return;
 
   const LIGERO = () => document.body.classList.contains('yy-lite');
+  // T-103: solo pasea si se activa en Ajustes («Yayen camina por la pantalla»); si no, se queda en su casa.
+  const ACTIVO = () => Dash.settings?.yayenPasea === true;
   const TAM = 118;                       // lado del personaje, en píxeles
   const SUELO = 18;                     // cuánto se separa del borde inferior de la tarjeta
   const PASO = { normal: 130, ligero: 80 };   // píxeles por segundo
@@ -206,6 +208,7 @@
     const ahora = performance.now();
     const dt = Math.min((ahora - ultimo) / 1000, 0.1);
     ultimo = ahora;
+    if (!ACTIVO()) { if (apeado) aCasa(); capa.classList.remove('on'); return; }
     if (!visible()) { capa.classList.remove('on'); return; }
     // La capa solo se enciende cuando él está fuera de casa; si duerme en su tarjeta, no pinta nada.
     capa.classList.toggle('on', apeado);
@@ -278,6 +281,7 @@
 
   let apeado = false;
   function apearse() {
+    if (!ACTIVO()) return;
     apeado = true;
     document.body.classList.add('yy-paseo-on');     // la tarjeta se queda sin su muñeco
     const p = percha();
@@ -308,6 +312,7 @@
   setTimeout(() => { if (!apeado && !esDeNoche() && percha()) apearse(); }, 1500);
   setTimeout(() => { if (!apeado && !esDeNoche()) apearse(); }, 4000);
   Dash.on?.('tab-shown', () => { S.destino = null; S.hasta = performance.now() + 900; });
+  Dash.on?.('settings', () => { if (!ACTIVO()) aCasa(); else if (!apeado && !esDeNoche()) apearse(); });
   document.addEventListener('visibilitychange', () => { ultimo = performance.now(); });
   rafId = setInterval(bucle, LIGERO() ? 66 : 33);     // 15 fps en la mini PC, 30 en lo demás
 
