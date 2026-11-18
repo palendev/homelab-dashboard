@@ -103,14 +103,14 @@
        quede escondido bajo la esfera. Mismo degradado y mismo filo que los brazos. -->
   <g class="legs" fill="url(#${p}-arm)" stroke="url(#${p}-rimV)" stroke-opacity=".8" stroke-width="1.3">
     <g class="legL">
-      <rect x="80.5" y="164" width="11" height="26" rx="5.5"/>
-      <ellipse cx="84" cy="192.5" rx="11" ry="5.2"/>
-      <ellipse cx="84.5" cy="170" rx="2.6" ry="1.4" fill="#fff" stroke="none" opacity=".28"/>
+      <rect x="79.5" y="162" width="13" height="29" rx="6.5"/>
+      <rect x="72" y="187" width="25" height="12" rx="6" transform="rotate(-3 84.5 193)"/>
+      <ellipse cx="83.5" cy="169" rx="2.8" ry="1.5" fill="#fff" stroke="none" opacity=".26"/>
     </g>
     <g class="legR">
-      <rect x="108.5" y="164" width="11" height="26" rx="5.5"/>
-      <ellipse cx="116" cy="192.5" rx="11" ry="5.2"/>
-      <ellipse cx="115.5" cy="170" rx="2.6" ry="1.4" fill="#fff" stroke="none" opacity=".28"/>
+      <rect x="107.5" y="162" width="13" height="29" rx="6.5"/>
+      <rect x="103" y="187" width="25" height="12" rx="6" transform="rotate(3 115.5 193)"/>
+      <ellipse cx="116.5" cy="169" rx="2.8" ry="1.5" fill="#fff" stroke="none" opacity=".26"/>
     </g>
   </g>
   <g class="body">
