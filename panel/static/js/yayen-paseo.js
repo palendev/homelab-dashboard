@@ -14,7 +14,14 @@
   if (!window.Dash || !window.YayenVivo) return;
 
   const LIGERO = () => document.body.classList.contains('yy-lite');
-  const TAM = 118;                       // lado del personaje, en píxeles
+  /* Tamaño de Yayen. El panel encoge el lienzo entero con `zoom` (0,6 en la mini PC de 1280×400), así
+     que un lado fijo de 118 px lo dejaba en unos 70 px reales: desde el rack no se le ve la cara.
+     Se fija el tamaño que debe ocupar EN PANTALLA y se divide por el factor medido; `TAM` sigue
+     siendo el lado en píxeles del lienzo, que es lo que entiende el CSS. */
+  const TAM_BASE = 118;                 // lado del personaje en el lienzo, antes de medir
+  const OBJETIVO = { parte: 0.30, min: 104, max: 168 };   // alto en pantalla: 30 % de la pantalla, acotado
+  let TAM = TAM_BASE;                   // lado del personaje, en píxeles del lienzo
+  const enPantalla = () => TAM * factor;                  // lo que ocupa de verdad, en píxeles reales
   const SUELO = 18;                     // cuánto se separa del borde inferior de la tarjeta
   const PASO = { normal: 130, ligero: 80 };   // píxeles por segundo
   const ESPERA = { min: 2600, max: 6000 };    // cuánto dura cada parada
@@ -91,14 +98,14 @@
 
   /* Nunca fuera de la pantalla: con el personaje más grande, pararse al pie de una tarjeta baja lo
      dejaba medio cortado por el borde. */
-  // Ojo: ocupa TAM*factor en pantalla, no TAM. Acotar con el valor sin escalar lo dejaba asomado.
-  const dentro = (v, max) => Math.max(8, Math.min(v, max - TAM * factor - 8));
+  // Ojo: en pantalla ocupa `enPantalla()`, no `TAM`. Acotar con el valor sin escalar lo dejaba asomado.
+  const dentro = (v, max) => Math.max(8, Math.min(v, max - enPantalla() - 8));
 
   function irA(nodo, tarea) {
     if (!nodo) return;
     const r = nodo.getBoundingClientRect();               // píxeles reales de pantalla
-    S.destino = { x: dentro(r.left + r.width / 2 - TAM / 2, ancho()),
-                  y: dentro(r.bottom - TAM + SUELO, alto()), nodo };
+    S.destino = { x: dentro(r.left + r.width / 2 - enPantalla() / 2, ancho()),
+                  y: dentro(r.bottom - enPantalla() + SUELO, alto()), nodo };
     S.tarea = tarea;
   }
 
@@ -255,13 +262,23 @@
   const ancho = () => document.documentElement.clientWidth || innerWidth || 0;
   const alto = () => document.documentElement.clientHeight || innerHeight || 0;
 
+  /* Cuánto debe medir en el lienzo para verse del tamaño que toca en la pantalla de verdad. */
+  function medirTam() {
+    const h = alto();
+    if (!h || !factor) return TAM;
+    const objetivo = Math.max(OBJETIVO.min, Math.min(OBJETIVO.max, h * OBJETIVO.parte));
+    TAM = Math.round(objetivo / factor);
+    capa.style.setProperty('--yy-tam', TAM + 'px');
+    return TAM;
+  }
+
   /* Yayen es uno solo: el de la tarjeta de Inicio se apea de su sitio y a partir de ahí vive en la
      pantalla. Se arranca justo donde estaba posado para que se lea como que baja de ahí. */
   function percha() {
     const n = document.querySelector('.yy-hero .yy-avatar, .yy-hero .yy');
     if (!n) return null;
     const r = n.getBoundingClientRect();
-    return r.width ? { x: r.left + r.width / 2 - TAM / 2, y: r.top } : null;
+    return r.width ? { x: r.left + r.width / 2 - enPantalla() / 2, y: r.top } : null;
   }
 
   /* Dormir es volver a casa: la tarjeta de Inicio es su sitio. Se le devuelve el muñeco a la tarjeta
@@ -292,8 +309,9 @@
   function colocar() {
     const w = ancho(), h = alto();
     if (!w || !h) return false;              // todavía sin diseño: se reintenta
-    S.x = w / 2 - TAM / 2;
-    S.y = h - TAM - 40;
+    medirTam();
+    S.x = w / 2 - enPantalla() / 2;
+    S.y = h - enPantalla() - 40;
     S.destino = null;
     S.hasta = performance.now() + 1200;
     return true;
