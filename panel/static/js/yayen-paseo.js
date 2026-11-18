@@ -218,6 +218,7 @@
     capa.classList.toggle('on', apeado);
 
     if (!ancho()) return;                    // sin diseño todavía
+    revisarZoom();                           // `app.js` pone el zoom después de cargar este archivo
     // Si está en casa y ya no es de noche (o algo se cayó), se levanta y vuelve a la calle.
     if (!apeado && ahora > S.hasta && (!esDeNoche() || loQueFalla())) { apearse(); return; }
     if (!apeado) return;
@@ -259,6 +260,18 @@
     if (f > 0.05 && f < 4) factor = f;
     return factor;
   }
+  /* `app.js` escala el lienzo con `zoom` DESPUÉS de que este archivo se ejecute, y vuelve a hacerlo
+     cuando cambia el tamaño. Si solo se midiera al arrancar, el factor se quedaría en 1 para siempre
+     y el personaje saldría del tamaño del lienzo (70 px reales en la mini PC) en vez del suyo. */
+  let zoomVisto = null;
+  function revisarZoom() {
+    const z = document.body.style.zoom || '';   // leer el estilo no obliga a recalcular el diseño
+    if (z === zoomVisto) return;
+    zoomVisto = z;
+    calibrar();
+    medirTam();
+  }
+
   const ancho = () => document.documentElement.clientWidth || innerWidth || 0;
   const alto = () => document.documentElement.clientHeight || innerHeight || 0;
 
@@ -338,6 +351,6 @@
   Dash.yayenPaseo = {
     parar() { S.pausado = true; capa.classList.remove('on'); },
     seguir() { S.pausado = false; ultimo = performance.now(); },
-    estado: () => ({ x: S.x, y: S.y, tarea: S.tarea, pausado: S.pausado }),
+    estado: () => ({ x: S.x, y: S.y, tarea: S.tarea, pausado: S.pausado, factor, tam: TAM, enPantalla: enPantalla() }),
   };
 })();
