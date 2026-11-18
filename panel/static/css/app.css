@@ -724,11 +724,12 @@ body.narrow .sn{grid-template-columns:1fr;height:auto}body.narrow .sn-grid{grid-
 /* Yayen vive en su tarjeta, no paseando (ver T-103). En fila, el globo le robaba la mitad del ancho y
    no podía pasar de 176 px; en columna se queda con todo el ancho de la tarjeta y el globo va debajo,
    y la tarjeta cede además la fila de contadores (T-103): repetían lo que dicen las tarjetas de al
-   lado en la misma pantalla. Con ese sitio, 250 px de lienzo son ~150 px reales en la mini PC (antes
-   ~106) y el mensaje entero sigue cabiendo debajo. */
+   lado en la misma pantalla. Con ese sitio, 225 px de lienzo son ~135 px reales en la mini PC (antes
+   ~106) y el mensaje entero sigue cabiendo debajo. El tamaño lo eligió Jordan mirando la pantalla:
+   a 150 px lo vio pasado. */
 .yy-hero{display:flex;flex-direction:column;align-items:flex-start;gap:2px}
 .yy-wrap{position:relative;flex:none}
-.yy-hero .yy{width:250px;height:250px;margin:-18px 0 -14px -14px;cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:none}
+.yy-hero .yy{width:225px;height:225px;margin:-18px 0 -14px -14px;cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:none}
 .yy-badge{position:absolute;right:0;bottom:6px;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;border:3px solid var(--card);font:700 18px var(--sans)}
 .yy-badge.ok{background:#1d6b35;color:#d7ffe2}.yy-badge.warn{background:#7a5a16;color:#fff1cc}.yy-badge.error{background:#a3302a;color:#ffe1de}.yy-badge.night{background:#2a2a40;color:#c9c9ff}
 .yy-say{flex:none;width:100%;min-width:0;display:grid;gap:4px;text-align:left;padding:0;background:none;border:0;color:inherit;font:inherit;cursor:pointer}
