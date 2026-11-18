@@ -77,7 +77,6 @@
   <linearGradient id="${p}-pu" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d8b4ff"/><stop offset="1" stop-color="#8243f5"/></linearGradient>
   <linearGradient id="${p}-cy" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a6f4ff"/><stop offset="1" stop-color="#2a9bff"/></linearGradient>
   <radialGradient id="${p}-ball" cx="36%" cy="28%" r="78%"><stop offset="0" stop-color="#fff" stop-opacity=".42"/><stop offset=".3" stop-color="#fff" stop-opacity="0"/><stop offset=".7" stop-color="#000" stop-opacity=".22"/><stop offset="1" stop-color="#000" stop-opacity=".72"/></radialGradient>
-  <radialGradient id="${p}-floor" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#5a6cff" stop-opacity=".35"/><stop offset=".7" stop-color="#3a3cff" stop-opacity=".08"/><stop offset="1" stop-color="#3a3cff" stop-opacity="0"/></radialGradient>
   <linearGradient id="${p}-holo" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2fb6ff" stop-opacity=".28"/><stop offset="1" stop-color="#a35cff" stop-opacity=".12"/></linearGradient>
   <clipPath id="${p}-cbody"><circle cx="100" cy="148" r="33"/></clipPath>
   <clipPath id="${p}-chead"><circle cx="100" cy="66" r="54"/></clipPath>
@@ -94,17 +93,26 @@
   </g>
 </defs>
 <circle class="aura" cx="100" cy="100" r="104" fill="url(#${p}-aura)"/>
-<g class="floor">
-  <ellipse cx="100" cy="189" rx="62" ry="10" fill="url(#${p}-floor)"/>
-  <ellipse cx="100" cy="189" rx="56" ry="8" fill="none" stroke="#6a8cff" stroke-width="2.4" opacity=".7" filter="url(#${p}-blur2)"/>
-  <ellipse cx="100" cy="189" rx="56" ry="8" fill="none" stroke="#bfe4ff" stroke-width=".9" opacity=".9"/>
-  <ellipse cx="100" cy="189" rx="40" ry="5.5" fill="none" stroke="#8a6bff" stroke-width=".7" opacity=".45"/>
-</g>
-<ellipse class="shadow" cx="100" cy="190" rx="44" ry="6" fill="#000" opacity=".5"/>
+<!-- Ya no levita sobre un aro: tiene piernas y se apoya. Queda su sombra, más estrecha y más abajo. -->
+<ellipse class="shadow" cx="100" cy="198" rx="30" ry="5" fill="#000" opacity=".5"/>
 <g class="back"></g>
 <g class="all">
   <g class="wingL"><use href="#${p}-wingShape"/></g>
   <g class="wingR"><use href="#${p}-wingShape" transform="translate(200 0) scale(-1 1)"/></g>
+  <!-- Piernas: van dentro del grupo all para moverse con el cuerpo, y antes que el cuerpo para que su arranque
+       quede escondido bajo la esfera. Mismo degradado y mismo filo que los brazos. -->
+  <g class="legs" fill="url(#${p}-arm)" stroke="url(#${p}-rimV)" stroke-opacity=".8" stroke-width="1.3">
+    <g class="legL">
+      <rect x="80.5" y="164" width="11" height="26" rx="5.5"/>
+      <ellipse cx="84" cy="192.5" rx="11" ry="5.2"/>
+      <ellipse cx="84.5" cy="170" rx="2.6" ry="1.4" fill="#fff" stroke="none" opacity=".28"/>
+    </g>
+    <g class="legR">
+      <rect x="108.5" y="164" width="11" height="26" rx="5.5"/>
+      <ellipse cx="116" cy="192.5" rx="11" ry="5.2"/>
+      <ellipse cx="115.5" cy="170" rx="2.6" ry="1.4" fill="#fff" stroke="none" opacity=".28"/>
+    </g>
+  </g>
   <g class="body">
     <circle class="yv-brillo" cx="100" cy="148" r="36" fill="#5a6cff" opacity=".45" filter="url(#${p}-blur)"/>
     <circle cx="100" cy="148" r="34" fill="#15121e"/>
@@ -511,7 +519,7 @@
       const bob = Math.sin(t * (o.majestuoso ? 1.2 : 1.6)) * (o.majestuoso ? 4 : 3) + hop * -18 + (v.y || 0);
       const s = scale * breathe;
       set(E.all, { transform: `translate(${f(100 + v.x)} ${f(110 + bob)}) scale(${f(s)}) rotate(${f(v.r + ctx.groove * 3)}) translate(-100 -110)` });
-      set(E.shadow, { rx: f(44 - hop * 10 + Math.sin(t * 1.2) * 2), opacity: f(.5 - hop * .1) });
+      set(E.shadow, { rx: f(30 - hop * 8 + Math.sin(t * 1.2) * 1.5), opacity: f(.5 - hop * .1) });
       if (!ligero) set(E.aura, { opacity: f(P.glow * (.75 + Math.sin(t * 1.4) * .25)), transform: `translate(100 100) scale(${f(.92 + P.glow * .15 + Math.sin(t * 1.4) * .03)}) translate(-100 -100)` });
       else E.aura.setAttribute('opacity', f(P.glow * .6));
       const hx = P.yaw * 7, hy = P.pitch * 5;
