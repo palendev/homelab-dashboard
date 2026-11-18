@@ -1,4 +1,8 @@
-/* Yayen ambulante (T-101): el personaje deja de estar clavado en un hueco y vive en toda la pantalla.
+/* NO SE CARGA (T-103). Jordan lo vio en la pantalla del rack y lo quiere quieto en su tarjeta de
+   Inicio, no recorriendo el panel. El archivo se conserva entero y el `<script>` está comentado en
+   `index.html`: descomentarlo lo devuelve tal cual. Mientras tanto, nada de aquí se ejecuta.
+
+   Yayen ambulante (T-101): el personaje deja de estar clavado en un hueco y vive en toda la pantalla.
    Camina, se para en las tarjetas, endereza lo que encuentra torcido, barre, señala lo que falla y
    descansa cuando no hay nada que hacer.
 
