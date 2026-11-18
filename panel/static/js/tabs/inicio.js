@@ -60,11 +60,6 @@
             <div class="tagline brands"><span class="mark">${document.querySelector('.logo.jmts').innerHTML}</span><b>JMTS</b>
               <i class="sep"></i><span class="mark"><img src="img/palendev-mark-light.png" alt=""></span><img class="wordmark" src="img/palendev-wordmark-light.png" alt="palen.dev"></div>
             <div class="hero-yayen" data-k="yayen"></div>
-            <div class="mini">
-              <button class="mini-stat" data-go="paginas" aria-label="Abrir Páginas"><span>Páginas</span><b data-k="m1">—</b></button>
-              <button class="mini-stat" data-go="proxmox" aria-label="Abrir VMs y LXC"><span>VMs·LXC</span><b data-k="m2">—</b></button>
-              <button class="mini-stat" data-go="proxmox" aria-label="Abrir Servidores"><span>Servidores</span><b data-k="m3">—</b></button>
-            </div>
           </section>
           <section class="tiles">${TILES.map(([k, go, label, icon]) => `
             <button class="card tile" data-go="${go}" type="button">
@@ -146,12 +141,6 @@
       const o = Dash.overall(d);
       Dash.yayen.render(d);
       const pve = d.integrations.proxmox?.data;
-      const pages = d.checks.filter(c => c.kind === 'page');
-      k('m1').innerHTML = `${pages.filter(c => c.status === 'up').length}<small>/${pages.length}</small>`;
-      k('m2').innerHTML = pve ? `${pve.guests.filter(g => g.status === 'running').length}<small>/${pve.guests.length}</small>` : '—';
-      const srv = d.checks.filter(c => c.kind === 'server'), nodes = pve?.nodes || [];
-      const total = nodes.length + srv.length, srvUp = nodes.filter(n => n.status === 'online').length + srv.filter(c => c.status === 'up').length;
-      k('m3').innerHTML = total ? `${srvUp}<small>/${total}</small>` : '—';
 
       const t = tiles(d);
       for (const [key, , label] of TILES) {
