@@ -614,6 +614,13 @@ class PestanasYCasaAjustesTests(unittest.TestCase):
         self.assertEqual(self.save({"silenced": {"check:a": {"hasta": "mañana"}}})[0], 400)
         self.assertEqual(self.save({"silenced": {}})[1]["settings"]["silenced"], {})
 
+    def test_yayen_no_pasea_salvo_que_se_active(self):
+        """T-103: Yayen se queda en su sitio por defecto; el paseo se activa en Ajustes."""
+        self.assertIs(server.DEFAULT_SETTINGS["yayenPasea"], False)
+        code, body = self.save({"yayenPasea": True})
+        self.assertEqual((code, body["settings"]["yayenPasea"]), (200, True))
+        self.assertIs(self.save({"yayenPasea": False})[1]["settings"]["yayenPasea"], False)
+
     def test_apagado_intencional_y_lista_de_equipos(self):
         """T-93: tras apagar desde el panel se omiten solos los avisos nuevos; la lista de equipos se valida."""
         code, body = self.save({"apagadoIntencional": {"hasta": time.time() + 600, "motivo": "Apagar sunny", "antes": ["check:web"]}})

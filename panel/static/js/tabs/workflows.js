@@ -162,7 +162,9 @@
 
     mount(el) {
       // Yayen vive encima del círculo del centro: el SVG se redibuja en cada sondeo y él no debe reiniciarse.
-      el.innerHTML = '<div class="mapa"><div class="mapa-dibujo" data-k="body"></div></div>';
+      // T-103: Yayen vuelve a vivir en el centro del mapa (salvo que pasee por la pantalla, Ajustes).
+      el.innerHTML = '<div class="mapa"><div class="mapa-dibujo" data-k="body"></div><div class="mapa-yayen" data-k="yayen" aria-hidden="true"></div></div>';
+      Dash.yayen?.avatar?.(el.querySelector('[data-k="yayen"]'), 'workflows');
       el.addEventListener('click', e => {
         const g = e.target.closest('[data-ref]');
         if (g) openSheet(g.dataset.ref);
@@ -188,6 +190,12 @@
         return;
       }
       body.innerHTML = draw(body, pve);
+      const yy = el.querySelector('[data-k="yayen"]'), pasea = Dash.settings.yayenPasea === true;
+      el.querySelector('.mapa')?.classList.toggle('con-yayen', !pasea);
+      if (yy && centro && !pasea) {
+        const size = centro.r * 1.42;
+        Object.assign(yy.style, { display: '', width: `${size}px`, height: `${size}px`, left: `${centro.cx - size / 2}px`, top: `${centro.cy - centro.r * 0.17 - size / 2}px` });
+      } else if (yy) yy.style.display = 'none';
       if (openRef && Dash.sheet.owner === OWNER) openSheet(openRef);   // la ficha abierta se mantiene al día
     },
   });

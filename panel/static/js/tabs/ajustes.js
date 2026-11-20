@@ -46,6 +46,7 @@
         ${card('monitor', 'Pantalla', 'Preferencias de visualización',
           row('sun', 'Brillo pantalla', 'Ajusta el brillo de la interfaz', `<input class="range" data-setting="brightness" type="range" min="30" max="100" value="${val('brightness')}"><span class="range-val" data-k="bright">${val('brightness')} %</span>`)
           + row('moon', 'Modo nocturno', 'Atenúa la pantalla de noche', toggle('nightMode'))
+          + row('users', 'Yayen camina por la pantalla', 'Apagado: se queda en su sitio de Inicio', toggle('yayenPasea'))
           + row('palette', 'Tema', 'Apariencia de la interfaz', seg('theme', [['dark', 'Oscuro'], ['contrast', 'Contraste alto']]))
           + row('list', 'Pestañas visibles', ocultasTexto(), `<button class="pin-dots" data-tabs-sheet type="button">Elegir<span class="chev">›</span></button>`), 'full')}
         ${card('alert', 'Acciones críticas', 'Gestión de operaciones de alto riesgo',
