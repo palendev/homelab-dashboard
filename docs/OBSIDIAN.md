@@ -65,11 +65,20 @@ marcador. Ninguna nota se modifica al instalar.
 Funciona en los dos sentidos: lo que marcas o añades en la pantalla del rack llega al vault de TrueNAS en
 unos 10–15 s, y lo que escribes en Obsidian aparece en el panel en el siguiente reescaneo.
 
-La parte que no es obvia es **con qué usuario escribe el nodo**. Los archivos del vault son del uid `100000`
-(el mapeo de root de los CT sin privilegios: ya hay otro contenedor escribiendo ahí), y sus carpetas son
-`775`, así que «otros» no pueden escribir. Y el NFS está en `sec=sys` con `root_squash`: root se convierte en
-`nobody` y tampoco puede. La salida es correr el Syncthing del nodo **con ese mismo uid 100000**, que para el
-NAS es el dueño de todo y escribe sin tocar permisos ni ACL en TrueNAS.
+La parte que no es obvia es **con qué usuario escribe el nodo**. El NFS está en `sec=sys` con `root_squash`:
+root se convierte en `nobody` y el NAS le niega la escritura. Los archivos del vault son del uid `100000` (el
+mapeo de root de los CT sin privilegios: ya hay otro contenedor escribiendo ahí), así que la salida es correr
+el Syncthing del nodo **con ese mismo uid**, que para el NAS es el dueño de todo y escribe sin tocar permisos
+ni ACL en TrueNAS.
+
+Ojo con leer los permisos de memoria: en modo POSIX las carpetas salen `775` del uid `100000`, lo que haría
+pensar que ningún otro usuario escribe. No es así —el uid `1000` de la PC sí puede, porque el dataset lleva
+ACL de TrueNAS por encima—. Lo único que el modo POSIX acierta aquí es que root, ya convertido en `nobody`,
+se queda fuera. Si hace falta saberlo de verdad, se prueba:
+
+```sh
+setpriv --reuid=100000 --regid=100000 --clear-groups touch "$VAULT/00 - Inicio/.prueba" && echo puede
+```
 
 Se hace con `setpriv` en el `ExecStart`, no con `User=`: systemd exige un usuario con nombre y no hace falta
 crear uno en el nodo para un uid que ya existe como mapeo de los contenedores. Para acotar lo que ese proceso
