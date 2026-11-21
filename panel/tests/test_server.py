@@ -1247,6 +1247,98 @@ class EnergiaTests(unittest.TestCase):
         self.assertEqual(server.limpiar_equipo(ok[0])["tipo"], "otro")
 
 
+class ConfiguracionTests(unittest.TestCase):
+    """T-107: credenciales, direcciones y servicios se editan desde el panel, con PIN, y se guardan aparte."""
+    @classmethod
+    def setUpClass(cls):
+        cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
+        cls.base = f"http://127.0.0.1:{cls.httpd.server_address[1]}"
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.httpd.shutdown(); cls.httpd.server_close()
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        cfg = self.dir / "config.json"
+        cfg.write_text(json.dumps({
+            "checks": [{"id": "web", "name": "Web", "url": "http://192.168.1.221/", "headers": {"Authorization": "Bearer ${WEB_TOKEN}"}}],
+            "homeassistant": {"url": "http://192.168.1.230:8123", "token": "${HA_TOKEN}"},
+            "proxmox": {"url": "${PVE_URL}", "verify_tls": False, "nodes": {"lab01": "192.168.1.250"}},
+            "github": {"enabled": False}}))
+        for obj, attr, val in ((server, "CONFIG", cfg), (server, "DATA_DIR", self.dir), (server, "DATABASE_FILE", self.dir / "p.sqlite3"),
+                               (server, "SETTINGS_FILE", self.dir / "settings.json"), (server, "record_event", lambda *a, **k: None)):
+            p = patch.object(obj, attr, val); p.start(); self.addCleanup(p.stop)
+        server._JSON_CACHE.clear()
+        os.environ["PVE_URL"] = "https://192.168.1.250:8006"; self.addCleanup(os.environ.pop, "PVE_URL", None)
+        os.environ["PANEL_PIN"] = "4321"; self.addCleanup(os.environ.pop, "PANEL_PIN", None)
+        server.ACTION_SESSIONS.clear()
+
+    def post(self, ruta, cuerpo):
+        req = Request(self.base + ruta, data=json.dumps(cuerpo).encode(), method="POST", headers={"Content-Type": "application/json", "X-Panel": "1"})
+        try:
+            r = urlopen(req, timeout=5)
+        except error.HTTPError as err:
+            r = err
+        self.addCleanup(r.close)
+        return r.code, json.load(r)
+
+    def token(self):
+        return self.post("/api/unlock", {"pin": "4321"})[1]["token"]
+
+    def test_sin_pin_no_se_ve_nada(self):
+        self.assertEqual(self.post("/api/config", {"accion": "leer"})[0], 401)
+
+    def test_credenciales_solo_se_escriben(self):
+        t = self.token()
+        code, d = self.post("/api/config", {"token": t, "accion": "leer"})
+        v = {x["nombre"]: x for x in d["variables"]}
+        self.assertEqual(set(v), {"WEB_TOKEN", "HA_TOKEN", "PVE_URL"})
+        self.assertEqual((v["HA_TOKEN"]["estado"], v["HA_TOKEN"]["secreto"], v["HA_TOKEN"]["seccion"]), ("falta", True, "Home Assistant"))
+        self.assertEqual((v["PVE_URL"]["estado"], v["PVE_URL"]["valor"]), ("secrets.env", "https://192.168.1.250:8006"))
+        code, d = self.post("/api/config", {"token": t, "accion": "variable", "nombre": "HA_TOKEN", "valor": "ha-secreto-123"})
+        self.assertEqual(code, 200)
+        ha = next(x for x in d["variables"] if x["nombre"] == "HA_TOKEN")
+        self.assertEqual(ha["estado"], "panel"); self.assertNotIn("valor", ha)
+        self.assertNotIn("ha-secreto-123", json.dumps(d))
+        self.assertEqual(server.expand("${HA_TOKEN}")[0], "ha-secreto-123")            # el panel ya lo usa
+        self.assertEqual(oct((self.dir / "secretos.json").stat().st_mode & 0o777), "0o600")
+        self.assertEqual(self.post("/api/config", {"token": t, "accion": "variable", "nombre": "OTRA", "valor": "x"})[0], 400)
+        self.assertEqual(self.post("/api/config", {"token": t, "accion": "variable", "nombre": "HA_TOKEN", "valor": "a\nb"})[0], 400)
+        self.post("/api/config", {"token": t, "accion": "variable", "nombre": "HA_TOKEN", "valor": None})
+        self.assertEqual(server.expand("${HA_TOKEN}")[1], ["HA_TOKEN"])
+
+    def test_direcciones_encima_del_repo(self):
+        t = self.token()
+        d = self.post("/api/config", {"token": t, "accion": "leer"})[1]
+        rutas = {c["ruta"]: c for c in d["campos"]}
+        self.assertIn("proxmox.nodes.lab01", rutas); self.assertNotIn("proxmox.url", rutas)      # ${VAR}: va en credenciales
+        code, d = self.post("/api/config", {"token": t, "accion": "campo", "ruta": "homeassistant.url", "valor": "http://192.168.1.231:8123"})
+        self.assertEqual(code, 200)
+        c = next(x for x in d["campos"] if x["ruta"] == "homeassistant.url")
+        self.assertEqual((c["valor"], c["repo"], c["cambiado"]), ("http://192.168.1.231:8123", "http://192.168.1.230:8123", True))
+        self.assertEqual(server.read_config()["homeassistant"]["url"], "http://192.168.1.231:8123")
+        self.assertEqual(server.read_config_base()["homeassistant"]["url"], "http://192.168.1.230:8123")   # config.json intacto
+        self.assertEqual(self.post("/api/config", {"token": t, "accion": "campo", "ruta": "github.enabled", "valor": "sí"})[0], 400)
+        self.assertEqual(self.post("/api/config", {"token": t, "accion": "campo", "ruta": "no.existe", "valor": 1})[0], 400)
+        self.post("/api/config", {"token": t, "accion": "campo", "ruta": "homeassistant.url", "valor": None})
+        self.assertEqual(server.read_config()["homeassistant"]["url"], "http://192.168.1.230:8123")
+
+    def test_servicios_vigilados(self):
+        t = self.token()
+        nuevos = [{"id": "web", "name": "Web", "url": "http://192.168.1.221/"},
+                  {"id": "nas", "kind": "server", "name": "NAS", "url": "tcp://192.168.1.77:22", "ip": "192.168.1.77", "critical": True}]
+        code, d = self.post("/api/config", {"token": t, "accion": "checks", "checks": nuevos})
+        self.assertEqual((code, d["checks_cambiados"], [c["id"] for c in server.read_checks()]), (200, True, ["web", "nas"]))
+        self.assertEqual(self.post("/api/config", {"token": t, "accion": "checks", "checks": [{"id": "x", "url": "ftp://x"}]})[0], 400)
+        self.assertEqual(self.post("/api/config", {"token": t, "accion": "checks", "checks": nuevos + [nuevos[0]]})[0], 400)
+        self.assertEqual(self.post("/api/config", {"token": t, "accion": "checks", "checks": [{"id": "y", "url": "http://x", "rm": 1}]})[0], 400)
+        self.post("/api/config", {"token": t, "accion": "checks", "checks": None})
+        self.assertEqual([c["id"] for c in server.read_checks()], ["web"])
+
+
 class RssSummaryTests(unittest.TestCase):
     def test_corta_en_una_frase_completa(self):
         import xml.etree.ElementTree as ET

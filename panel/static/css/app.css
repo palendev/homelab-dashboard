@@ -1136,3 +1136,30 @@ body.yy-lite .yy-paseo-pos.bajando{animation:none}
 /* Lo que Yayen toca al pasar: un destello breve, para que se vea que interactúa. */
 .yy-tocado{box-shadow:0 0 0 2px #b07aff88, 0 0 18px -4px #b07affaa !important;transition:box-shadow .3s ease}
 body.yy-lite .yy-tocado{box-shadow:0 0 0 2px #b07aff88 !important}
+
+/* Configuración del homelab (T-107): navegación a la izquierda y lista a la derecha. Ámbar = falta algo. */
+.cfg{display:grid;grid-template-columns:320px minmax(0,1fr);gap:16px;height:100%;min-height:0}
+.cfg-nav{display:flex;flex-direction:column;gap:10px;min-height:0}
+.cfg-tab{display:flex;align-items:center;gap:12px;min-height:64px;padding:0 16px;border-radius:18px;border:1px solid var(--line2);background:var(--card,#121019);color:var(--text);font:600 18px var(--sans);text-align:left;cursor:pointer}
+.cfg-tab i{width:24px;height:24px;color:var(--soft);flex:none}.cfg-tab i svg{width:24px;height:24px}
+.cfg-tab span{flex:1}.cfg-tab em{font:600 14px var(--mono);font-style:normal;color:var(--dim)}.cfg-tab em.warn{color:var(--amber)}
+.cfg-tab[aria-pressed="true"]{border-color:var(--accent);background:linear-gradient(135deg,#2f7bff22,#8a2be233)}
+.cfg-nota{margin:4px 2px 0;font-size:14px;color:var(--dim);line-height:1.35}
+.cfg-nav .btn{margin-top:auto;min-height:56px}
+.cfg-lista{display:flex;flex-direction:column;gap:14px;min-height:0;overflow:auto;padding-right:4px}
+.cfg-grupo{display:flex;flex-direction:column;gap:8px}
+.cfg-fila{display:flex;align-items:center;gap:14px;min-height:64px;padding:8px 16px;border-radius:16px;border:1px solid var(--line2);background:var(--card,#121019);color:var(--text);text-align:left;cursor:pointer}
+.cfg-nom{display:flex;flex-direction:column;flex:1;min-width:0}.cfg-nom b{font-size:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cfg-nom small{font-size:14px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cfg-estado{font-size:14px;color:var(--soft);white-space:nowrap}.cfg-estado.ok{color:var(--green)}.cfg-estado.warn{color:var(--amber)}
+.cfg-barra{display:flex;gap:10px}.cfg-barra .btn{min-height:56px}
+.mono{font-family:var(--mono)}
+.cfg-candado{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:34px;align-items:center;max-width:1100px;margin:0 auto;padding:26px 30px}
+.cfg-candado h2{display:flex;align-items:center;gap:10px}.cfg-candado h2 svg{width:26px;height:26px}
+.cfg-candado p{font-size:18px;color:var(--soft)}.cfg-candado .btn{min-height:56px;margin-top:10px;min-width:180px}
+.cfg-form{display:flex;flex-direction:column;gap:10px;margin-top:10px}
+.cfg-form input{height:56px;border-radius:14px;border:1px solid var(--line2);background:#0d0c11;color:var(--text);padding:0 14px;font:500 18px var(--sans)}
+.cfg-form label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--dim)}
+.cfg-form-2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.cfg-form-2 .en-tipos,.cfg-form-2 .actions,.cfg-form-2 .err{grid-column:1/-1}
+body.narrow .cfg{grid-template-columns:1fr}body.narrow .cfg-candado,body.narrow .cfg-form-2{grid-template-columns:1fr}

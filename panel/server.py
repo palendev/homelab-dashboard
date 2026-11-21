@@ -100,11 +100,13 @@ def load_secrets():
 
 
 def expand(value):
-    """Sustituye ${VAR}. Devuelve (texto, variables_que_faltan)."""
+    """Sustituye ${VAR}. Devuelve (texto, variables_que_faltan).
+    T-107: lo escrito en Configuración del panel (secretos.json) manda sobre secrets.env."""
     missing = []
+    panel = secretos_panel()
 
     def repl(match):
-        found = os.environ.get(match.group(1))
+        found = panel.get(match.group(1)) or os.environ.get(match.group(1))
         if not found:
             missing.append(match.group(1))
             return ""
@@ -113,8 +115,61 @@ def expand(value):
     return VAR.sub(repl, str(value)), missing
 
 
+_JSON_CACHE = {}
+
+
+def leer_json_cacheado(path):
+    """JSON de un archivo pequeño, releído solo si cambió (se consulta en cada comprobación)."""
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    clave = (st.st_mtime_ns, st.st_size)
+    cached = _JSON_CACHE.get(path)
+    if cached and cached[0] == clave:
+        return cached[1]
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = None
+    _JSON_CACHE[path] = (clave, data)
+    return data
+
+
+def secretos_panel():
+    data = leer_json_cacheado(DATA_DIR / "secretos.json")
+    return {k: v for k, v in data.items() if isinstance(v, str) and v} if isinstance(data, dict) else {}
+
+
+def config_local():
+    data = leer_json_cacheado(DATA_DIR / "config.local.json")
+    return data if isinstance(data, dict) else {}
+
+
+def aplicar_local(base):
+    """Los cambios hechos en Configuración (T-107) encima de config.json, que se reinstala en cada despliegue."""
+    local = config_local()
+    if not local:
+        return base
+    data = json.loads(json.dumps(base))
+    for ruta, valor in (local.get("campos") or {}).items():
+        partes, nodo = ruta.split("."), data
+        for clave in partes[:-1]:
+            nodo = nodo.get(clave) if isinstance(nodo, dict) else None
+        if isinstance(nodo, dict):
+            nodo[partes[-1]] = valor
+    if isinstance(local.get("checks"), list):
+        data["checks"] = local["checks"]
+    return data
+
+
 def read_config():
-    """config.json → dict. Acepta también el services.json antiguo (lista de páginas)."""
+    """config.json (+ lo cambiado desde el panel) → dict. Acepta también el services.json antiguo."""
+    return aplicar_local(read_config_base())
+
+
+def read_config_base():
+    """config.json tal cual viene del repositorio."""
     for path in (CONFIG, ROOT / "services.json"):
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
@@ -2490,6 +2545,204 @@ def buscar_equipos():
             for (mac, ip), n in zip(items, nombres)]
 
 
+# ---------------- Configuración desde el panel (T-107) ----------------
+# Tres cosas se editan en pantalla, con PIN: credenciales (las ${VARIABLES} de config.json), direcciones (los
+# valores sueltos de config.json: IPs, URLs, interruptores) y la lista de servicios vigilados. Se guardan en el
+# directorio de estado del CT (secretos.json y config.local.json, 0600) y se aplican encima de config.json y
+# secrets.env, así que sobreviven a los despliegues. Las claves nunca vuelven a la pantalla: solo «guardada».
+SECRETO_RE = re.compile(r"TOKEN|KEY|SECRET|PASSWORD|PASS|CLAVE")
+CONFIG_LOCK = threading.Lock()
+SECCIONES = {"checks": "Servicios vigilados", "proxmox": "Proxmox", "opnsense": "OPNsense", "network": "Red",
+             "homeassistant": "Home Assistant", "encendido": "Energía", "pendientes": "Pendientes (Obsidian)",
+             "negocio": "Negocio", "palendev": "palen.dev", "github": "GitHub", "social": "Redes sociales",
+             "youtube": "YouTube", "yayen": "Yayen", "camaras": "Cámaras"}
+ETIQUETAS = {"url": "URL", "ip": "IP", "enabled": "Activado", "verify_tls": "Verificar el certificado", "host": "Host",
+             "channel": "Canal", "model": "Modelo", "nodes": "Nodos", "despertador": "Despertador (Raspberry)",
+             "panel_url": "URL del panel", "aloja_panel": "Nodo que aloja el panel", "apagadores": "Apagadores",
+             "stale_hours": "Horas sin noticias para avisar", "obsidian": "Carpeta del vault", "nota": "Nota de pendientes",
+             "etiqueta": "Etiqueta", "firewall": "Cortafuegos", "isp": "Internet", "switch": "Switch", "name": "Nombre",
+             "detail": "Detalle", "ca_file": "Certificado (CA)", "buscar": "Buscar en Internet", "voice": "Voz",
+             "preset": "Voz · estilo", "semitones": "Voz · semitonos", "length_scale": "Voz · velocidad", "speaker": "Voz · hablante"}
+CHECK_CAMPOS = {"id", "kind", "name", "url", "ip", "headers", "group", "description", "critical", "hidden", "expect",
+                "slow_ms", "verify_tls", "metrics_url", "mac", "method", "os"}
+TEXTO_LIMPIO = re.compile(r"^[^\x00-\x1f\x7f]*$")
+
+
+def variables_usadas(cfg):
+    """{VAR: sección} de todas las ${VAR} de la configuración, en el orden en que aparecen."""
+    out = {}
+
+    def walk(nodo, seccion):
+        if isinstance(nodo, dict):
+            for k, v in nodo.items():
+                walk(v, seccion or k)
+        elif isinstance(nodo, list):
+            for v in nodo:
+                walk(v, seccion)
+        elif isinstance(nodo, str):
+            for nombre in VAR.findall(nodo):
+                out.setdefault(nombre, seccion)
+    for k, v in cfg.items():
+        if not k.startswith("_"):
+            walk(v, k)
+    return out
+
+
+def campos_editables(cfg):
+    """[(ruta, valor)] de los valores sueltos que se pueden cambiar: textos, números e interruptores."""
+    out = []
+
+    def walk(nodo, ruta):
+        for k, v in nodo.items():
+            if k.startswith("_"):
+                continue
+            sub = f"{ruta}.{k}" if ruta else k
+            if isinstance(v, dict):
+                walk(v, sub)
+            elif isinstance(v, bool) or isinstance(v, (int, float)) or (isinstance(v, str) and not VAR.search(v)):
+                out.append((sub, v))
+    walk({k: v for k, v in cfg.items() if k not in ("checks", "groups", "social", "camaras")}, "")
+    return out
+
+
+def etiqueta(ruta):
+    partes = ruta.split(".")[1:]
+    return " · ".join(ETIQUETAS.get(p, p) for p in partes) or ruta
+
+
+def estado_config():
+    """Lo que ve la pantalla de Configuración. Ningún valor secreto sale de aquí."""
+    base, cfg = read_config_base(), read_config()
+    panel, local = secretos_panel(), config_local()
+    variables = []
+    for nombre, seccion in variables_usadas(cfg).items():
+        secreto = bool(SECRETO_RE.search(nombre))
+        origen = "panel" if nombre in panel else "secrets.env" if os.environ.get(nombre) else "falta"
+        item = {"nombre": nombre, "seccion": SECCIONES.get(seccion, seccion), "secreto": secreto, "estado": origen}
+        if not secreto and origen != "falta":
+            item["valor"] = panel.get(nombre) or os.environ.get(nombre, "")
+        variables.append(item)
+    cambiados = local.get("campos") or {}
+    base_vals = dict(campos_editables(base))
+    campos = [{"ruta": ruta, "seccion": SECCIONES.get(ruta.split(".")[0], ruta.split(".")[0]), "etiqueta": etiqueta(ruta),
+               "tipo": "bool" if isinstance(v, bool) else "numero" if isinstance(v, (int, float)) else "texto",
+               "valor": v, "repo": base_vals.get(ruta), "cambiado": ruta in cambiados}
+              for ruta, v in campos_editables(cfg)]
+    checks = [{k: v for k, v in c.items() if k in CHECK_CAMPOS} for c in cfg.get("checks") or [] if isinstance(c, dict)]
+    return {"variables": variables, "campos": campos, "checks": checks, "checks_cambiados": isinstance(local.get("checks"), list)}
+
+
+def guardar_json_privado(path, data):
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{secrets.token_hex(4)}")
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(data, fh, ensure_ascii=False, indent=1)
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, path)
+
+
+def limpiar_check(c, ids):
+    if not isinstance(c, dict) or set(c) - CHECK_CAMPOS:
+        raise ValueError("servicio con campos desconocidos")
+    ident = str(c.get("id") or "").strip()
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,47}", ident) or ident in ids:
+        raise ValueError(f"id de servicio inválido o repetido: {ident or '(vacío)'}")
+    url = str(c.get("url") or "").strip()
+    if not re.match(r"^(https?://|tcp://|\$\{[A-Z0-9_]+\})", url) or len(url) > 400 or not TEXTO_LIMPIO.match(url):
+        raise ValueError(f"{ident}: la URL debe empezar por http://, https:// o tcp://")
+    out = {"id": ident, "url": url, "kind": c.get("kind") if c.get("kind") in ("page", "api", "server", "net") else "page",
+           "name": re.sub(r"\s+", " ", str(c.get("name") or ident)).strip()[:80]}
+    for k in ("ip", "group", "description", "metrics_url", "mac", "method", "os"):
+        if c.get(k) not in (None, ""):
+            v = str(c[k]).strip()
+            if len(v) > 200 or not TEXTO_LIMPIO.match(v):
+                raise ValueError(f"{ident}: {k} inválido")
+            out[k] = v
+    for k in ("critical", "hidden", "verify_tls"):
+        if k in c:
+            out[k] = c[k] is True
+    for k in ("expect", "slow_ms"):
+        if c.get(k) not in (None, ""):
+            out[k] = int(c[k])
+    if c.get("headers"):
+        h = c["headers"]
+        if not isinstance(h, dict) or len(h) > 10 or not all(isinstance(a, str) and isinstance(b, str) and re.fullmatch(r"[A-Za-z0-9-]{1,40}", a)
+                                                             and len(b) <= 400 and TEXTO_LIMPIO.match(b) for a, b in h.items()):
+            raise ValueError(f"{ident}: cabeceras inválidas")
+        out["headers"] = h
+    return out
+
+
+def cambiar_config(body):
+    """accion: variable {nombre, valor|null} · campo {ruta, valor|null} · checks {checks|null}. → (error, código)."""
+    accion = body.get("accion")
+    with CONFIG_LOCK:
+        if accion == "variable":
+            nombre, valor = str(body.get("nombre") or ""), body.get("valor")
+            if nombre not in variables_usadas(read_config()):
+                return "Esa variable no la usa la configuración", 400
+            panel = dict(secretos_panel())
+            if valor is None or valor == "":
+                panel.pop(nombre, None)
+            elif not isinstance(valor, str) or len(valor) > 4096 or not TEXTO_LIMPIO.match(valor):
+                return "Valor inválido (una sola línea, hasta 4096 caracteres)", 400
+            else:
+                panel[nombre] = valor.strip()
+            guardar_json_privado(DATA_DIR / "secretos.json", panel)
+            record_event("accion", f"config/{nombre}", nombre, "", "guardada" if valor else "quitada", "ok", "Configuración · credencial")
+        elif accion == "campo":
+            ruta, valor = str(body.get("ruta") or ""), body.get("valor")
+            actuales = dict(campos_editables(read_config()))
+            if ruta not in actuales:
+                return "Ese ajuste no existe", 400
+            base = dict(campos_editables(read_config_base())).get(ruta)
+            local = dict(config_local())
+            campos = dict(local.get("campos") or {})
+            if valor is None or valor == base:
+                campos.pop(ruta, None)
+            else:
+                tipo = type(actuales[ruta])
+                if tipo is bool and not isinstance(valor, bool):
+                    return "Se esperaba sí o no", 400
+                if tipo in (int, float) and (isinstance(valor, bool) or not isinstance(valor, (int, float))):
+                    return "Se esperaba un número", 400
+                if tipo is str and (not isinstance(valor, str) or len(valor) > 500 or not TEXTO_LIMPIO.match(valor)):
+                    return "Texto inválido (una sola línea, hasta 500 caracteres)", 400
+                campos[ruta] = valor.strip() if isinstance(valor, str) else valor
+            local["campos"] = campos
+            guardar_json_privado(DATA_DIR / "config.local.json", local)
+            record_event("accion", f"config/{ruta}", etiqueta(ruta), "", "cambiado" if ruta in campos else "como en el repo", "ok", "Configuración")
+        elif accion == "checks":
+            lista, local = body.get("checks"), dict(config_local())
+            if lista is None:
+                local.pop("checks", None)
+            else:
+                if not isinstance(lista, list) or len(lista) > 200:
+                    return "Lista de servicios inválida", 400
+                ids, limpios = set(), []
+                try:
+                    for c in lista:
+                        limpio = limpiar_check(c, ids)
+                        ids.add(limpio["id"]); limpios.append(limpio)
+                except (ValueError, TypeError) as error:
+                    return str(error), 400
+                local["checks"] = limpios
+            guardar_json_privado(DATA_DIR / "config.local.json", local)
+            record_event("accion", "config/checks", "Servicios vigilados", "", "editados" if lista is not None else "como en el repo", "ok", "Configuración")
+        else:
+            return "Acción no permitida", 400
+    CHECKS.wake.set()
+    for integ in INTEGRATIONS:
+        integ.wake.set()
+    return None, 200
+
+
+def token_valido(token):
+    with ACTION_LOCK:
+        expiry = ACTION_SESSIONS.get(str(token or ""))
+        return bool(expiry and expiry > time.time())
+
+
 def snapshot():
     system, cpu_history = SAMPLER.snapshot()
     checks, last_run, running = CHECKS.snapshot()
@@ -3282,6 +3535,8 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/api/check":
             trigger_all()
             return self.send_json({"ok": True}, 202)
+        if path == "/api/config":
+            return self.handle_config()
         if path == "/api/pendientes":
             return self.handle_pendientes()
         if path == "/api/casa":
@@ -3641,6 +3896,22 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json({"error": "JSON inválido"}, 400)
         message, code = ha_action(body["entity_id"], str(body.get("accion") or ""))
         return self.send_json({"ok": True, "message": message} if code == 200 else {"error": message}, code)
+
+    def handle_config(self):
+        """Configuración desde el panel (T-107). Siempre con la sesión del PIN (/api/unlock)."""
+        cuerpo = self.leer_json(256 * 1024)
+        if cuerpo is None:
+            return
+        if not token_valido(cuerpo.get("token")):
+            return self.send_json({"error": "Desbloquea el panel con tu PIN"}, 401)
+        if cuerpo.get("accion") != "leer":
+            try:
+                problema, code = cambiar_config(cuerpo)
+            except OSError as error:
+                return self.send_json({"error": f"No se pudo guardar: {error}"}, 500)
+            if problema:
+                return self.send_json({"error": problema}, code)
+        return self.send_json(estado_config())
 
     def handle_pendientes(self):
         """Pendientes del homelab: sin PIN (no tocan ningún equipo), pero solo desde el propio panel (X-Panel)."""

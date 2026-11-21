@@ -8,6 +8,8 @@
   const railTabs = Dash.tabs.filter(t => t.rail);
   const shown = t => !Dash.tabHidden(t.id) && (!t.visibleWhen || !Dash.data || t.visibleWhen(Dash.data));   // Ajustes → Pestañas
   const visibleTabs = () => railTabs.filter(shown);
+  // Vistas fuera de la barra (p. ej. Configuración, T-107) también valen como pestaña actual: no se vuelve a Inicio.
+  const sigueVisible = id => visibleTabs().some(t => t.id === id) || Dash.tabs.some(t => t.id === id && !t.rail);
   const ipPattern = /\b(?:\d{1,3}\.){3}\d{1,3}\b/g;
   const macPattern = /\b(?:[0-9a-f]{2}:){5}[0-9a-f]{2}\b/gi;
 
@@ -197,7 +199,7 @@
       badge.textContent = b?.n || '';
       badge.className = `badge ${b?.level === 'warn' ? 'warn' : ''}`;
     });
-    if (!visibleTabs().some(t => t.id === Dash.current)) show(visibleTabs()[0]?.id || 'inicio');
+    if (!sigueVisible(Dash.current)) show(visibleTabs()[0]?.id || 'inicio');
     const o = overall, pill = $('#overall');
     pill.className = `pill ${o.level}`;
     const unread = d.events.filter(e => e.ts > activitySeenAt).length;
@@ -301,7 +303,7 @@
   // Al ocultar o mostrar pestañas en Ajustes, la barra cambia sin esperar al siguiente sondeo.
   Dash.on('settings', () => {
     railTabs.forEach(t => { const b = rail.querySelector(`[data-tab="${t.id}"]`); if (b) b.hidden = !shown(t); });
-    if (Dash.current && !visibleTabs().some(t => t.id === Dash.current)) show(visibleTabs()[0]?.id || 'inicio');
+    if (Dash.current && !sigueVisible(Dash.current)) show(visibleTabs()[0]?.id || 'inicio');
     railEdges();
   });
   Dash.on('settings', maskSensitive);

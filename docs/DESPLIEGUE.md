@@ -117,6 +117,10 @@ Hace `git pull`, copia al CT y reinstala. **`config.lab.json` del repo se instal
 
 El vault de la PC se copia al CT con Syncthing: `bash deploy/lxc/obsidian-syncthing.sh 111` y los pasos de [OBSIDIAN.md](OBSIDIAN.md).
 
+## Configuración desde la pantalla
+
+Credenciales, IPs y servicios vigilados también se cambian en **Ajustes → Configuración** (con PIN). Eso se guarda en `/var/lib/homelab-panel` y manda sobre `secrets.env` y `config.json`: [CONFIGURACION.md](CONFIGURACION.md).
+
 ## Mientras llega la mini PC: LAB01 como visor (T-102)
 
 Con la pantalla conectada a LAB01, como root en el nodo (en la web de Proxmox: LAB01 → Shell):

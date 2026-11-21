@@ -60,7 +60,8 @@
   // Guardar y Restablecer van junto al título: así las filas de abajo tienen altura de dedo.
   const actions = () => Dash.setHeading(OWNER, `<div class="settings-actions">
       <button class="btn primary" data-save type="button">${I.save} Guardar</button>
-      <button class="btn" data-reset type="button">${I.restart} Restablecer</button></div>`);
+      <button class="btn" data-reset type="button">${I.restart} Restablecer</button>
+      <button class="btn" data-config type="button">${I.lock} Configuración</button></div>`);
 
   /* Teclado numérico para el PIN (cambiar PIN o confirmar ajustes de seguridad). */
   function pinSheet(msg = '') {
@@ -111,6 +112,7 @@
         document.getElementById('tab-sub').textContent = 'Cambios sin guardar';
       });
       document.getElementById('heading-slot').addEventListener('click', e => {
+        if (Dash.current === OWNER && e.target.closest('[data-config]')) return Dash.go('config');   // T-107
         if (Dash.current !== OWNER) return;
         if (e.target.closest('[data-save]')) save(el);
         if (e.target.closest('[data-reset]')) {
