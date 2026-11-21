@@ -8,8 +8,8 @@
 > apagados**, y acabará en una PC independiente, fuera de Proxmox. Eso descarta que el panel lea el vault por
 > red: necesita **su propia copia local**, y eso es lo que hace Syncthing.
 >
-> Como en TrueNAS no corre Syncthing, el par es **el nodo LAB01**, que monta el vault por NFS en solo lectura
-> y se lo sirve al CT. Ver «Cómo está montado hoy».
+> Como en TrueNAS no corre Syncthing, el par es **el nodo LAB01**, que monta el vault por NFS y se lo sirve
+> al CT en los dos sentidos. Ver «Cómo está montado hoy».
 
 
 ## Cómo funciona
@@ -30,14 +30,14 @@ Vault (TrueNAS) ⇄ Syncthing ⇄ copia local /var/lib/homelab-panel/obsidian �
 
 ```
 TrueNAS VM 100  /mnt/tank/data/Hermes/Obsidian/JMTS-Homelab    ← el vault, el original
-      │ NFS de SOLO LECTURA
-LAB01  /mnt/truenas-data/…   + Syncthing (solo envío)
-      │ Syncthing
-CT 111 /var/lib/homelab-panel/obsidian  (réplica, solo recepción) → panel
+      │ NFS
+LAB01  /mnt/truenas-data/…   + Syncthing (como el dueño del vault)
+      │ Syncthing, en los dos sentidos
+CT 111 /var/lib/homelab-panel/obsidian  (copia local) → panel
 ```
 
-El par de Syncthing **no es la PC ni TrueNAS: es el nodo LAB01**, que lee el vault por NFS en solo lectura y
-se lo sirve al CT. Así el panel tiene su copia local —sigue mostrando los pendientes con el NAS o el nodo
+El par de Syncthing **no es la PC ni TrueNAS: es el nodo LAB01**, que monta el vault por NFS y se lo sirve
+al CT. Así el panel tiene su copia local —sigue mostrando los pendientes con el NAS o el nodo
 apagados— sin que haga falta instalar nada en TrueNAS ni en la PC de Jordan.
 
 Todo esto lo deja puesto, de una vez, `deploy/lxc/obsidian-nfs-lab01.sh`, en el nodo y como root, **después**
@@ -52,26 +52,38 @@ Lo que queda montado:
 
 | Dónde | Qué |
 |---|---|
-| LAB01 | `/mnt/truenas-data` por NFS, **ro**, en `/etc/fstab` con automount y `soft` |
+| LAB01 | `/mnt/truenas-data` por NFS en `/etc/fstab`, con automount y `soft` |
 | LAB01 | `obsidian-vault-syncthing.service`, home `/var/lib/syncthing-obsidian`, interfaz en `127.0.0.1:8385` |
-| LAB01 | Carpeta `obsidian-vault` → el vault, **solo envío**, sin fsWatcher (NFS) y reescaneo cada 120 s |
-| CT 111 | `homelab-panel-syncthing.service`, carpeta `obsidian-vault` → `/var/lib/homelab-panel/obsidian`, **solo recepción** |
+| LAB01 | Carpeta `obsidian-vault` → el vault, **enviar y recibir**, sin fsWatcher (NFS) y reescaneo cada 120 s |
+| CT 111 | `homelab-panel-syncthing.service`, carpeta `obsidian-vault` → `/var/lib/homelab-panel/obsidian`, **enviar y recibir** |
 
-El montaje es `ro` a propósito: así el nodo no puede tocar el vault ni por error. La única excepción es el
-marcador `.stfolder` que Syncthing exige dentro de la carpeta; el guion remonta rw un instante, crea esa
-carpeta oculta vacía y vuelve a ro. Ningún archivo del vault se modifica.
+Lo único que el guion añade al vault es `.stfolder`, la carpeta oculta vacía que Syncthing exige como
+marcador. Ninguna nota se modifica al instalar.
 
-### Marcar tareas desde la pantalla: todavía no
+### Marcar tareas desde la pantalla (T-108)
 
-El panel **lee** el vault, pero lo que marques en la pantalla del rack **no llega al vault**. Son dos frenos:
-el montaje del nodo es `ro` y su carpeta es de solo envío, y por debajo las carpetas del vault son `775` del
-uid `100000`, así que ni el usuario del panel ni el de la PC pueden escribir dentro.
+Funciona en los dos sentidos: lo que marcas o añades en la pantalla del rack llega al vault de TrueNAS en
+unos 10–15 s, y lo que escribes en Obsidian aparece en el panel en el siguiente reescaneo.
 
-El tic se queda en la copia del CT y se pierde la próxima vez que esa nota cambie en Obsidian. **Marca en
-Obsidian**; el panel lo refleja en el siguiente sondeo (120 s de reescaneo más la caché de 10 s del panel).
+La parte que no es obvia es **con qué usuario escribe el nodo**. Los archivos del vault son del uid `100000`
+(el mapeo de root de los CT sin privilegios: ya hay otro contenedor escribiendo ahí), y sus carpetas son
+`775`, así que «otros» no pueden escribir. Y el NFS está en `sec=sys` con `root_squash`: root se convierte en
+`nobody` y tampoco puede. La salida es correr el Syncthing del nodo **con ese mismo uid 100000**, que para el
+NAS es el dueño de todo y escribe sin tocar permisos ni ACL en TrueNAS.
 
-Para habilitarlo algún día hacen falta las tres cosas: permisos o una ACL en TrueNAS para el usuario que
-escribe, el montaje del nodo en `rw`, y las dos carpetas de Syncthing en «enviar y recibir».
+Se hace con `setpriv` en el `ExecStart`, no con `User=`: systemd exige un usuario con nombre y no hace falta
+crear uno en el nodo para un uid que ya existe como mapeo de los contenedores. Para acotar lo que ese proceso
+alcanza —uid 100000 es root dentro de cualquier CT sin privilegios—, el servicio lleva `ProtectSystem=strict`
+con `ReadWritePaths` limitado a su propia carpeta de estado y al montaje del vault.
+
+Si algún día el vault cambia de dueño, hay que ajustar `UID_VAULT` en el guion:
+
+```sh
+stat -c %u "/mnt/truenas-data/Hermes/Obsidian/JMTS-Homelab/Inicio.md"
+```
+
+Probado de punta a punta: tarea creada desde `/api/pendientes` → en el vault en ~10 s; marcada como hecha →
+`✅` en el vault en ~15 s; borrada → la nota vuelve a quedar byte a byte como estaba.
 
 ### Cuando el panel se mude a su PC
 
