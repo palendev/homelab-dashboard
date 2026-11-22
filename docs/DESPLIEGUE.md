@@ -123,11 +123,26 @@ Credenciales, IPs y servicios vigilados también se cambian en **Ajustes → Con
 
 ## Mientras llega la mini PC: LAB01 como visor (T-102)
 
+> **Lo que corre hoy en LAB01.** La pantalla la pinta `cage + cog`, arrancados por la unit
+> `panel-kiosco.service`, no el autologin de tty1 con Chromium que monta `kiosco-lab01.sh`. Se instala con:
+>
+> ```sh
+> sh deploy/lxc/kiosco-lab01-servicio.sh            # instalar (vuelve solo tras un reinicio)
+> sh deploy/lxc/kiosco-lab01-servicio.sh --quitar   # devolver tty1 a la consola de login
+> ```
+>
+> Comprobar: `systemctl status panel-kiosco` y, para ver la salida de vídeo,
+> `XDG_RUNTIME_DIR=/run/kiosco WAYLAND_DISPLAY=wayland-0 wlr-randr`.
+>
+> Dos cosas que conviene saber (T-109): el navegador corre como **root**, y en el registro aparecen
+> «Atomic commit failed: Device or resource busy» cada pocos segundos. La salida queda habilitada a
+> 1280×400 y la página carga, pero son reintentos de wlroots y están sin explicar del todo.
+
 Con la pantalla conectada a LAB01, como root en el nodo (en la web de Proxmox: LAB01 → Shell):
 
 ```sh
 cd /root/dashboard-homelab-jmts && git pull
-sh deploy/lxc/kiosco-lab01.sh              # la pantalla de LAB01 pasa a mostrar el panel, sin reiniciar
+sh deploy/lxc/kiosco-lab01.sh              # versión con autologin + Chromium (no es la que corre hoy)
 sh deploy/lxc/kiosco-lab01.sh --quitar     # cuando llegue la mini PC: lo deja todo como estaba
 ```
 
