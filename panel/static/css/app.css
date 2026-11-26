@@ -1164,3 +1164,25 @@ body.yy-lite .yy-tocado{box-shadow:0 0 0 2px #b07aff88 !important}
 .cfg-form-2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .cfg-form-2 .en-tipos,.cfg-form-2 .actions,.cfg-form-2 .err{grid-column:1/-1}
 body.narrow .cfg{grid-template-columns:1fr}body.narrow .cfg-candado,body.narrow .cfg-form-2{grid-template-columns:1fr}
+
+/* ---- Red: conexión a Internet y registro de cortes (26-nov) ---- */
+.net-wan.error .net-icon{background:#3a1311;color:var(--red)}
+.net-wan.ok .net-icon{background:#0f2a18;color:var(--green)}
+.net-wan.error{border-color:#5c2724}
+.inet-card{display:flex;flex-direction:column;gap:8px;padding:14px 16px;min-width:0;min-height:0}
+.inet-card.error{border-color:#5c2724;background:#150b0a}
+.inet-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.inet-stats span{display:flex;flex-direction:column;gap:2px;padding:6px 10px;border:1px solid var(--line);border-radius:10px;background:var(--sunken);min-width:0}
+.inet-stats small{font:14px var(--mono);color:var(--muted);white-space:nowrap}
+.inet-stats b{font:600 20px var(--mono);white-space:nowrap}
+.inet-bars{display:block;width:100%;height:30px;flex:none}
+.inet-bars rect{fill:#30d15899}.inet-bars rect.miss{fill:#ff453acc}
+.inet-cuts{flex:1;min-height:0;display:flex;flex-direction:column;gap:6px}
+.inet-cut{display:flex;align-items:center;gap:10px;min-height:40px;padding:6px 10px;border:1px solid var(--line);border-radius:10px;background:var(--sunken)}
+.inet-cut.open{border-color:#5c2724;background:#2a1513}
+.inet-cut .dot{width:10px;height:10px;flex:none;animation:none}
+.inet-cut span{flex:1;min-width:0}.inet-cut b{display:block;font:500 16px var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.inet-cut em{font:600 16px var(--mono);font-style:normal;color:var(--amber);white-space:nowrap}
+.inet-cut.open em{color:var(--red)}
+.inet-empty{color:var(--muted);font:15px var(--mono);line-height:1.35;padding:6px 2px}
+body.narrow .inet-card{min-height:260px}

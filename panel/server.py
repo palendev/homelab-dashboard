@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import base64
+import errno
 import hashlib
 import hmac
 import html
@@ -24,6 +25,7 @@ import ipaddress
 import os
 import re
 import secrets
+import select
 import sqlite3
 import shutil
 import socket
@@ -633,8 +635,8 @@ STORE = PanelStore()
 EVENTS.extend(STORE.load_events())
 
 
-def record_event(source, ref, name, before, after, level, detail=""):
-    item = {"ts": time.time(), "source": source, "id": ref, "service": name,
+def record_event(source, ref, name, before, after, level, detail="", ts=None):
+    item = {"ts": ts or time.time(), "source": source, "id": ref, "service": name,
             "from": before, "to": after, "level": level, "detail": detail}
     with EVENTS_LOCK:
         EVENTS.appendleft(item)
@@ -1053,6 +1055,154 @@ class CheckMonitor(threading.Thread):
                 item["uptime_24h"] = STORE.uptime(item["id"], 86400)
                 item["uptime_7d"] = STORE.uptime(item["id"], 7 * 86400)
             return items, self.last_run, self.running
+
+
+# ------------------------------------------------------------- Internet ----
+# La salida a Internet se mira aparte de los checks (que van cada 30 s): cada 5 s se intenta abrir una conexión
+# TCP a varios destinos públicos que no dependen de ningún servicio nuestro (DNS anycast de Cloudflare, Google y
+# Quad9). Basta con que conteste uno. Si fallan TODOS en 2 rondas seguidas (~10 s) hay corte: se registra en
+# Actividad con la hora en que empezó, y al volver se registra cuánto duró. Así un corte de 15 s también queda.
+INTERNET_TARGETS = (("1.1.1.1", 443), ("8.8.8.8", 443), ("9.9.9.9", 443))
+INTERNET_INTERVAL = 5
+INTERNET_FAILS = 2
+INTERNET_TIMEOUT = 2.0
+
+
+def duracion_texto(segundos):
+    s = max(0, int(round(segundos)))
+    if s < 60:
+        return f"{s} s"
+    if s < 3600:
+        return f"{s // 60} min {s % 60:02d} s" if s % 60 else f"{s // 60} min"
+    h, m = divmod(s // 60, 60)
+    return f"{h} h {m:02d} min" if m else f"{h} h"
+
+
+def hora_texto(ts):
+    return datetime.fromtimestamp(ts).astimezone().strftime("%H:%M:%S")
+
+
+class InternetMonitor(threading.Thread):
+    def __init__(self):
+        super().__init__(daemon=True, name="internet")
+        self.lock = threading.Lock()
+        self.status, self.since, self.latency, self.target, self.checked_at = "unknown", time.time(), None, None, None
+        self.fails, self.first_fail = 0, None
+        self.latencies = deque(maxlen=72)   # 6 min de muestras para la mini gráfica
+        self.started = time.time()
+
+    @staticmethod
+    def probe():
+        """→ (ms, destino) del primer destino que acepta conexión; (None, None) si ninguno.
+        Los tres a la vez (connect no bloqueante + select): un corte se nota en INTERNET_TIMEOUT, no en 3 veces eso."""
+        start, pending = time.monotonic(), {}
+        try:
+            for host, port in INTERNET_TARGETS:
+                sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                sock.setblocking(False)
+                if sock.connect_ex((host, port)) in (0, errno.EINPROGRESS, errno.EAGAIN):   # 0 = ya conectado; si no, en marcha
+                    pending[sock] = host
+                else:
+                    sock.close()
+            while pending:
+                left = INTERNET_TIMEOUT - (time.monotonic() - start)
+                if left <= 0:
+                    break
+                _, ready, _ = select.select([], list(pending), [], left)
+                for sock in ready:
+                    host = pending.pop(sock)
+                    ok = sock.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR) == 0
+                    sock.close()
+                    if ok:
+                        return max(1, round((time.monotonic() - start) * 1000)), host
+        finally:
+            for sock in pending:
+                sock.close()
+        return None, None
+
+    def last_event(self):
+        with database() as db:
+            row = db.execute("SELECT ts, after FROM events WHERE ref='internet' ORDER BY ts DESC LIMIT 1").fetchone()
+        return row
+
+    def tick(self):
+        began = time.time()   # si esta sonda falla, el corte empezó como tarde aquí
+        ms, host = self.probe()
+        now = time.time()
+        with self.lock:
+            self.checked_at = now
+            self.latencies.append(ms)
+            if ms is not None:
+                self.fails, first_fail = 0, self.first_fail
+                self.first_fail = None
+                self.latency, self.target = ms, host
+                if self.status == "down":
+                    lasted = now - self.since
+                    record_event("net", "internet", "Internet", "down", "up", "ok",
+                                 f"Volvió a las {hora_texto(now)} · estuvo caído {duracion_texto(lasted)} (desde las {hora_texto(self.since)})")
+                    self.status, self.since = "up", now
+                elif self.status == "unknown":
+                    self.status, self.since = "up", now
+                    try:   # el panel se reinició en mitad de un corte: se cierra con la hora de arranque
+                        last = self.last_event()
+                        if last and last[1] == "down":
+                            record_event("net", "internet", "Internet", "down", "up", "ok",
+                                         f"Volvió · estuvo caído al menos {duracion_texto(self.started - last[0])} (desde las {hora_texto(last[0])}; "
+                                         "el panel se reinició durante el corte)")
+                    except sqlite3.Error:
+                        pass
+                return
+            self.latency, self.target = None, None
+            self.fails += 1
+            if self.first_fail is None:
+                self.first_fail = began
+            if self.fails >= INTERNET_FAILS and self.status != "down":
+                self.status, self.since = "down", self.first_fail
+                record_event("net", "internet", "Internet", "up", "down", "error",
+                             "Sin salida a Internet: ni Cloudflare (1.1.1.1), ni Google (8.8.8.8), ni Quad9 (9.9.9.9) responden",
+                             ts=self.first_fail)
+
+    def run(self):
+        while True:
+            began = time.monotonic()
+            try:
+                self.tick()
+            except Exception as error:   # el monitor no puede morir
+                print(f"internet: {error}")
+            time.sleep(max(0.5, INTERNET_INTERVAL - (time.monotonic() - began)))
+
+    def outages(self, days=30, limit=40):
+        """Cortes de los últimos días, del más reciente al más viejo: {start, end (None = sigue), duration}."""
+        cutoff = time.time() - days * 86400
+        try:
+            with database() as db:
+                rows = db.execute("SELECT ts, after FROM events WHERE ref='internet' AND ts>=? ORDER BY ts", (cutoff,)).fetchall()
+        except sqlite3.Error:
+            return []
+        cuts, open_cut = [], None
+        for ts, after in rows:
+            if after == "down" and open_cut is None:
+                open_cut = ts
+            elif after == "up" and open_cut is not None:
+                cuts.append({"start": open_cut, "end": ts, "duration": round(ts - open_cut)})
+                open_cut = None
+        if open_cut is not None:
+            cuts.append({"start": open_cut, "end": None, "duration": round(time.time() - open_cut)})
+        return cuts[::-1][:limit]
+
+    def snapshot(self):
+        with self.lock:
+            state = {"status": self.status, "since": self.since, "latency": self.latency, "target": self.target,
+                     "checked_at": self.checked_at, "interval": INTERNET_INTERVAL, "latencies": list(self.latencies),
+                     "monitor_since": self.started, "targets": [h for h, _ in INTERNET_TARGETS]}
+        cuts = self.outages()
+        day = time.time() - 86400
+        down_24h = sum(min(c["end"] or time.time(), time.time()) - max(c["start"], day) for c in cuts if (c["end"] or time.time()) > day)
+        today = datetime.now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+        state.update({"outages": cuts, "cuts_today": sum(1 for c in cuts if c["start"] >= today),
+                      "down_24h": round(max(0, down_24h)),
+                      "uptime_24h": round(100 - max(0, down_24h) / 864, 2)})
+        return state
 
 
 # ---------------------------------------------------------- integraciones ----
@@ -1577,6 +1727,7 @@ class YouTube(Integration):
 
 SAMPLER = SystemSampler()
 CHECKS = CheckMonitor()
+INTERNET = InternetMonitor()
 class BlogIndexParser(HTMLParser):
     """Recoge rutas de artículos del blog desde el HTML local de palen.dev."""
     def __init__(self):
@@ -2757,6 +2908,7 @@ def snapshot():
                   "memory": memory_stats(), "disks": disk_stats(), "net": system["net"], "cpu_history": cpu_history},
         "checks": checks,
         "network": network_map(),
+        "internet": INTERNET.snapshot(),
         "summary": {"page": summarize(checks, "page"), "api": summarize(checks, "api"), "server": summarize(checks, "server"), "net": summarize(checks, "net"),
                     "last_check": last_run, "checking": running, "interval": int(read_settings().get("checkInterval", CHECK_INTERVAL))},
         "integrations": {i.key: i.snapshot() for i in INTEGRATIONS},
@@ -3966,6 +4118,7 @@ def main():
     host, port = env("HOST", "0.0.0.0"), int(env("PORT", "8080"))
     SAMPLER.start()
     CHECKS.start()
+    INTERNET.start()
     EQUIPOS.start()
     for integration in INTEGRATIONS:
         integration.start()

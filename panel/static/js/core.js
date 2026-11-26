@@ -129,14 +129,18 @@
   /* Sin Internet: el panel sigue funcionando en local. Lo externo (GitHub, YouTube, grupo
      "Externas (Internet)") se resume en un solo aviso en vez de llenar Inicio de errores. */
   const EXTERNAL = new Set(['github', 'youtube']);
-  Dash.offline = d => (d.checks || []).some(c => c.id === 'internet' && c.status === 'down');
+  /* La salida a Internet la mide el servidor cada 5 s (d.internet, varios destinos públicos). */
+  Dash.offline = d => d.internet?.status === 'down' || (d.checks || []).some(c => c.id === 'internet' && c.status === 'down');
   Dash.isExternal = c => /internet/i.test(c.group || '') || c.id === 'internet';
 
   Dash.issues = function (d) {
     const out = [];
     const offline = Dash.offline(d);
-    if (offline) out.push({ level: 'warn', name: 'Sin Internet', source: 'Red', text: 'Lo local sigue funcionando · GitHub y YouTube en pausa',
-      end: 'Externo', go: ['red'] });
+    if (offline) {
+      const desde = d.internet?.since ? Dash.util.time(d.internet.since) : null;
+      out.push({ key: 'net:internet', level: 'error', name: 'Sin Internet', source: 'Red', critical: true, ts: d.internet?.since,
+        text: `${desde ? `Caído desde las ${desde} · ` : ''}lo local sigue funcionando`, end: 'Sin salida', go: ['red'] });
+    }
     for (const c of d.checks || []) {
       if (c.status === 'up' || (offline && Dash.isExternal(c))) continue;
       if (c.id === 'internet') continue;   // la salida a Internet ya tiene su aviso «Sin Internet»

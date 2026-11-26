@@ -1422,6 +1422,65 @@ class ClearEventsTests(unittest.TestCase):
         self.assertEqual(self.call("/api/action", {"token": token, "kind": "events.clear", "filter": "DROP"})[0], 400)
 
 
+class InternetMonitorTests(unittest.TestCase):
+    """T-112: la salida a Internet se vigila cada 5 s y cada corte queda en Actividad con su hora real."""
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        db = patch.object(server, "DATABASE_FILE", Path(tmp.name) / "panel.sqlite3")
+        db.start()
+        self.addCleanup(db.stop)
+        server.PanelStore()
+        saved = list(server.EVENTS)
+        server.EVENTS.clear()
+        self.addCleanup(lambda: (server.EVENTS.clear(), server.EVENTS.extend(saved)))
+        self.mon = server.InternetMonitor()
+
+    def sonda(self, *resultados):
+        for r in resultados:
+            with patch.object(server.InternetMonitor, "probe", staticmethod(lambda r=r: r)):
+                self.mon.tick()
+
+    def test_un_fallo_suelto_no_es_corte(self):
+        self.sonda((12, "1.1.1.1"), (None, None), (15, "8.8.8.8"))
+        snap = self.mon.snapshot()
+        self.assertEqual((snap["status"], snap["latency"], snap["target"]), ("up", 15, "8.8.8.8"))
+        self.assertEqual(snap["latencies"], [12, None, 15])
+        self.assertEqual((snap["outages"], snap["cuts_today"], snap["down_24h"], snap["uptime_24h"]), ([], 0, 0, 100))
+        self.assertEqual(server.events(), [])
+
+    def test_corte_y_vuelta_quedan_en_actividad(self):
+        self.sonda((12, "1.1.1.1"))
+        antes = time.time()
+        self.sonda((None, None), (None, None))
+        snap = self.mon.snapshot()
+        self.assertEqual(snap["status"], "down")
+        self.assertGreaterEqual(snap["since"], antes)           # empieza en la primera sonda fallida, no en la segunda
+        self.assertLessEqual(snap["since"], time.time())
+        self.assertEqual((server.events()[0]["to"], server.events()[0]["level"]), ("down", "error"))
+        self.assertIsNone(snap["outages"][0]["end"])            # sigue abierto
+        self.sonda((20, "9.9.9.9"))
+        snap = self.mon.snapshot()
+        self.assertEqual(snap["status"], "up")
+        ev = server.events()[0]
+        self.assertEqual((ev["source"], ev["id"], ev["from"], ev["to"], ev["level"]), ("net", "internet", "down", "up", "ok"))
+        self.assertIn("estuvo caído", ev["detail"])
+        self.assertEqual(len(snap["outages"]), 1)
+        self.assertIsNotNone(snap["outages"][0]["end"])
+        self.assertEqual(snap["cuts_today"], 1)
+
+    def test_si_el_panel_se_reinicia_en_un_corte_lo_cierra(self):
+        server.record_event("net", "internet", "Internet", "up", "down", "error", "", ts=time.time() - 120)
+        self.sonda((10, "1.1.1.1"))
+        ev = server.events()[0]
+        self.assertEqual(ev["to"], "up")
+        self.assertIn("se reinició durante el corte", ev["detail"])
+
+    def test_duracion_legible(self):
+        self.assertEqual([server.duracion_texto(s) for s in (14, 60, 75, 3600, 3720)],
+                         ["14 s", "1 min", "1 min 15 s", "1 h", "1 h 02 min"])
+
+
 class ApiTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -1450,6 +1509,8 @@ class ApiTests(unittest.TestCase):
             self.assertIn(key, data["summary"])
         self.assertEqual(set(data["integrations"]), {"proxmox", "opnsense", "github", "youtube", "palendev", "social", "negocio", "homeassistant"})
         self.assertIn("network", data)
+        for key in ("status", "since", "latency", "latencies", "outages", "cuts_today", "down_24h", "uptime_24h"):
+            self.assertIn(key, data["internet"])
         self.assertIsInstance(data["pendientes"], list)
 
     def test_static_and_private_files(self):

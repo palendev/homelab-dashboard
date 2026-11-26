@@ -109,6 +109,13 @@ Servidor: `SystemSampler` (2 s), `CheckMonitor` paralelo con latencia alta confi
   "version": "3.3.0", "revision": "abc1234",
   "network": {"isp": {"name": "Internet", "detail": ""}, "firewall": {"name": "OPNsense", "ip": "192.168.1.1", "detail": ""}, "switch": {"name": "Switch", "detail": ""},
     "devices": [{"id": "jordan-pc", "name": "PC de Jordan", "mac": "aa:bb:cc:00:00:03", "ip": "192.168.1.188", "observed": true, "network": null}]},
+  // T-112: salida a Internet, medida por el servidor cada 5 s (TCP:443 a 1.1.1.1, 8.8.8.8 y 9.9.9.9 a la vez; basta uno).
+  // Dos rondas fallidas seguidas (~10 s) = corte: evento source "net", id "internet" (down → error, up → ok) con la hora real de inicio.
+  "internet": {"status": "up|down|unknown", "since": 0, "latency": 14, "target": "1.1.1.1", "checked_at": 0, "interval": 5,
+    "latencies": [14, null, 15],                // últimas 72 sondas (6 min); null = ninguna respondió
+    "monitor_since": 0, "targets": ["1.1.1.1", "8.8.8.8", "9.9.9.9"],
+    "outages": [{"start": 0, "end": 0, "duration": 42}],   // 30 días, del más reciente; end null = sigue caído
+    "cuts_today": 1, "down_24h": 42, "uptime_24h": 99.95},
   "host": "homelab-panel", "ip": "192.168.1.30", "timestamp": "ISO-8601 UTC",
   "panel": {                                   // el propio LXC
     "uptime": 0, "cpu": 3, "cores": 1, "load": [0.04, 0.03, 0.01],
