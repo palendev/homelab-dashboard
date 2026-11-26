@@ -1046,6 +1046,34 @@ class GeminiTests(unittest.TestCase):
         parte = FakeGemini.peticiones[-1][1]["contents"][0]["parts"][0]["inline_data"]
         self.assertEqual(parte, {"mime_type": "audio/webm", "data": "AAAA"})
 
+    def test_si_gemini_falla_transcribe_el_whisper_local(self):
+        """T-112: en la mini PC, sin Gemini (cuota o sin Internet) transcribe el faster-whisper local."""
+        FakeGemini.modo = "cuota"
+        audio = {"audio": "data:audio/webm;base64,AAAA", "mime": "audio/webm"}
+        oido = []
+        with patch.dict(os.environ, {"YAYEN_STT_LOCAL": "http://127.0.0.1:9/stt"}), \
+                patch.object(server, "local_escucha", lambda url, a, mime=None: oido.append((url, mime)) or "¿cómo va el rack?"):
+            self.assertEqual(self.post("/api/yayen/escucha", audio), (200, {"text": "¿cómo va el rack?"}))
+        self.assertEqual(oido, [("http://127.0.0.1:9/stt", "audio/webm")])
+        with patch.dict(os.environ, {"YAYEN_STT_LOCAL": "http://127.0.0.1:9/stt"}), \
+                patch.object(server, "local_escucha", Mock(side_effect=OSError("caído"))):
+            code, data = self.post("/api/yayen/escucha", audio)
+        self.assertEqual((code, data["error"]), (503, "Estoy agotado por ahora. Pregúntame otra vez en un rato."))
+
+    def test_whisper_local_por_http(self):
+        class Stt(BaseHTTPRequestHandler):
+            def do_POST(self):
+                Stt.recibido = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                body = json.dumps({"text": "  hola Yayen  "}).encode()
+                self.send_response(200); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
+            def log_message(self, *a): pass
+        stt = ThreadingHTTPServer(("127.0.0.1", 0), Stt)
+        threading.Thread(target=stt.serve_forever, daemon=True).start()
+        self.addCleanup(lambda: (stt.shutdown(), stt.server_close()))
+        url = f"http://127.0.0.1:{stt.server_address[1]}/stt"
+        self.assertEqual(server.local_escucha(url, "data:audio/webm;base64,AAAA"), "hola Yayen")
+        self.assertEqual(Stt.recibido, {"audio": "data:audio/webm;base64,AAAA", "mime": "audio/webm"})
+
     def test_charla_con_ideas_y_memoria_propia(self):
         """T-91: charlar va al modelo gratis aunque haya Hermes, y propone ideas tocables."""
         code, data = self.post("/api/yayen/charla", {"text": ""})

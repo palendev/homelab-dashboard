@@ -36,7 +36,7 @@ Al preguntar a Hermes, la pose de pensamiento cubre la petición real y termina 
 | Un toque sobre Yayen | Abre sus opciones en órbita. Responden **en local** y **en silencio**, con los datos de `/api/status`, dentro de una nube blanca. |
 | Otro toque (Yayen, la nube o el fondo) | Cierra el panel. Si la nube lleva a una pestaña, tocarla te lleva allí. |
 | Opción «Noticias» | **Noticiero (T-57)**: Yayen busca con la lupa, saca su libro y presenta cada noticia de palen.dev en una tarjeta grande (titular, entradilla del RSS, categoría y hace cuánto). La lee en voz alta y pasa sola a la siguiente. Botones: anterior, pausa, siguiente, «Abrir en palen.dev» y «Terminar». Es la única opción del menú que habla, porque leer es su función; respeta el botón «Voz» (sin voz avanza al ritmo de lectura). El audio de la siguiente se prepara mientras suena la actual. |
-| Mantener pulsado (0,45 s) | Modo **Hermes**: **abre el micrófono y te escucha**. Hablas, y cuando callas (1,2 s) se envía solo; un toque lo manda ya. La respuesta sale en la nube y en voz alta. Sin micrófono (o sin permiso) cae al campo de texto. |
+| Mantener pulsado (0,45 s) | Modo **Hermes**: **abre el micrófono y te escucha**. Hablas, y cuando callas (1,2 s) se envía solo; un toque lo manda ya. La respuesta sale en la nube y en voz alta. Sin micrófono (o sin permiso) Yayen lo dice en la nube y pide conectarlo al jack. |
 
 ## Voz
 
@@ -151,7 +151,9 @@ Respaldos:
 
 - Si Gemini falla o se acaba la cuota del día, contesta Hermes (si está configurado). La etiqueta de la nube dice
   «Agente» en ambos casos.
-- Si no hay Whisper de Hermes para entender la voz, la transcribe Gemini.
+- Para entender la voz: primero **Gemini** (~3 s); si falla, el **faster-whisper local** de `YAYEN_STT_LOCAL`
+  (sin Internet, pero ~23 s en el J4105 de la mini PC, que no tiene AVX); y por último el Whisper de Hermes, si
+  está configurado (T-112).
 
 Configuración en `/etc/homelab-panel/secrets.env` (después, `systemctl restart homelab-panel`):
 
@@ -235,6 +237,7 @@ Al desplegar, `deploy/instalar.sh` añade al final de `secrets.env` las claves n
 | `HERMES_MODEL` | Solo si su API pide un modelo o perfil; vacío = el de Hermes |
 | `YAYEN_STT_URL` | Whisper local (Wyoming) para entenderte. Ej.: `tcp://192.168.1.X:10300` |
 | `YAYEN_TTS_URL` | Piper local (Wyoming) para la voz de Yayen. Ej.: `tcp://192.168.1.X:10200` |
+| `YAYEN_STT_LOCAL` | Whisper HTTP en la propia máquina, respaldo de Gemini para entenderte (`POST {audio, mime}` → `{text}`). En la mini PC: `http://127.0.0.1:9123/transcribe` |
 | `YAYEN_TTS_VOICE` | Voz base de Piper (`es_ES-mls_10246-low`, la que instala `tools/instalar-voz.sh`) |
 
 Después: `systemctl restart homelab-panel`.

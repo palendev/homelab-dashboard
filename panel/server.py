@@ -44,7 +44,7 @@ from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 from urllib.request import (HTTPBasicAuthHandler, HTTPCookieProcessor, HTTPDigestAuthHandler, HTTPPasswordMgrWithDefaultRealm,
-                            HTTPRedirectHandler, HTTPSHandler, Request, build_opener)
+                            HTTPRedirectHandler, HTTPSHandler, Request, build_opener, urlopen)
 
 VERSION = "3.3.0"
 ROOT = Path(__file__).resolve().parent
@@ -3234,6 +3234,15 @@ def hermes_ultima_respuesta(mensajes):
 VOICE_IN_MAX = 3 * 1024 * 1024   # un data URL de ~30 s de opus cabe de sobra
 
 
+def local_escucha(url, audio_url, mime=None):
+    """Audio (data URL) → texto, con el faster-whisper local de la mini PC (homelab-whisper.service en
+    127.0.0.1, YAYEN_STT_LOCAL). Respaldo sin Internet: POST {"audio", "mime"} → {"text"}."""
+    data = json.dumps({"audio": audio_url, "mime": mime or "audio/webm"}).encode()
+    req = Request(url, data=data, headers={"Content-Type": "application/json"}, method="POST")
+    with urlopen(req, timeout=90) as r:
+        return (json.loads(r.read().decode()).get("text") or "").strip()
+
+
 def hermes_escucha(audio_url, mime=None):
     """Audio (data URL) → lo que dijo, en texto."""
     cfg = hermes_settings()
@@ -3784,17 +3793,34 @@ class Handler(SimpleHTTPRequestHandler):
         audio = cuerpo.get("audio")
         if not isinstance(audio, str) or not audio.startswith("data:"):
             return self.send_json({"error": "Se esperaba {\"audio\": \"data:…\"}"}, 400)
-        gemini = gemini_settings()
-        try:
-            return self.send_json({"text": hermes_escucha(audio, cuerpo.get("mime"))})
-        except VoiceError as error:
-            if not gemini["key"]:
-                return self.send_json({"error": mensaje_yayen(error)}, 503)
-        try:   # sin Whisper de Hermes, transcribe Gemini
-            texto = gemini_escucha(gemini, audio, cuerpo.get("mime"))
-            return self.send_json({"text": texto} if texto else {"error": "No te entendí; prueba otra vez."}, 200 if texto else 503)
-        except VoiceError as error:
-            return self.send_json({"error": mensaje_yayen(error)}, 503)
+        gemini, mime = gemini_settings(), cuerpo.get("mime")
+        local = os.environ.get("YAYEN_STT_LOCAL")
+        ultimo = None
+        # 1) Gemini: en la mini PC transcribe en ~3 s. Es el principal.
+        if gemini["key"]:
+            try:
+                texto = gemini_escucha(gemini, audio, mime)
+                if texto:
+                    return self.send_json({"text": texto})
+            except VoiceError as error:
+                ultimo = error
+        # 2) faster-whisper en la propia máquina (YAYEN_STT_LOCAL): funciona sin Internet, pero en el J4105
+        #    de la mini PC, sin AVX, tarda ~23 s. Solo de respaldo.
+        if local:
+            try:
+                texto = local_escucha(local, audio, mime)
+                if texto:
+                    return self.send_json({"text": texto})
+            except Exception as error:   # el respaldo no puede tumbar la petición
+                print(f"yayen: whisper local: {error}")
+        # 3) El Whisper de Hermes, si está configurado; si no hay ningún otro oído, también, para que el
+        #    registro diga qué falta (HERMES_URL).
+        if hermes_settings()["url"] or not (gemini["key"] or local):
+            try:
+                return self.send_json({"text": hermes_escucha(audio, mime)})
+            except VoiceError as error:
+                ultimo = error
+        return self.send_json({"error": mensaje_yayen(ultimo) if ultimo else "No te entendí; prueba otra vez."}, 503)
 
     def handle_calienta(self):
         """POST {"active": true|false} → prepara (o suelta) el Whisper de Hermes."""

@@ -288,15 +288,22 @@
       voiceCache.delete(old); URL.revokeObjectURL(oldUrl);
     }
   }
+  const voiceInflight = new Map();  // frase → promesa en curso: si ya se está pidiendo, se reusa (toque mientras se prepara)
   async function fetchVoice(text, ahead = false) {
+    if (!text) return null;
     if (voiceCache.has(text)) return voiceCache.get(text);
-    const r = await fetch('/api/yayen/voz', {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Panel': '1' },
-      body: JSON.stringify(ahead ? { text, prefetch: true } : { text }),
-    });
-    if (r.ok) { const url = URL.createObjectURL(await r.blob()); remember(text, url); return url; }
-    if (r.status === 503) { serverVoice = false; setTimeout(() => { serverVoice = true; }, 300000); }
-    return r.status === 409 ? 'ocupado' : null;
+    if (voiceInflight.has(text)) return voiceInflight.get(text);  // misma frase ya en camino: no la pidas dos veces
+    const job = (async () => {
+      const r = await fetch('/api/yayen/voz', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Panel': '1' },
+        body: JSON.stringify(ahead ? { text, prefetch: true } : { text }),
+      });
+      if (r.ok) { const url = URL.createObjectURL(await r.blob()); remember(text, url); return url; }
+      if (r.status === 503) { serverVoice = false; setTimeout(() => { serverVoice = true; }, 300000); }
+      return r.status === 409 ? 'ocupado' : null;
+    })();
+    voiceInflight.set(text, job);
+    try { return await job; } finally { voiceInflight.delete(text); }
   }
 
   /* alTerminar: se llama cuando acaba de sonar (o si no pudo sonar), nunca si otra frase la cortó. */
@@ -322,6 +329,34 @@
     }
     browserSpeak(text, fin);
   }
+
+  /* ---------- pre-síntesis de las opciones (T-111) ----------
+     El Celeron tarda ~14 s en sintetizar una frase nueva (sin AVX), pero una ya dicha sale al instante
+     (caché del servidor). Así que al abrir el menú se van preparando en segundo plano las frases de los
+     botones más usados, CONGELANDO aquí la frase exacta que se dirá al tocar — porque answer[] elige una
+     variante al azar en cada llamada y, si no se fija, la caché no acierta. Secuencial, para no saturar el
+     motor; al tocar algo (o cerrar) se para y se le deja el motor a la frase de verdad. */
+  const PRE_ORDEN = ['what', 'summary', 'srv'];
+  let preSeq = 0, preDataRef = null;
+  function preparVoces() {
+    if (!Dash.data || !S.voice || !serverVoice) return;
+    // Congela las frases POR INSTANTÁNEA DE DATOS: mientras Dash.data sea el mismo objeto (entre sondeos),
+    // se reusan las mismas frases, así que reabrir el menú NO vuelve a sintetizar. Solo al llegar datos
+    // nuevos se recongela (answer[] vuelve a elegir variante) y se recalienta lo que haga falta.
+    if (preDataRef !== Dash.data || !S.pre) {
+      preDataRef = Dash.data; S.pre = {};
+      for (const id of PRE_ORDEN) { try { S.pre[id] = answer[id](Dash.data); } catch (_) {} }
+    }
+    const mi = ++preSeq;
+    (async () => {
+      for (const id of PRE_ORDEN) {
+        if (mi !== preSeq) return;                         // cancelado por un toque o por cerrar el menú
+        const voz = S.pre[id] && S.pre[id].voz;
+        if (voz && !voiceCache.has(voz)) { try { await fetchVoice(voz, true); } catch (_) {} }  // la ya calentada no se repite
+      }
+    })();
+  }
+  function pararVoces() { preSeq++; }
 
   /* ---------- capa de opciones ---------- */
   const svgIcon = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
@@ -447,7 +482,7 @@
     ov.classList.toggle('linked', !!S.target);
     // Solo suena lo que contesta el agente. Las respuestas del menú salen de datos que ya están en la
     // pantalla, y sintetizarlas costaba unos segundos de espera para leer en voz alta lo que ya se ve.
-    if (asAnswer) { cloud(true); if (r.agente) speak(r.voz || r.p || r.t); }
+    if (asAnswer) { cloud(true); if (r.agente || r.voz) speak(r.voz || r.p || r.t); }  /* T-110: las respuestas con voz tambien suenan (Jordan las quiere en voz alta) */
   }
   function bump(cls) {
     avatares.forEach(a => { if (cls === 'hop') { a.api.saltar(); a.api.efecto('chispas', 650); } else if (cls === 'flap') a.api.saludar(); });
@@ -467,6 +502,7 @@
     say({ t: pick(['¿Qué necesitas, Jordan?', 'Dime, Jordan.', '¿En qué te ayudo?']),
       p: o && o.level === 'error' ? 'Hay algo caído; pregúntame qué hay de nuevo.' : 'Toca una opción o «Charlar». Para el homelab, mantenme pulsado.' }, false);
     later(() => { S.temp = null; paint(); }, 1300);
+    preparVoces();   // va calentando en segundo plano las frases de los botones más usados
   }
   function close() {
     if (!ov) return;
@@ -477,6 +513,7 @@
     lector.apagar();
     charla.apagar();
     stopVoice();
+    pararVoces();   // deja de preparar, pero conserva S.pre: si al reabrir los datos son los mismos, ya está calentado
     ov.classList.remove('on', 'answer', 'thinking', 'agente', 'linked');
     ov.setAttribute('aria-hidden', 'true');
     layout(); syncAvatarVisibility(); paint();
@@ -687,9 +724,10 @@
 
   function act(id) {
     touchIdle();
+    pararVoces();   // al tocar, deja de preparar otras frases y libera el motor para esta
     const d = Dash.data;
     if (!d) return say({ t: 'Un momento', p: 'Todavía no me llegan los datos del panel. Dame un segundo.' });
-    if (id === 'check') { Dash.emit('check'); return think(() => answer.summary(Dash.data), 2600); }
+    if (id === 'check') { Dash.emit('check'); return think(() => (S.pre && S.pre.summary) || answer.summary(Dash.data), 2600); }
     if (id === 'rec') {
       const next = !Dash.settings.recording;
       return Promise.resolve(Dash.saveSettings({ recording: next }))
@@ -700,7 +738,7 @@
     }
     if (id === 'rest') { close(); S.rest = true; paint(); Dash.toast('Me quedo descansando. Tócame cuando me necesites.'); return; }
     if (id === 'leer') return lector.empezar();
-    think(() => answer[id](Dash.data));
+    think(() => (S.pre && S.pre[id]) || answer[id](Dash.data));
   }
 
   /* Mantener pulsado = hablarle al agente. El panel hace de puente (POST /api/yayen/pregunta): las claves
@@ -823,16 +861,18 @@
       say({ t: 'Todavía no pienso por mi cuenta', p: 'Falta terminar de configurarme en el panel. Por ahora, toca una opción.' });
       return later(() => { S.temp = null; paint(); }, 1600);
     }
-    if (!puedeOir()) return campoDeTexto('Aquí no puedo abrir el micrófono. Escríbele.');
+    if (!puedeOir()) { say({ t: 'No puedo abrir el micrófono', p: 'Revisa que esté conectado al jack.' }); return later(() => { S.temp = null; paint(); }, 1800); }
 
     ask.hidden = true;
     ov.classList.add('oyendo');
     say({ t: 'Te escucho…', p: 'Habla y cuando pares te entiendo. Toca para enviar ya.' }, false);
     const r = await escuchar();
     if (!S.menu || !S.agente) return;
-    if (r.fallo === 'permiso') return campoDeTexto('No me dejaron usar el micrófono. Escríbeme mientras tanto.');
-    if (r.fallo) return campoDeTexto(typeof r.fallo === 'string' && r.fallo !== 'sin-microfono'
-      ? `${r.fallo} Escríbeme mientras tanto.` : 'No pude escucharte. Escríbeme mientras tanto.');
+    ov.classList.remove('oyendo');
+    if (r.fallo === 'permiso') { say({ t: 'Sin permiso del micrófono', p: 'No me dejaron usarlo.' }); return later(() => { S.temp = null; paint(); }, 1800); }
+    if (r.fallo) { say(r.fallo === 'sin-microfono'
+      ? { t: 'Conéctame un micrófono', p: 'Enchúfalo al jack y te escucho.' }
+      : { t: 'No pude escucharte', p: 'Mantenme pulsado e inténtalo otra vez.' }); return later(() => { S.temp = null; paint(); }, 2000); }
     if (r.vacio) { say({ t: 'No te oí', p: 'No me llegó nada. Mantenme pulsado y háblame.' }); return later(() => { S.temp = null; paint(); }, 1600); }
     preguntar(r.texto);
   }
