@@ -166,6 +166,8 @@
     for (const n of it.proxmox?.data?.nodes || []) {
       if (n.status !== 'online') out.push({ level: 'error', name: `Nodo ${n.node}`, source: 'Servidor', text: 'Nodo fuera de línea', end: 'Offline', critical: true, go: ['proxmox'] });
     }
+    for (const sN of saturatedNodes(d)) out.push({ key: `sat:${sN.node}`, level: 'warn', name: `Nodo ${sN.node}`, source: 'Servidor',
+      text: `${sN.resources.join(', ')} al límite`, end: 'Saturado', go: ['proxmox'] });
     for (const r of offline ? [] : it.github?.data?.repos || []) {
       if (!r.access) out.push({ level: 'warn', name: r.repo, source: 'GitHub', text: r.error, end: 'Sin acceso', go: ['workflows'] });
       for (const wf of r.workflows) {

@@ -1107,7 +1107,8 @@ body.narrow .en-hoja{grid-template-columns:1fr}
    tarjetas y arregla lo que ve. Se aparta solo cuando se abre su menú. */
 .yy-paseo{position:fixed;inset:0;z-index:40;pointer-events:none;opacity:0;transition:opacity .35s ease}
 .yy-paseo.on{opacity:1}
-.yy-paseo-pos{position:absolute;left:0;top:0;will-change:transform}
+.yy-paseo-pos{position:absolute;left:0;top:0;will-change:transform;pointer-events:none}
+.yy-paseo.on .yy-paseo-pos{pointer-events:auto}
 /* El lado lo pone `yayen-paseo.js` en `--yy-tam`: se calcula para que ocupe lo mismo en pantalla
    aunque el lienzo esté encogido con `zoom` (la mini PC lo encoge a 0,6). 118 px es el respaldo. */
 .yy-paseo-yy{width:var(--yy-tam,118px);height:var(--yy-tam,118px);transform:scaleX(var(--lado,1))}

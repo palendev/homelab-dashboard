@@ -177,14 +177,12 @@
   function paint(d) {
     try { if (d.encendido?.despertador) localStorage.setItem(DESPERTADOR, d.encendido.despertador); } catch (_) { /* sin almacenamiento */ }
     Dash.data = d;
-    const saturated = Dash.saturatedNodes(d);
     const overall = Dash.overall(d);
     const app = $('#app');
-    const pressure = saturated.map(n => `${n.node}: ${n.resources.join(', ')}`);
     const alerts = overall.list.map(a => `${a.name}: ${a.text}`);
-    app.classList.toggle('alert-active', saturated.length > 0 || alerts.length > 0);
-    app.dataset.alertCount = String(alerts.length + saturated.length);
-    app.title = [...alerts, ...pressure].join(' · ');
+    app.classList.toggle('alert-active', alerts.length > 0);
+    app.dataset.alertCount = String(alerts.length);
+    app.title = alerts.join(' · ');
     Dash.applySettings(d.settings);
     Dash.pruneSilenced(d);
     const tab = Dash.tabs.find(t => t.id === Dash.current);
@@ -251,7 +249,8 @@
   $('#recording').addEventListener('click', () => Dash.saveSettings({ recording: !Dash.settings.recording }));
   $('#overall').addEventListener('click', () => {
     const first = Dash.data && Dash.overall(Dash.data).list[0];
-    if (first) Dash.go(...first.go); else show(visibleTabs()[0]?.id || 'inicio');
+    // Sin avisos, la píldora («N eventos nuevos» / «Todo en orden») lleva a Actividad, el historial de eventos.
+    if (first) Dash.go(...first.go); else show(shown(Dash.tabs.find(t => t.id === 'actividad') || {}) ? 'actividad' : visibleTabs()[0]?.id || 'inicio');
   });
 
   /* ---------- hoja de detalle ---------- */
@@ -274,6 +273,7 @@
     const t = e.changedTouches[0], dx = t.clientX - sx, dy = t.clientY - sy;
     if (Dash.sheet.isOpen || Date.now() - st > 600 || Math.abs(dx) < 80 || Math.abs(dy) > Math.abs(dx) * 0.6) return;
     if (e.target.closest('.chips')) return;
+    if (e.target.closest('input, select, textarea, .range, [data-setting]')) return;   // no robar el arrastre a sliders/controles
     const tabs = visibleTabs();
     const i = tabs.findIndex(x => x.id === Dash.current);
     const next = tabs[i < 0 ? 0 : i + (dx < 0 ? 1 : -1)];

@@ -108,7 +108,10 @@
         if (!input) return;
         const k = input.dataset.setting;
         dirty[k] = input.type === 'range' ? Number(input.value) : input.value;
-        if (k === 'brightness') el.querySelector('[data-k="bright"]').textContent = `${input.value} %`;
+        if (k === 'brightness') {
+          el.querySelector('[data-k="bright"]').textContent = `${input.value} %`;
+          document.documentElement.style.setProperty('--screen-brightness', String(Number(input.value) / 78));   // vista previa en vivo
+        }
         document.getElementById('tab-sub').textContent = 'Cambios sin guardar';
       });
       document.getElementById('heading-slot').addEventListener('click', e => {

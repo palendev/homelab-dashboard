@@ -352,7 +352,7 @@
   rafId = setInterval(bucle, LIGERO() ? 66 : 33);     // 15 fps en la mini PC, 30 en lo demás
 
   /* Se le puede tocar aunque la capa no capture toques: solo él, y abre su menú de siempre. */
-  sitio.style.pointerEvents = 'auto';
+  /* pointer-events lo gobierna el CSS: solo es tocable con .yy-paseo.on. Si no, el muñeco aparcado e invisible en (0,0) tapaba el botón Inicio (T-112). */
   sitio.style.cursor = 'pointer';
   sitio.addEventListener('click', () => Dash.yayen?.open?.(false));
 
