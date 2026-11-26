@@ -580,13 +580,13 @@
     let last = performance.now(), raf = 0, timer = 0, vivo = true, activo = true;
     function programar() {
       if (!vivo || !activo) return;
-      if (ligero) timer = setTimeout(() => { timer = 0; raf = requestAnimationFrame(frame); }, 1000 / 12);
+      if (ligero) timer = setTimeout(() => { timer = 0; raf = requestAnimationFrame(frame); }, 1000 / (o.fps || 12));
       else raf = requestAnimationFrame(frame);
     }
     function frame(now) {
       raf = 0;
       if (!vivo || !activo) return;
-      const dt = Math.min(.05, (now - last) / 1000); last = now;
+      const dt = Math.min(ligero ? .12 : .05, (now - last) / 1000); last = now;   // a pocos fps el tope de .05 lo ponía a cámara lenta
       paso(dt, now); dibujar(now);
       programar();
     }

@@ -894,6 +894,7 @@ body.yy-lite .yy-orbit ellipse{animation:none!important}
    sin parar. El marco de alerta ocupa la pantalla entera y las bolitas de estado son veintitantas. */
 body.yy-lite :is(.app.alert-active::after,.recording-label:before,.dot.error,.dot.run,
   .yt-subscribe,.yt-subscribe:after,.mapa .wire.on,.mcenter .halo){animation:none!important}
+body.yy-lite .app.alert-active::after{animation:none!important}  /* fuera de :is(): un pseudo-elemento ahi no vale y Chromium lo descartaba */
 body.yy-lite .dot.error,body.yy-lite .dot.run{opacity:1}
 body.yy-lite .yy-opt i,body.yy-lite .yy-cloud,body.yy-lite .yy-bub{box-shadow:none!important}
 body.yy-lite .yy-ov.answer .yy-cloud{animation:yy-cloud-in .3s ease-out}

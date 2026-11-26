@@ -40,9 +40,9 @@
   // slot: 'hero' (Inicio), 'overlay' (menú) o el id de la pestaña donde vive (p. ej. 'workflows').
   function crearAvatar(el, slot) {
     if (!window.YayenVivo || !el) return null;
-    // Siempre vivo, también en la mini PC: allí va en modo ligero (12 fps, sin desenfoques ni motas), pero respira,
+    // Siempre vivo, también en la mini PC: allí va en modo ligero (30 fps, sin desenfoques ni motas), pero respira,
     // parpadea, mira alrededor y hace sus gestos. Solo se pausa cuando no está a la vista.
-    const api = YayenVivo.crear(el, { vida: true, seguir: true, majestuoso: !lite, ligero: lite, interactivo: false, logo: true, encuadre: 'cerca' });
+    const api = YayenVivo.crear(el, { vida: true, seguir: true, majestuoso: !lite, ligero: lite, fps: 30, interactivo: false, logo: true, encuadre: 'cerca' });
     const avatar = { el, slot, api, key: '' };
     avatares.push(avatar);
     syncAvatarVisibility();

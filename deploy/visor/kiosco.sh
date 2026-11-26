@@ -6,6 +6,8 @@
 #
 #   sudo sh deploy/visor/kiosco.sh http://IP-DEL-LXC:8080
 #
+# En la mini PC, donde el panel corre nativo, NO: allí va deploy/visor/instalar.sh.
+#
 # Pantalla: Wisecoco 7,84" 1280×400 por HDMI; táctil y alimentación por USB-C (sin drivers).
 set -eu
 

@@ -19,6 +19,16 @@
 
 El panel (servidor y datos) vive en el **LXC**: se puede probar desde cualquier navegador de la red antes de que llegue la mini PC. La mini PC solo abre el navegador a pantalla completa.
 
+## Hoy: la mini PC nativa (desde el 24-nov-2026)
+
+El esquema de arriba es el original. Desde el 24-nov el panel **corre nativo en una mini PC** (`dasboard-yayen`, `192.168.1.50`, Debian 13): servidor (`homelab-panel.service`, `/opt/homelab-panel/app`, datos en el SSD `/datos/homelab-panel`) y pantalla en la misma máquina. El CT 111 se destruyó esa noche. Lo que sigue de LXC vale como referencia, pero **`desplegar-ct111.sh` ya no tiene destino**.
+
+El kiosco de la mini PC está en [`deploy/visor/`](../deploy/visor/) (`sudo sh deploy/visor/instalar.sh`); no uses `deploy/visor/kiosco.sh` en ella, que escribe otro lanzador:
+
+- **`panel-kiosco`**: cage + Chromium contra `http://localhost:8080/?ligero=1` (localhost = contexto seguro, el micrófono funciona sin banderas). `?ligero=1` porque Yayen a 60 fps ponía la GPU (UHD 600) al 53–80 % y el compositor acababa **congelando la imagen**; en ligero va a 30 fps y la GPU a ~6 %. `WLR_DRM_NO_ATOMIC=1` porque wlroots 0.18 + i915 soltaba «Atomic commit failed: Device or resource busy» varias veces por hora. La salida de cage/Chromium va al journal: `journalctl -t kiosco`.
+- **`vigia-pantalla`** (+ `.service`/`.timer`, cada minuto): pide una captura con `grim`; un compositor sano la da en <1 s y uno congelado se queda esperando. Dos fallos seguidos → mata cage y el bucle del lanzador lo relanza (si no, `systemctl restart getty@tty1`). Registro: `journalctl -u vigia-pantalla`.
+- **Ojo**: el lanzador es un bucle que la sesión de tty1 carga en memoria. Matar cage repite el bucle *viejo*; para que un cambio del archivo surta efecto, `systemctl restart getty@tty1`.
+
 ## 1. Crear el LXC en LAB01 (una vez)
 
 En el shell del nodo (web de Proxmox → LAB01 → Shell), como root:

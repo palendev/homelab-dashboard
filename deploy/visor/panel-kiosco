@@ -1,0 +1,25 @@
+#!/bin/sh
+# Kiosco del panel en la mini PC: cage + Chromium a pantalla completa.
+# OJO: este bucle se carga en memoria al iniciar la sesión de tty1. Matar cage solo repite el bucle
+# ya cargado; para que un cambio en ESTE archivo surta efecto: systemctl restart getty@tty1
+URL="http://localhost:8080"
+# ?ligero=1: la GPU de la mini PC (Intel UHD 600) se saturaba al ~80 % con Yayen a 60 fps y el
+# compositor acababa congelando la imagen. En modo ligero baja a ~4 % (medido el 26-nov).
+PAGINA="$URL/?ligero=1"
+while true; do
+  pactl set-card-profile alsa_card.pci-0000_00_0e.0 output:hdmi-stereo+input:analog-stereo 2>/dev/null; H=$(pactl list short sinks 2>/dev/null | grep -i hdmi | awk "{print \$2}" | head -1); [ -n "$H" ] && pactl set-default-sink "$H" 2>/dev/null; [ -n "$H" ] && pactl set-sink-volume "$H" 100% 2>/dev/null; [ -n "$H" ] && pactl set-sink-mute "$H" 0 2>/dev/null
+  until curl -fsS -m 3 -o /dev/null "$URL/api/health"; do sleep 3; done
+  # La salida de cage/Chromium va al journal (journalctl -t kiosco) para poder ver qué pasó
+  # si la imagen se vuelve a congelar.
+  # WLR_DRM_NO_ATOMIC=1 (26-nov): con la API atómica, wlroots 0.18 + i915 soltaba «Atomic commit failed: Device or
+  # resource busy» varias veces por hora (journalctl -t kiosco), sospechoso de dejar la imagen congelada. La API
+  # legacy de DRM no tiene ese fallo con una sola pantalla.
+  WLR_DRM_NO_ATOMIC=1 cage -s -- chromium --kiosk "$PAGINA" \
+    --noerrdialogs --disable-infobars --no-first-run --disable-session-crashed-bubble \
+    --use-fake-ui-for-media-stream \
+    --disable-features=Translate,TranslateUI,TouchpadOverscrollHistoryNavigation --overscroll-history-navigation=0 \
+    --disable-pinch --touch-events=enabled --password-store=basic --check-for-update-interval=31536000 \
+    --disable-background-networking --disable-component-update --disable-sync --no-default-browser-check \
+    --ozone-platform=wayland --autoplay-policy=no-user-gesture-required 2>&1 | systemd-cat -t kiosco
+  sleep 3
+done
