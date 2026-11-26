@@ -159,6 +159,10 @@
     }
     if (!(Dash.settings.hiddenTabs || []).includes('negocio')) out.push(...(Dash.negocioIssues?.(d) || []));   // T-60, solo si la pestaña está activa
     if (Dash.palenStale?.(d)) out.push({ level: 'warn', name: 'Noticias de palen.dev', source: 'palen.dev', text: `Sin publicar desde hace más de ${it.palendev.data.stale_hours} h`, end: 'Atrasadas', go: ['palendev'] });
+    // Borradores esperando en el panel editorial del CMS: también es trabajo pendiente de palen.dev.
+    const borradores = Number(it.palendev?.data?.cms?.noticias?.borradores) || 0;
+    if (borradores > 0) out.push({ key: 'palendev:borradores', level: 'warn', name: 'Noticias por publicar', source: 'palen.dev',
+      text: `${borradores === 1 ? 'Hay 1 borrador esperando' : `Hay ${borradores} borradores esperando`} en el panel editorial`, end: 'Pendientes', go: ['palendev'] });
     for (const n of it.proxmox?.data?.nodes || []) {
       if (n.status !== 'online') out.push({ level: 'error', name: `Nodo ${n.node}`, source: 'Servidor', text: 'Nodo fuera de línea', end: 'Offline', critical: true, go: ['proxmox'] });
     }

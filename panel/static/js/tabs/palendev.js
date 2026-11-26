@@ -31,7 +31,8 @@
     subtitle: () => '',
     badge(d) {
       const apps = (d.checks || []).filter(c => c.group === 'palen.dev' && c.status !== 'up').length;
-      const n = apps + (Dash.palenStale(d) ? 1 : 0) + (d.integrations.palendev?.ok === false ? 1 : 0);
+      const drafts = Number(d.integrations.palendev?.data?.cms?.noticias?.borradores) || 0;   // borradores esperando en el panel editorial
+      const n = apps + (Dash.palenStale(d) ? 1 : 0) + (d.integrations.palendev?.ok === false ? 1 : 0) + drafts;
       return n ? { n, level: apps ? 'error' : 'warn' } : null;
     },
 
