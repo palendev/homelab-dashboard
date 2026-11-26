@@ -116,6 +116,26 @@
   $('#recording').innerHTML = Dash.settings.recording ? Dash.icons.eyeOff : Dash.icons.eye;
   $('#sheet-close').innerHTML = Dash.icons.close;
 
+  /* Cambio de pestaña como pasar la hoja de un libro (CSS .turn-out/.turn-in/.turn-under). Hacia delante si la
+     nueva está a la derecha en la barra; hacia atrás si está a la izquierda. */
+  let turnTimer = null;
+  function pageTurn(tab) {
+    const prev = views.querySelector('.view.active'), next = tab.el;
+    const clean = () => {
+      clearTimeout(turnTimer);
+      views.classList.remove('turning');
+      views.querySelectorAll('.turn-out,.turn-in,.turn-under').forEach(v => v.classList.remove('turn-out', 'turn-in', 'turn-under', 'fwd', 'back'));
+    };
+    clean();
+    views.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v === next));
+    if (!prev || prev === next || document.body.classList.contains('narrow')) return;
+    const order = Dash.tabs.map(t => t.id), fwd = order.indexOf(tab.id) > order.indexOf(prev.dataset.view);
+    views.classList.add('turning');
+    if (fwd) { prev.classList.add('turn-out', 'fwd'); next.classList.add('turn-under', 'fwd'); }
+    else { next.classList.add('turn-in', 'back'); prev.classList.add('turn-under', 'back'); }
+    turnTimer = setTimeout(clean, 560);
+  }
+
   function show(id, params) {
     const tab = Dash.tabs.find(t => t.id === id && shown(t)) || visibleTabs()[0] || Dash.tabs[0];
     if (Dash.sheet.isOpen) Dash.sheet.close();
@@ -125,7 +145,7 @@
       b.setAttribute('aria-selected', String(active));
       if (active) b.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });   // centrada: que no quede bajo el degradado del borde
     });
-    views.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.dataset.view === tab.id));
+    pageTurn(tab);
     $('#tab-title').textContent = tab.label;
     $('#heading-slot').innerHTML = '';
     heading(tab);
