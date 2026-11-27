@@ -116,24 +116,89 @@
   $('#recording').innerHTML = Dash.settings.recording ? Dash.icons.eyeOff : Dash.icons.eye;
   $('#sheet-close').innerHTML = Dash.icons.close;
 
-  /* Cambio de pestaña como pasar la hoja de un libro (CSS .turn-out/.turn-in/.turn-under). Hacia delante si la
-     nueva está a la derecha en la barra; hacia atrás si está a la izquierda. */
-  let turnTimer = null;
+  /* ---------- cambio de pestaña: desvanecimiento ----------
+     La vista de encima (hoja) se desvanece sobre la de debajo. p = cuánto se ha pasado (0 = la hoja tapa del todo,
+     1 = ya desvanecida). Hacia delante se desvanece la actual y aparece la siguiente; hacia atrás la anterior va
+     apareciendo encima de la actual. Con el dedo sigue el arrastre. */
+  const libro = (() => {
+    let st = null, raf = 0;
+    function preparar(hoja, bajo) {
+      cortar();
+      st = { hoja, bajo, p: 0 };
+      views.classList.add('pasando');
+      hoja.classList.add('pg-hoja'); bajo.classList.add('pg-bajo');
+    }
+    function cortar() {
+      cancelAnimationFrame(raf); raf = 0;
+      if (!st) return;
+      st.hoja.classList.remove('pg-hoja'); st.bajo.classList.remove('pg-bajo');
+      st.hoja.style.opacity = '';
+      views.classList.remove('pasando');
+      const fin = st.fin; st = null;
+      fin?.();
+    }
+    function pintar(p) { st.p = p; st.hoja.style.opacity = (1 - p).toFixed(3); }
+    const suave = x => .5 - Math.cos(Math.PI * x) / 2;
+    function animar(desde, hasta, ms, alAcabar) {
+      cancelAnimationFrame(raf);
+      const t0 = performance.now();
+      const paso = now => {
+        const x = Math.min(1, (now - t0) / ms);
+        pintar(desde + (hasta - desde) * suave(x));
+        if (x < 1) raf = requestAnimationFrame(paso);
+        else { raf = 0; alAcabar?.(); }
+      };
+      raf = requestAnimationFrame(paso);
+    }
+    return {
+      get activo() { return !!st; },
+      get animando() { return !!raf; },
+      cortar,
+      /* Al tocar una pestaña: la vista nueva ya es la activa; aquí solo se anima. */
+      auto(prev, next, fwd) {
+        if (fwd) { preparar(prev, next); pintar(0); animar(0, 1, 450, cortar); }
+        else { preparar(next, prev); pintar(1); animar(1, 0, 450, cortar); }
+      },
+      /* Arrastre con el dedo: la pestaña destino aún no es la activa. */
+      empezar(destEl, fwd) {
+        const actual = views.querySelector('.view.active');
+        if (!actual || actual === destEl) return false;
+        if (fwd) { preparar(actual, destEl); pintar(0); } else { preparar(destEl, actual); pintar(1); }
+        return true;
+      },
+      mover(p) { if (st) { cancelAnimationFrame(raf); pintar(Math.max(0, Math.min(1, p))); } },
+      soltar(hasta, alAcabar) {
+        if (!st) return;
+        const ms = Math.max(180, Math.min(450, Math.abs(hasta - st.p) * 450));
+        st.fin = alAcabar;   // cortar() lo ejecuta, también si la animación se interrumpe
+        animar(st.p, hasta, ms, cortar);
+      },
+    };
+  })();
+  /* Redibujar la pestaña (cada sondeo) cambia su HTML entero. Si pasa con el dedo en la pantalla, el elemento tocado
+     desaparece y el navegador manda el resto del toque a ese elemento suelto: el arrastre de la hoja se cortaba y
+     algún toque se perdía. Mientras haya un dedo o una hoja pasando se espera, y se redibuja al acabar. */
+  let dedoHasta = 0, renderPendiente = false;
+  const esperarRender = () => Date.now() < dedoHasta || libro.activo;
+  function renderAplazado() {
+    if (!renderPendiente || esperarRender() || !Dash.data) return;
+    renderPendiente = false;
+    const tab = Dash.tabs.find(t => t.id === Dash.current);
+    if (tab) { tab.render(Dash.data, tab.el); heading(tab); maskSensitive(); }
+  }
+  ['touchstart', 'touchmove'].forEach(t => document.addEventListener(t, () => { dedoHasta = Date.now() + 4000; }, { capture: true, passive: true }));
+  ['touchend', 'touchcancel'].forEach(t => document.addEventListener(t, e => {
+    if (!e.touches.length) { dedoHasta = 0; setTimeout(renderAplazado, 0); }
+  }, { capture: true, passive: true }));
+  setInterval(renderAplazado, 1000);   // por si el final del toque no llegó (caduca a los 4 s)
+  let sinHoja = false;   // el arrastre ya pasó la hoja: show() no la vuelve a animar
   function pageTurn(tab) {
     const prev = views.querySelector('.view.active'), next = tab.el;
-    const clean = () => {
-      clearTimeout(turnTimer);
-      views.classList.remove('turning');
-      views.querySelectorAll('.turn-out,.turn-in,.turn-under').forEach(v => v.classList.remove('turn-out', 'turn-in', 'turn-under', 'fwd', 'back'));
-    };
-    clean();
+    libro.cortar();
     views.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v === next));
-    if (!prev || prev === next || document.body.classList.contains('narrow')) return;
-    const order = Dash.tabs.map(t => t.id), fwd = order.indexOf(tab.id) > order.indexOf(prev.dataset.view);
-    views.classList.add('turning');
-    if (fwd) { prev.classList.add('turn-out', 'fwd'); next.classList.add('turn-under', 'fwd'); }
-    else { next.classList.add('turn-in', 'back'); prev.classList.add('turn-under', 'back'); }
-    turnTimer = setTimeout(clean, 560);
+    if (sinHoja || !prev || prev === next || document.body.classList.contains('narrow')) return;
+    const order = Dash.tabs.map(t => t.id);
+    libro.auto(prev, next, order.indexOf(tab.id) > order.indexOf(prev.dataset.view));
   }
 
   function show(id, params) {
@@ -206,7 +271,7 @@
     Dash.applySettings(d.settings);
     Dash.pruneSilenced(d);
     const tab = Dash.tabs.find(t => t.id === Dash.current);
-    if (tab) { tab.render(d, tab.el); heading(tab); }
+    if (tab) { if (esperarRender()) renderPendiente = true; else { tab.render(d, tab.el); heading(tab); } }
     railTabs.forEach(t => {
       const button = rail.querySelector(`[data-tab="${t.id}"]`);
       button.hidden = !shown(t);
@@ -286,19 +351,52 @@
     idleTick();
   }
 
-  /* ---------- gestos: deslizar entre pestañas del rail ---------- */
-  let sx = 0, sy = 0, st = 0;
-  views.addEventListener('touchstart', e => { const t = e.touches[0]; sx = t.clientX; sy = t.clientY; st = Date.now(); }, { passive: true });
-  views.addEventListener('touchend', e => {
-    const t = e.changedTouches[0], dx = t.clientX - sx, dy = t.clientY - sy;
-    if (Dash.sheet.isOpen || Date.now() - st > 600 || Math.abs(dx) < 80 || Math.abs(dy) > Math.abs(dx) * 0.6) return;
-    if (e.target.closest('.chips')) return;
-    if (e.target.closest('input, select, textarea, .range, [data-setting]')) return;   // no robar el arrastre a sliders/controles
-    const tabs = visibleTabs();
-    const i = tabs.findIndex(x => x.id === Dash.current);
-    const next = tabs[i < 0 ? 0 : i + (dx < 0 ? 1 : -1)];
-    if (next) show(next.id);
+  /* ---------- gestos: cambiar de pestaña con el dedo ----------
+     Arrastrar de derecha a izquierda pasa a la pestaña siguiente (se va desvaneciendo bajo el dedo); de izquierda a
+     derecha vuelve a la anterior. Al soltar termina si se llevó más de un tercio o con un golpe rápido; si no,
+     vuelve a la pestaña de antes. */
+  let g = null, sinClic = 0;
+  views.addEventListener('touchstart', e => {
+    g = null;
+    if (libro.activo) libro.cortar();   // una hoja aún pasando termina al instante y el dedo toma la siguiente
+    if (Dash.sheet.isOpen || e.touches.length > 1) return;
+    if (e.target.closest('.chips, input, select, textarea, .range, [data-setting]')) return;   // no robar sliders/controles
+    const t = e.touches[0];
+    g = { x: t.clientX, y: t.clientY, on: false, v: 0, lx: t.clientX, lt: performance.now() };
   }, { passive: true });
+  views.addEventListener('touchmove', e => {
+    if (!g) return;
+    const t = e.touches[0], dx = t.clientX - g.x, dy = t.clientY - g.y;
+    if (!g.on) {
+      // Reclamar el gesto en cuanto es horizontal: si el navegador lo toma por un desplazamiento, ya no deja
+      // cancelarlo y solo entrega un movimiento cada ~200 ms (la hoja iría a saltos detrás del dedo).
+      if (Math.abs(dx) > Math.abs(dy) * 1.3 && Math.abs(dx) >= 4) e.preventDefault();
+      if (Math.abs(dx) < 14 || Math.abs(dx) < Math.abs(dy) * 1.3) { if (Math.abs(dy) > 14) g = null; return; }
+      const tabs = visibleTabs(), i = tabs.findIndex(x => x.id === Dash.current);
+      const dest = tabs[(i < 0 ? 0 : i) + (dx < 0 ? 1 : -1)];
+      if (!dest || document.body.classList.contains('narrow')) { g = null; return; }
+      if (Dash.data) dest.render(Dash.data, dest.el);
+      if (!libro.empezar(dest.el, dx < 0)) { g = null; return; }
+      Object.assign(g, { on: true, fwd: dx < 0, dest, x: t.clientX, w: views.getBoundingClientRect().width });
+    }
+    e.preventDefault();
+    const now = performance.now();
+    g.v = (t.clientX - g.lx) / Math.max(1, now - g.lt); g.lx = t.clientX; g.lt = now;   // px/ms, para el golpe rápido
+    const d = Math.max(0, Math.min(1, (g.fwd ? g.x - t.clientX : t.clientX - g.x) / (g.w * .7)));
+    libro.mover(g.fwd ? d : 1 - d);
+  }, { passive: false });
+  const soltarDedo = cancelado => {
+    if (!g?.on) { g = null; if (libro.activo && !libro.animando) libro.cortar(); return; }
+    const quieto = performance.now() - g.lt > 120;   // se paró antes de soltar: no es un golpe rápido
+    const { fwd, dest } = g, rapido = !quieto && (fwd ? g.v < -.6 : g.v > .6);
+    const d = Math.max(0, Math.min(1, (fwd ? g.x - g.lx : g.lx - g.x) / (g.w * .7)));
+    const pasa = !cancelado && (d > .33 || (rapido && d > .05));
+    g = null; sinClic = Date.now() + 400;
+    libro.soltar(fwd ? (pasa ? 1 : 0) : (pasa ? 0 : 1), pasa ? () => { sinHoja = true; try { show(dest.id); } finally { sinHoja = false; } } : null);
+  };
+  views.addEventListener('touchend', () => soltarDedo(false), { passive: true });
+  views.addEventListener('touchcancel', () => soltarDedo(true), { passive: true });
+  document.addEventListener('click', e => { if (Date.now() < sinClic) { e.stopPropagation(); e.preventDefault(); } }, true);
 
   /* ---------- inactividad y atenuación nocturna ---------- */
   const dimmer = $('#dimmer');

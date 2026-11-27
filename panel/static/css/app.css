@@ -78,28 +78,11 @@ svg{display:block}
 .views{position:relative;flex:1;min-height:0}
 .view{position:absolute;inset:0;display:none;min-height:0}
 .view.active{display:block}
-/* Pasar hoja (como un libro): el lomo está a la izquierda. Hacia delante, la página vieja gira sobre el lomo y se
-   va, destapando la nueva; hacia atrás, la nueva vuelve girando y tapa la vieja. Solo transform/opacity: lo mueve el
-   compositor sin repintar, así que también va fluido en modo ligero (la GPU de la mini PC apenas lo nota). */
-.views.turning{overflow:hidden;perspective:2200px;perspective-origin:0 50%}
-.view.turn-under{display:block}
-.view.turn-out,.view.turn-in{display:block;background:var(--bg);transform-origin:0 50%;backface-visibility:hidden;will-change:transform}
-.view.turn-out::after,.view.turn-in::after{content:"";position:absolute;inset:0;pointer-events:none;border-radius:0 14px 14px 0;
-  background:linear-gradient(90deg,#0000 0%,#0000 55%,#00000066 85%,#000000b3 100%);opacity:0}
-.view.turn-under::before{content:"";position:absolute;inset:0;pointer-events:none;z-index:5;background:linear-gradient(90deg,#000000cc,#00000033 35%,#0000 70%)}
-.view.fwd.turn-out{z-index:3;animation:hoja-se-va .52s cubic-bezier(.45,.05,.35,1) forwards}
-.view.fwd.turn-out::after{animation:hoja-sombra .52s ease-in forwards}
-.view.fwd.turn-under::before{animation:hoja-destapa .52s ease-out forwards}
-.view.back.turn-in{z-index:3;animation:hoja-vuelve .52s cubic-bezier(.45,.05,.35,1) both}
-.view.back.turn-in::after{opacity:.9;animation:hoja-aclara .52s ease-out forwards}
-.view.back.turn-under::before{animation:hoja-tapa .52s ease-in forwards}
-@keyframes hoja-se-va{from{transform:rotateY(0)}to{transform:rotateY(-98deg)}}
-@keyframes hoja-vuelve{from{transform:rotateY(-98deg)}to{transform:rotateY(0)}}
-@keyframes hoja-sombra{to{opacity:1}}
-@keyframes hoja-aclara{to{opacity:0}}
-@keyframes hoja-destapa{from{opacity:1}to{opacity:0}}
-@keyframes hoja-tapa{from{opacity:0}to{opacity:1}}
-body.narrow .view.turn-out,body.narrow .view.turn-in{animation:none!important}
+/* Cambio de pestaña por desvanecimiento: lo mueve app.js (libro), también siguiendo el dedo. La vista de encima
+   baja de opacidad sobre la de debajo; solo opacity, así que lo hace el compositor sin repintar. */
+.views.pasando{overflow:hidden}
+.view.pg-bajo{display:block;z-index:1}
+.view.pg-hoja{display:block;z-index:3;background:var(--bg);will-change:opacity}   /* capa propia: el desvanecimiento no repinta su contenido */
 @keyframes fade{from{opacity:0}to{opacity:1}}
 @keyframes pulse{50%{opacity:.35}}
 
