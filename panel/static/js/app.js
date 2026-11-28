@@ -180,13 +180,33 @@
      algún toque se perdía. Mientras haya un dedo o una hoja pasando se espera, y se redibuja al acabar. */
   let dedoHasta = 0, renderPendiente = false;
   const esperarRender = () => Date.now() < dedoHasta || libro.activo;
+  /* El HTML nuevo nace con todo desplazado arriba: una lista que se había bajado (Servidores → Energía, p. ej.)
+     volvía al principio a cada sondeo. Se apunta lo desplazado (por su posición en el árbol) y se repone. */
+  function rutaDe(raiz, el) {
+    const r = [];
+    for (let n = el; n && n !== raiz; n = n.parentElement) r.unshift([...n.parentElement.children].indexOf(n));
+    return r;
+  }
+  function repintar(tab, d) {
+    const raiz = tab.el, guardado = [];
+    [raiz, ...raiz.querySelectorAll('*')].forEach(el => {
+      if (el.scrollTop || el.scrollLeft) guardado.push({ ruta: rutaDe(raiz, el), cls: el.className, top: el.scrollTop, left: el.scrollLeft });
+    });
+    tab.render(d, raiz); heading(tab);
+    guardado.forEach(g => {
+      let el = raiz;
+      for (const i of g.ruta) { el = el?.children[i]; }
+      if (el && el.className === g.cls) { el.scrollTop = g.top; el.scrollLeft = g.left; }
+    });
+  }
   function renderAplazado() {
     if (!renderPendiente || esperarRender() || !Dash.data) return;
     renderPendiente = false;
     const tab = Dash.tabs.find(t => t.id === Dash.current);
-    if (tab) { tab.render(Dash.data, tab.el); heading(tab); maskSensitive(); }
+    if (tab) { repintar(tab, Dash.data); maskSensitive(); }
   }
   ['touchstart', 'touchmove'].forEach(t => document.addEventListener(t, () => { dedoHasta = Date.now() + 4000; }, { capture: true, passive: true }));
+  document.addEventListener('scroll', () => { dedoHasta = Math.max(dedoHasta, Date.now() + 600); }, { capture: true, passive: true });
   ['touchend', 'touchcancel'].forEach(t => document.addEventListener(t, e => {
     if (!e.touches.length) { dedoHasta = 0; setTimeout(renderAplazado, 0); }
   }, { capture: true, passive: true }));
@@ -271,7 +291,7 @@
     Dash.applySettings(d.settings);
     Dash.pruneSilenced(d);
     const tab = Dash.tabs.find(t => t.id === Dash.current);
-    if (tab) { if (esperarRender()) renderPendiente = true; else { tab.render(d, tab.el); heading(tab); } }
+    if (tab) { if (esperarRender()) renderPendiente = true; else repintar(tab, d); }
     railTabs.forEach(t => {
       const button = rail.querySelector(`[data-tab="${t.id}"]`);
       button.hidden = !shown(t);
