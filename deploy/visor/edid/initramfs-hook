@@ -1,0 +1,9 @@
+#!/bin/sh
+# EDID corregido de la pantalla Wisecoco 1280x400 del rack (ver /etc/default/grub.d/edid-wisecoco.cfg).
+# i915 se carga desde el initramfs, así que el archivo tiene que ir dentro.
+PREREQ=""
+prereqs() { echo "$PREREQ"; }
+case "$1" in prereqs) prereqs; exit 0;; esac
+. /usr/share/initramfs-tools/hook-functions
+mkdir -p "$DESTDIR/usr/lib/firmware/edid"
+cp /usr/lib/firmware/edid/wisecoco-1280x400.bin "$DESTDIR/usr/lib/firmware/edid/"

@@ -1,0 +1,21 @@
+[Unit]
+Description=Apagador del homelab: deja que el panel apague o reinicie esta PC (T-93)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/homelab-apagador/apagador.env
+LoadCredential=token:/etc/homelab-apagador/token
+Environment=DESPERTADOR_TOKEN_FILE=%d/token DESPERTADOR_APAGAR=1
+ExecStart=/usr/bin/python3 /opt/homelab-apagador/despertador.py
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+RestrictAddressFamilies=AF_INET AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Mockup · Inicio</title>
+<!-- Mockup estático de la pantalla Inicio, en el mismo lienzo (2000×667) y lenguaje que
+     01–05. Se exporta a 00-inicio.png. Datos de ejemplo con nombres reales de la red. -->
+<style>
+@font-face{font-family:Geist;src:url(../../panel/static/fonts/Geist-Variable.woff2) format('woff2');font-weight:100 900}
+@font-face{font-family:'Geist Mono';src:url(../../panel/static/fonts/GeistMono-Variable.woff2) format('woff2');font-weight:100 900}
+:root{--bg:#000;--card:#111113;--card2:#16161a;--line:#26262c;--text:#f5f5f7;--muted:#a1a1a6;--dim:#6e6e73;
+  --brand:#8a2be2;--accent:#b07aff;--green:#30d158;--amber:#ffb340;--red:#ff6961;--blue:#4aa8ff}
+*{box-sizing:border-box;margin:0}
+body{width:2000px;height:667px;overflow:hidden;background:var(--bg);color:var(--text);font-family:Geist,system-ui,sans-serif}
+.mono{font-family:'Geist Mono',monospace}
+svg{display:block}
+.top{position:absolute;left:0;top:0;right:0;height:78px;display:flex;align-items:center;padding:0 28px 0 26px;
+  background:radial-gradient(ellipse 34% 160% at 50% -40%,#3a1f8a 0,#1a1046 45%,transparent 75%),#000;border-bottom:1px solid #1c1c22}
+.logo{width:66px;height:66px;border-radius:12px;background:#fff;display:grid;place-items:center}
+.brand{margin-left:30px;font-size:27px;font-weight:500;letter-spacing:-.2px}.brand .h{color:#c9b8ff}
+.sp{flex:1}
+.pill{height:48px;padding:0 22px;border-radius:12px;display:flex;align-items:center;gap:12px;font:600 19px 'Geist Mono',monospace;letter-spacing:.5px}
+.pill.warn{color:var(--amber);border:2px solid #7a5a16;background:#1f1708}
+.pill.warn i{width:13px;height:13px;border-radius:50%;background:var(--amber)}
+.ibtn{width:66px;height:56px;border-radius:12px;border:1px solid #2a2a30;background:#0d0d10;display:grid;place-items:center;margin-left:16px;color:#e9e9ee}
+.clock{margin-left:40px;text-align:right}.clock b{display:block;font:500 34px 'Geist Mono';letter-spacing:-1px}.clock span{font:500 18px 'Geist Mono';color:#a1a1a6;letter-spacing:1px}
+.rail{position:absolute;left:0;top:79px;bottom:0;width:178px;background:#0a0a0c;border-right:1px solid #18181d;padding:14px 8px}
+.tab{height:70px;border-radius:12px;display:flex;align-items:center;gap:16px;padding:0 18px;font-size:20px;color:#d9d9de;position:relative;margin-bottom:4px}
+.tab.on{background:var(--brand);color:#fff}
+.badge{position:absolute;left:40px;top:8px;width:24px;height:24px;border-radius:50%;background:#e5383b;color:#fff;font:600 14px/24px Geist;text-align:center}
+.main{position:absolute;left:196px;top:92px;right:22px;bottom:14px}
+.head{display:flex;align-items:baseline;gap:22px;height:46px}
+.head h1{font-size:36px;font-weight:700;letter-spacing:-.6px}
+.head .sub{font:500 18px 'Geist Mono';color:#8f8f96}
+.grid{position:absolute;top:58px;left:0;right:0;bottom:0;display:grid;grid-template-columns:400px 1fr 470px;gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;position:relative;overflow:hidden}
+/* estado general */
+.hero{padding:22px 24px;display:flex;flex-direction:column;justify-content:space-between;
+  background:radial-gradient(ellipse 90% 70% at 0% 0%,#2a1450 0,transparent 70%),var(--card)}
+.tagline{font:600 16px 'Geist Mono';letter-spacing:2.5px;color:#9b9ba3}.tagline b{color:var(--accent)}
+.state{display:flex;align-items:center;gap:20px}
+.sq{width:86px;height:86px;border-radius:20px;display:grid;place-items:center}
+.sq.amber{background:#33260b;color:var(--amber)}
+.state h2{font-size:38px;letter-spacing:-.8px;line-height:1.05}
+.state p{color:#a1a1a6;font-size:18px;margin-top:6px}
+.mini{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.mini div{background:#0b0b0d;border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.mini span{font:500 13px 'Geist Mono';letter-spacing:1.5px;color:#8f8f96;text-transform:uppercase}
+.mini b{display:block;font:500 28px 'Geist Mono';letter-spacing:-1px;margin-top:4px}
+.mini small{font-size:16px;color:#8f8f96}
+/* tarjetas centrales */
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:1fr 1fr;gap:14px}
+.tile{padding:18px 20px;display:flex;flex-direction:column}
+.tt{display:flex;align-items:center;justify-content:space-between}
+.tt .n{display:flex;align-items:center;gap:12px;font-size:20px;font-weight:600}
+.ic{width:42px;height:42px;border-radius:11px;display:grid;place-items:center}
+.ic.p{background:#22143d;color:#b07aff}.ic.g{background:#0f2a18;color:var(--green)}.ic.b{background:#0e2238;color:var(--blue)}.ic.a{background:#2e220a;color:var(--amber)}
+.chev{color:#6e6e73}
+.val{margin-top:auto;font:500 46px 'Geist Mono';letter-spacing:-2px;line-height:1}
+.val small{font-size:24px;color:#8f8f96;letter-spacing:-.5px}
+.val.amber{color:var(--amber)}
+.desc{font-size:16px;color:#a1a1a6;margin:6px 0 12px}
+.strip{display:flex;gap:4px;height:22px}.strip i{flex:1;border-radius:3px;background:#1fd65f}.strip i.a{background:var(--amber)}.strip i.o{background:#2a2a30}
+.bar{height:10px;border-radius:6px;background:#26262c;overflow:hidden}.bar i{display:block;height:100%;border-radius:6px;background:linear-gradient(90deg,#8a2be2,#b07aff)}
+.dots{display:flex;gap:6px}.dots i{width:16px;height:16px;border-radius:50%;background:var(--green)}.dots i.off{background:#3a1c1c;border:2px solid var(--red)}
+/* atención */
+.att{padding:18px 18px 16px;display:flex;flex-direction:column}
+.att .ah{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+.att .ah h3{font-size:22px}.att .ah span{font:500 16px 'Geist Mono';color:#8f8f96}
+.row{display:flex;align-items:center;gap:14px;background:#0b0b0d;border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-bottom:10px}
+.circ{width:48px;height:48px;border-radius:50%;display:grid;place-items:center;flex:none}
+.circ.a{background:#2e220a;color:var(--amber)}.circ.g{background:#2a2a30;color:#c7c7cc}.circ.p{background:#22143d;color:#b07aff}
+.rm{flex:1;min-width:0}.rm b{display:block;font-size:19px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.rm small{display:block;font-size:15px;color:#a1a1a6;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.st{height:36px;padding:0 14px;border-radius:10px;display:flex;align-items:center;gap:8px;font:600 14px 'Geist Mono';letter-spacing:.8px;white-space:nowrap}
+.st.a{color:var(--amber);border:1px solid #6b4e14;background:#1f1708}.st.i{color:#c7c7cc;border:1px solid #3a3a40;background:#16161a}.st.g{color:var(--green);border:1px solid #1d5a30;background:#0c1f13}
+.acts{margin-top:auto;display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.act{height:58px;border-radius:14px;display:flex;align-items:center;justify-content:center;gap:12px;font-size:19px;font-weight:600}
+.act.p{background:var(--brand);color:#fff}.act.s{background:#16161a;border:1px solid #2e2e34;color:#e9e9ee}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="logo"><svg width="48" height="48" viewBox="0 0 4096 4096"><g fill="none" stroke-linecap="round" stroke="#111">
+    <line x1="740.7" y1="1970.3" x2="2171.5" y2="534.8" stroke-width="414"/><line x1="1011.7" y1="2922.6" x2="2328.8" y2="1598.1" stroke-width="410"/>
+    <line x1="2503.5" y1="2617.9" x2="3356.7" y2="1756.4" stroke-width="411"/><line x1="1551.3" y1="3565.1" x2="1919.5" y2="3189.6" stroke-width="406"/>
+    <circle cx="2896.9" cy="1051.8" r="192.2" fill="#8A2BE2" stroke="none"/></g></svg></div>
+  <div class="brand">JMTS · <span class="h">HomeLab</span> · lab01</div>
+  <div class="sp"></div>
+  <div class="pill warn"><i></i>1 AVISO</div>
+  <div class="ibtn"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 0 1-15.4 6.4L3 16"/><path d="M3 21v-5h5"/><path d="M3 12a9 9 0 0 1 15.4-6.4L21 8"/><path d="M21 3v5h-5"/></svg></div>
+  <div class="ibtn"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></div>
+  <div class="clock"><b>20:14</b><span>JUE, 08 OCT</span></div>
+</header>
+
+<nav class="rail">
+  <div class="tab on"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></svg>Inicio</div>
+  <div class="tab"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/></svg>Páginas</div>
+  <div class="tab"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="m8 7-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/></svg>APIs<span class="badge">1</span></div>
+  <div class="tab"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></svg>Proxmox</div>
+  <div class="tab"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>Actividad</div>
+  <div class="tab"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Ajustes</div>
+</nav>
+
+<main class="main">
+  <div class="head"><h1>Inicio</h1><span class="sub">Revisado hace 8 s · cada 30 s · todo por IP local</span></div>
+  <div class="grid">
+
+    <section class="card hero">
+      <div class="tagline"><b>JMTS</b> × JORDANTECHRD</div>
+      <div class="state">
+        <div class="sq amber"><svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3 2 20h20L12 3z"/><path d="M12 10v4M12 17h.01" stroke-linecap="round"/></svg></div>
+        <div><h2>1 aviso</h2><p>Todo lo crítico en línea · toca para ver</p></div>
+      </div>
+      <div class="mini">
+        <div><span>Servicios</span><b>19<small>/20</small></b></div>
+        <div><span>VMs·LXC</span><b>9<small>/10</small></b></div>
+        <div><span>lab01</span><b>23d</b></div>
+      </div>
+    </section>
+
+    <section class="tiles">
+      <div class="card tile">
+        <div class="tt"><div class="n"><div class="ic g"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg></div>Páginas</div><span class="chev">›</span></div>
+        <div class="val">14<small>/14</small></div><div class="desc">Todo en línea · vía NPM</div>
+        <div class="strip"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      </div>
+      <div class="card tile">
+        <div class="tt"><div class="n"><div class="ic a"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m8 7-5 5 5 5M16 7l5 5-5 5"/></svg></div>APIs</div><span class="chev">›</span></div>
+        <div class="val amber">5<small>/6</small></div><div class="desc">1 sin permiso (token)</div>
+        <div class="strip"><i></i><i></i><i class="a"></i><i></i><i></i><i></i></div>
+      </div>
+      <div class="card tile">
+        <div class="tt"><div class="n"><div class="ic p"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/></svg></div>Proxmox</div><span class="chev">›</span></div>
+        <div class="val">9<small>/10</small></div><div class="desc">encendidas · lab01 en línea</div>
+        <div class="dots"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i class="off"></i></div>
+      </div>
+      <div class="card tile">
+        <div class="tt"><div class="n"><div class="ic p"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg></div>CPU · lab01</div><span class="chev">›</span></div>
+        <div class="val">18<small> %</small></div><div class="desc">12 núcleos · carga 0,42</div>
+        <div class="bar"><i style="width:18%"></i></div>
+      </div>
+      <div class="card tile">
+        <div class="tt"><div class="n"><div class="ic p"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="7" width="18" height="10" rx="2"/><path d="M7 7v10M11 7v10M15 7v10"/></svg></div>RAM · lab01</div><span class="chev">›</span></div>
+        <div class="val">42<small> %</small></div><div class="desc">27 GB de 64 GB</div>
+        <div class="bar"><i style="width:42%"></i></div>
+      </div>
+      <div class="card tile">
+        <div class="tt"><div class="n"><div class="ic b"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg></div>Almacenamiento</div><span class="chev">›</span></div>
+        <div class="val">33<small> %</small></div><div class="desc">ssd-empresa · 672 GB libres</div>
+        <div class="bar"><i style="width:33%"></i></div>
+      </div>
+    </section>
+
+    <section class="card att">
+      <div class="ah"><h3>Requiere atención</h3><span>2</span></div>
+      <div class="row"><div class="circ a"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3 4 6v6c0 5 3.4 8 8 9 4.6-1 8-4 8-9V6l-8-3z"/></svg></div>
+        <div class="rm"><b>Sistema · agente de impresión</b><small>Token rechazado (401) · VM 105 :3000</small></div><div class="st a">⚠ SIN PERMISO</div></div>
+      <div class="row"><div class="circ g"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v9"/><path d="M6.3 6.3a8 8 0 1 0 11.4 0"/></svg></div>
+        <div class="rm"><b>120 · win11-pruebas</b><small>VM apagada · hace 5 h</small></div><div class="st i">INFORMATIVO</div></div>
+      <div class="row"><div class="circ p"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/></svg></div>
+        <div class="rm"><b>Última copia · hoy 03:00</b><small>vzdump · 9 VMs · 248 GB</small></div><div class="st g">✓ COMPLETADA</div></div>
+      <div class="acts">
+        <div class="act p"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 4v5h-5"/></svg>Revisar todo</div>
+        <div class="act s"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>Modo grabación</div>
+      </div>
+    </section>
+  </div>
+</main>
+</body>
+</html>

@@ -1,0 +1,100 @@
+{
+  "_ayuda": "Configuración REAL del homelab. Está en git y se instala en /etc/homelab-panel/config.json en cada despliegue (la anterior queda en config.json.anterior). Los servicios del homelab se comprueban por IP local; YouTube consulta Google APIs si hay salida a Internet. Los ${SECRETOS} van en secrets.env, nunca aquí. kind: page (Páginas), api (APIs), server (Servidores, por TCP), net (pestaña Red). hidden: true lo guarda en la pestaña «Ocultas».",
+
+  "checks": [
+    {"id": "jmts-web", "ip": "192.168.1.242:3100", "kind": "page", "name": "jmtranscendsolutions.com", "url": "http://192.168.1.221/", "headers": {"Host": "jmtranscendsolutions.com"}, "group": "JMTS", "description": "Página principal · VM 105", "critical": true},
+    {"id": "jmts-tienda", "ip": "192.168.1.242:3100", "kind": "page", "name": "Tienda", "url": "http://192.168.1.221/tienda", "headers": {"Host": "jmtranscendsolutions.com"}, "group": "JMTS", "description": "Tienda en línea · VM 105", "critical": true},
+    {"id": "jmts-sistema", "ip": "192.168.1.242:3000", "kind": "page", "name": "Sistema JMTS", "url": "http://192.168.1.221/", "headers": {"Host": "sistema.jmtranscendsolutions.com"}, "group": "JMTS", "description": "Panel interno · VM 105", "critical": true},
+
+    {"id": "jmf-web", "ip": "192.168.1.251:3000", "kind": "page", "name": "jmfideliza.com", "url": "http://192.168.1.221/", "headers": {"Host": "jmfideliza.com"}, "group": "JM Fideliza", "description": "Página principal · VM 200", "critical": true},
+    {"id": "jmf-app", "ip": "192.168.1.251:3000", "kind": "page", "name": "app.jmfideliza.com", "url": "http://192.168.1.221/login", "headers": {"Host": "app.jmfideliza.com"}, "group": "JM Fideliza", "description": "Panel de negocios · VM 200", "critical": true},
+    {"id": "jmf-lu", "ip": "192.168.1.251:3000", "kind": "page", "name": "jmf.lu", "url": "http://192.168.1.221/", "headers": {"Host": "jmf.lu"}, "group": "JM Fideliza", "description": "Enlaces cortos de los QR · VM 200"},
+
+    {"id": "jme-panel", "ip": "192.168.1.253:8443", "kind": "page", "name": "JM Employee · panel", "url": "http://192.168.1.221/", "headers": {"Host": "jmemployee-control.palen.dev"}, "group": "palen.dev", "description": "JM Employee · panel de control · Core", "critical": true},
+
+    {"id": "jordan-web", "kind": "page", "name": "jordanpalen.com", "url": "http://192.168.1.221/", "headers": {"Host": "jordanpalen.com"}, "group": "Jordan", "description": "Página personal"},
+    {"id": "jordan-link", "kind": "page", "name": "link.jordanpalen.com", "url": "http://192.168.1.221/", "headers": {"Host": "link.jordanpalen.com"}, "group": "Jordan", "description": "Enlaces", "slow_ms": 1000},
+
+    {"id": "palendev-web", "ip": "192.168.1.240", "kind": "page", "name": "palen.dev", "url": "http://192.168.1.221/", "headers": {"Host": "palen.dev"}, "group": "palen.dev", "description": "Web · VM palen", "critical": true},
+    {"id": "palendev-admin", "ip": "192.168.1.240", "kind": "page", "name": "palen.dev · administración", "url": "http://192.168.1.221/login", "headers": {"Host": "palen.dev"}, "group": "palen.dev", "description": "CMS de noticias y contenido"},
+
+    {"id": "infra-npm", "kind": "page", "name": "Nginx Proxy Manager", "url": "http://192.168.1.221:81/", "group": "Infraestructura", "description": "LXC 108 · panel de NPM", "critical": true},
+    {"id": "infra-lab01", "kind": "page", "name": "Proxmox lab01", "url": "https://192.168.1.250:8006/", "group": "Infraestructura", "description": "Interfaz web de Proxmox", "verify_tls": false, "critical": true},
+    {"id": "infra-sunny", "kind": "page", "name": "Proxmox sunny", "url": "https://192.168.1.200:8006/", "group": "Infraestructura", "description": "Interfaz web de Proxmox", "verify_tls": false, "critical": true},
+    {"id": "jordan-pc", "kind": "server", "name": "PC de Jordan", "url": "tcp://192.168.1.188:22", "ip": "192.168.1.188", "metrics_url": "http://192.168.1.188:9123/metrics", "mac": "aa:bb:cc:00:00:03", "group": "Servidores", "description": "PC de Jordan · métricas locales"},
+    {"id": "raspi-adguard", "kind": "server", "name": "Raspberry Pi 3 Model B", "url": "tcp://192.168.1.45:22", "ip": "192.168.1.45:22", "metrics_url": "http://192.168.1.45:9123/metrics", "group": "Servidores"},
+
+    {"id": "net-opnsense", "kind": "net", "name": "OPNsense", "url": "tcp://192.168.1.1:443", "ip": "192.168.1.1", "group": "Red", "description": "Cortafuegos y puerta de enlace", "critical": true},
+
+    {"id": "api-sistema-web", "kind": "api", "name": "Sistema · API web", "url": "http://192.168.1.242:3000/api/web/sitio", "headers": {"Authorization": "Bearer ${API_WEB_TOKEN}", "x-cliente-ip": "panel-homelab"}, "expect": 200, "group": "Sistema JMTS", "description": "Token de la web y la tienda", "critical": true},
+    {"id": "api-sistema-agente", "kind": "api", "name": "Sistema · agente de impresión", "url": "http://192.168.1.242:3000/api/agente/estado", "headers": {"x-agente-token": "${AGENTE_TOKEN}"}, "expect": 200, "group": "Sistema JMTS", "description": "Token del agente (mini PC / impresoras)"},
+    {"id": "api-jmf-ready", "ip": "192.168.1.251:4000", "kind": "api", "name": "api.jmfideliza.com", "url": "http://192.168.1.221/api/v1/health/ready", "headers": {"Host": "api.jmfideliza.com"}, "expect": 200, "group": "JM Fideliza", "description": "Salud con base de datos · VM 200", "critical": true},
+    {"id": "api-jme-health", "ip": "192.168.1.253:8443", "kind": "api", "name": "JM Employee Core", "url": "http://192.168.1.221/api/v1/health", "headers": {"Host": "jmemployee-control.palen.dev"}, "expect": 200, "group": "palen.dev", "description": "JM Employee · salud del Core"},
+    {"id": "api-palendev", "ip": "192.168.1.240", "kind": "api", "name": "palen.dev · health", "url": "http://192.168.1.221/health", "headers": {"Host": "palen.dev"}, "expect": 200, "group": "palen.dev", "description": "nginx de la VM palen"},
+    {"id": "api-proxmox", "kind": "api", "name": "Proxmox API", "url": "${PROXMOX_URL}/api2/json/version", "headers": {"Authorization": "PVEAPIToken=${PROXMOX_TOKEN}"}, "expect": 200, "verify_tls": false, "group": "Infraestructura", "description": "Token panel@pve", "hidden": true},
+    {"id": "api-npm", "kind": "api", "name": "Nginx Proxy Manager API", "url": "http://192.168.1.221:81/api/", "expect": 200, "group": "Infraestructura", "description": "Estado de la API de NPM", "hidden": true}
+  ],
+
+  "_servidores": "Servidores que no son nodos de Proxmox (Debian, etc.): añádelos aquí como checks con kind server y url tcp://IP:22. Los nodos de Proxmox salen solos.",
+
+  "groups": {
+    "JMTS": {"icon": "globe"},
+    "Sistema JMTS": {"icon": "shield"},
+    "JM Fideliza": {"icon": "database"},
+    "Jordan": {"icon": "globe"},
+    "palen.dev": {"icon": "code"},
+    "Infraestructura": {"icon": "server"}
+  },
+
+  "proxmox": {"url": "${PROXMOX_URL}", "token": "${PROXMOX_TOKEN}", "verify_tls": false, "protected": [105, 200], "nodes": {"lab01": "192.168.1.250", "sunny": "192.168.1.200"}},
+
+  "opnsense": {"enabled": true, "url": "https://opnsense.internal", "key": "${OPNSENSE_API_KEY}", "secret": "${OPNSENSE_API_SECRET}", "verify_tls": true, "ca_file": "/etc/homelab-panel/opnsense-ca.pem"},
+
+  "network": {
+    "isp": {"name": "Internet", "detail": "Proveedor de Internet"},
+    "firewall": {"name": "OPNsense", "ip": "192.168.1.1", "detail": "Cortafuegos · DHCP · DNS"},
+    "switch": {"name": "Switch", "detail": "LAN 192.168.1.0/24"},
+    "devices": [
+      {"id": "jordan-pc", "name": "PC de Jordan", "mac": "aa:bb:cc:00:00:03"},
+      {"id": "raspberry-pi", "name": "Raspberry Pi 3 Model B", "ip": "192.168.1.45", "mac": "aa:bb:cc:00:00:04"}
+    ]
+  },
+
+  "homeassistant": {"url": "http://192.168.1.230:8123", "token": "${HOMEASSISTANT_TOKEN}"},
+
+  "camaras": [],
+  "encendido": {
+    "despertador": "http://192.168.1.45:9124", "token": "${DESPERTADOR_TOKEN}", "panel_url": "https://panel.lan", "aloja_panel": "lab01",
+    "equipos": [
+      {"id": "lab01", "nombre": "LAB01", "mac": "AA:BB:CC:00:00:01", "ip": "192.168.1.250", "tipo": "proxmox", "nodo": "lab01"},
+      {"id": "sunny", "nombre": "sunny", "mac": "AA:BB:CC:00:00:02", "ip": "192.168.1.200", "tipo": "proxmox", "nodo": "sunny"},
+      {"id": "pc", "nombre": "PC de Jordan", "mac": "aa:bb:cc:00:00:03", "ip": "192.168.1.188", "tipo": "pc"}
+    ],
+    "apagadores": {"pc": {"url": "http://192.168.1.188:9124", "token": "${APAGADOR_PC_TOKEN}"}}
+  },
+  "pendientes": {"obsidian": "/var/lib/homelab-panel/obsidian", "nota": "00 - Inicio/Pendientes.md", "carpetas": [], "etiqueta": ""},
+  "negocio": {"enabled": false, "url": "http://192.168.1.242:3000", "token": "${SISTEMA_PANEL_TOKEN}"},
+
+  "palendev": {"url": "http://192.168.1.221", "host": "palen.dev", "token": "${PALENDEV_PANEL_TOKEN}", "stale_hours": 24, "verify_tls": false},
+
+  "github": {"enabled": false, "token": "${GITHUB_TOKEN}", "repos": ["palendev/jmfideliza-v2", "palendev/jm-employee", "palendev/jmemployee-core", "palendev/sistema-jmts", "palendev/jmts-web", "palendev/dashboard-homelab-jmts"]},
+
+  "social": {"accounts": [
+    {"id": "ig-palendev", "network": "instagram", "name": "palen.dev", "handle": "@palen.dev", "token": "${IG_PALENDEV_TOKEN}"},
+    {"id": "ig-jmts", "network": "instagram", "name": "JMTS", "handle": "@jmts.rd", "token": "${IG_JMTS_TOKEN}"},
+    {"id": "ig-jmfideliza", "network": "instagram", "name": "JM Fideliza", "handle": "@jmfideliza", "pending": true, "token": "${IG_JMFIDELIZA_TOKEN}"},
+    {"id": "tt-palendev", "network": "tiktok", "name": "palen.dev", "handle": "@palen.dev",
+     "client_key": "${TIKTOK_CLIENT_KEY}", "client_secret": "${TIKTOK_CLIENT_SECRET}", "redirect_uri": "https://palen.dev/tiktok/callback/"}
+  ]},
+
+  "youtube": {"enabled": true, "api_key": "${YOUTUBE_API_KEY}", "channel": "@JordanTechRD"},
+  "yayen": {
+    "cerebro": "${YAYEN_CEREBRO}",
+    "gemini": {"api_key": "${GEMINI_API_KEY}", "model": "${GEMINI_MODEL}", "buscar": true},
+    "hermes": {"url": "${HERMES_URL}", "chat_path": "${HERMES_CHAT_PATH}", "token": "${HERMES_TOKEN}", "model": "${HERMES_MODEL}",
+               "user": "${HERMES_USER}", "password": "${HERMES_PASSWORD}", "login_path": "${HERMES_LOGIN_PATH}",
+               "auth": "${HERMES_AUTH}", "mode": "${HERMES_MODE}", "job": "${HERMES_JOB}"},
+    "voice": {"stt_url": "${YAYEN_STT_URL}", "tts_url": "${YAYEN_TTS_URL}", "tts_voice": "${YAYEN_TTS_VOICE}",
+              "preset": "nino", "semitones": 4, "length_scale": 1.0, "speaker": 1}
+  }
+}

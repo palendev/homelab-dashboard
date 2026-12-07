@@ -1,18 +1,27 @@
 # Dashboard HomeLab JMTS
 
-Panel de operaciones para el homelab, preparado para alojarse en una mini PC y mostrarse en la pantalla táctil WISECO de rack 2U (7,84″, 1280×400, formato 32:9).
+Panel de operaciones táctil del homelab de **JMTS** y **JordanTechRD**, para la pantalla **Wisecoco 7,84″ 1280×400** del rack de 10″ (2U). El servidor corre en un **LXC de Proxmox (LAB01)** y una **mini PC** lo muestra a pantalla completa.
 
-## Contenido
+![Inicio a 1280×400](docs/capturas/inicio-alerta.png)
 
-- `panel/`: aplicación web ligera con métricas de Linux, comprobación configurable de servicios y modo de pantalla compacta.
-- `dashboard-homelab-concepto.html`: concepto de interfaz con vistas de overview, disponibilidad e infraestructura.
-- `mockups/`: referencias visuales del concepto en formato normal y 7 pulgadas.
+| Pestaña | Qué responde |
+|---|---|
+| **Inicio** | ¿Está todo bien? Problemas de todas las fuentes, en un vistazo. |
+| **Páginas** | ¿Responden las webs y paneles? (JMTS, tienda, Sistema, NPM, Proxmox, palen.dev…) |
+| **APIs** | ¿Funcionan las APIs **y sus tokens/permisos**? (401/403 → "Sin permiso") |
+| **Workflows** | ¿Pasó el último run de cada GitHub Action? |
+| **Proxmox** | Nodos, VMs y LXC encendidos/apagados, CPU, RAM y almacenamiento. |
+| **Canal** | JordanTechRD: suscriptores, vistas y últimos vídeos. |
+| **Actividad** | Qué cambió de estado y cuándo. |
+| ⚙ **Ajustes** | Pantalla, estado de cada conexión y del propio LXC. |
 
-## Ejecutar
+## Empezar
 
-```sh
-cd panel
-python3 server.py
-```
+- **Desplegar** (LXC en LAB01 + mini PC): [`docs/DESPLIEGUE.md`](docs/DESPLIEGUE.md).
+- **Probar en local**: `cd panel && python3 server.py` y abre `http://localhost:8080/?demo`.
+- **Configurar**: [`panel/README.md`](panel/README.md).
+- **Trabajar en el código (Jordan / Codex)**: [`WORKSHEET.md`](WORKSHEET.md).
 
-Abre `http://IP-DEL-VISOR:8080` desde la red local. Para ver el panel en la pantalla conectada a la mini PC, abre Chromium en modo kiosco con `chromium --kiosk http://127.0.0.1:8080`. Configura la salida de vídeo a 1280×400. Consulta [`panel/README.md`](panel/README.md) para instalarlo como servicio y configurar URLs vigiladas.
+Sin dependencias: Python 3 (biblioteca estándar) y HTML/CSS/JS sin build. Fuentes Geist incluidas (funciona sin Internet).
+
+`dashboard-homelab-concepto.html` y `mockups/` son el concepto visual original (v1).

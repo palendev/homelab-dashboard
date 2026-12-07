@@ -1,0 +1,6 @@
+[Unit]
+Description=Vigía de la pantalla del kiosco (detecta imagen congelada)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/vigia-pantalla

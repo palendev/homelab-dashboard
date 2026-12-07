@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="HomeLab JMTS">
+<title>HomeLab JMTS</title>
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="preload" href="fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/app.css?v=t126">
+</head>
+<body>
+<div class="app" id="app">
+  <header class="topbar">
+    <div class="logos" aria-hidden="true">
+      <!-- Sin recuadro: los dos logos sobre el mismo fondo negro de la barra. JMTS en trazos claros con su punto morado. -->
+      <div class="logo jmts"><svg viewBox="0 0 4096 4096"><g fill="none" stroke-linecap="round" stroke="#f5f5f7">
+        <line x1="740.7" y1="1970.3" x2="2171.5" y2="534.8" stroke-width="414"/>
+        <line x1="1011.7" y1="2922.6" x2="2328.8" y2="1598.1" stroke-width="410"/>
+        <line x1="2503.5" y1="2617.9" x2="3356.7" y2="1756.4" stroke-width="411"/>
+        <line x1="1551.3" y1="3565.1" x2="1919.5" y2="3189.6" stroke-width="406"/>
+        <circle cx="2896.9" cy="1051.8" r="192.2" fill="#8A2BE2" stroke="none"/></g></svg></div>
+      <!-- palen.dev (repo web: public/assets/img/logo-mark.png, en claro para fondo negro) -->
+      <div class="logo palendev"><img src="img/palendev-mark-light.png" alt=""></div>
+    </div>
+    <div class="brand" id="brand">HomeLab</div>
+    <span class="recording-label" id="recording-label" hidden>Grabando · IPs ocultas</span>
+    <button class="pill" id="overall" type="button"><i class="dot"></i><span>Conectando…</span></button>
+    <button class="icon-btn" id="refresh" type="button" aria-label="Revisar ahora"></button>
+    <button class="icon-btn" id="recording" type="button" aria-label="Modo grabación" aria-pressed="false"></button>
+    <div class="clock"><b id="clock-time">--:--</b><span id="clock-date">—</span></div>
+  </header>
+  <nav class="rail" id="rail" aria-label="Pestañas"></nav>
+  <main class="main">
+    <div class="screen-heading"><h1 id="tab-title">Inicio</h1><span id="tab-sub"></span><div class="heading-slot" id="heading-slot"></div></div>
+    <div class="banner" id="banner" hidden></div>
+    <section class="views" id="views"></section>
+  </main>
+</div>
+<div class="sheet-backdrop" id="sheet" hidden>
+  <div class="sheet" role="dialog" aria-modal="true">
+    <button class="icon-btn sheet-close" id="sheet-close" type="button" aria-label="Cerrar"></button>
+    <div class="sheet-body" id="sheet-body"></div>
+  </div>
+</div>
+<div class="dimmer" id="dimmer"></div>
+
+<script src="js/core.js?v=t126"></script>
+<script src="js/lib/checks.js?v=t126"></script>
+<!-- Una pestaña = un archivo. El orden del rail lo define `order`, no este listado. -->
+<script src="js/lib/vendor/yayen-vivo.js?v=t126"></script>
+<script src="js/yayen.js?v=t126"></script>
+<!-- El paseo (T-101) se carga siempre, pero solo anda si se enciende en Ajustes → Pantalla.
+     Apagado, Yayen se queda en su tarjeta de Inicio, que es como Jordan lo quiere. -->
+<script src="js/yayen-paseo.js?v=t126"></script>
+<script src="js/tabs/inicio.js?v=t126"></script>
+<script src="js/tabs/paginas.js?v=t126"></script>
+<script src="js/tabs/apis.js?v=t126"></script>
+<script src="js/tabs/workflows.js?v=t126"></script>
+<script src="js/tabs/proxmox.js?v=t126"></script>
+<script src="js/tabs/red.js?v=t126"></script>
+<script src="js/tabs/palendev.js?v=t126"></script>
+<script src="js/tabs/canal.js?v=t126-redes"></script>
+<script src="js/tabs/negocio.js?v=t126"></script>
+<script src="js/tabs/casa.js?v=t126"></script>
+<script src="js/tabs/energia.js?v=t126"></script>
+<script src="js/tabs/pendientes.js?v=t126"></script>
+<script src="js/tabs/actividad.js?v=t126"></script>
+<script src="js/tabs/config.js?v=t126"></script>
+<script src="js/tabs/ajustes.js?v=t126"></script>
+<script src="js/app.js?v=t126"></script>
+</body>
+</html>

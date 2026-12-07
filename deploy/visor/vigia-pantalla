@@ -1,0 +1,25 @@
+#!/bin/sh
+# Vigía de la pantalla del kiosco (26-nov). Detecta la imagen congelada: el compositor (cage) deja de
+# entregar fotogramas aunque el servidor y la página sigan vivos. Prueba: pedir una captura (grim);
+# un compositor sano la entrega en <1 s, uno trabado la deja esperando para siempre.
+# Dos fallos seguidos (uno por minuto) -> mata cage; el bucle de /usr/local/bin/panel-kiosco lo relanza.
+FALLOS=/run/vigia-pantalla.fallos
+UIDK=$(id -u kiosk)
+P=$(pgrep -u kiosk -x cage | head -1)
+[ -z "$P" ] && { echo 0 > $FALLOS; exit 0; }            # sin cage: el launcher ya lo está levantando
+EDAD=$(ps -o etimes= -p "$P" | tr -d ' ')
+[ "${EDAD:-0}" -lt 90 ] && exit 0                       # recién arrancado: darle tiempo
+SOCK=$(ls /run/user/$UIDK/ 2>/dev/null | grep -m1 -E '^wayland-[0-9]+$')
+if timeout 10 runuser -u kiosk -- env XDG_RUNTIME_DIR=/run/user/$UIDK WAYLAND_DISPLAY=${SOCK:-wayland-0} grim -t ppm - >/dev/null 2>&1; then
+  echo 0 > $FALLOS; exit 0
+fi
+N=$(( $(cat $FALLOS 2>/dev/null || echo 0) + 1 )); echo $N > $FALLOS
+echo "la pantalla no entrega fotogramas (fallo $N seguido)"
+[ $N -lt 2 ] && exit 0
+echo "IMAGEN CONGELADA: reinicio el kiosco (cage $P, vivo desde hace ${EDAD}s)"
+echo 0 > $FALLOS
+kill -TERM "$P" 2>/dev/null; sleep 5
+kill -0 "$P" 2>/dev/null && { echo "cage no salio con TERM: KILL"; kill -KILL "$P"; }
+# Si el bucle del launcher no lo relanza en 40 s, se reinicia la sesion entera de tty1.
+for i in $(seq 1 20); do sleep 2; Q=$(pgrep -u kiosk -x cage | head -1); [ -n "$Q" ] && [ "$Q" != "$P" ] && { echo "kiosco recuperado (cage $Q)"; exit 0; }; done
+echo "el launcher no relanzo cage: reinicio getty@tty1"; systemctl restart getty@tty1

@@ -2,3 +2,10 @@ __pycache__/
 *.py[cod]
 .DS_Store
 .venv/
+secrets.json
+*.local.json
+panel/config.json
+panel/secrets.env
+panel/services.json
+panel/data/
+panel/REVISION
