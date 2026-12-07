@@ -1268,6 +1268,35 @@ class EnergiaTests(unittest.TestCase):
         self.assertTrue(r["panel_se_apaga"])
         self.assertEqual(server.accion_energia({"kind": "equipos.todos", "op": "reboot", "critical_confirm": True})[1], 400)
 
+    def test_encender_todo_no_manda_wol_si_todos_estan_encendidos(self):
+        server.EQUIPOS_ESTADO.update(lab01="encendido", sunny="encendido", pc="encendido")
+        r, code = server.accion_energia({"kind": "equipos.todos", "op": "wake"})
+        self.assertEqual(code, 200)
+        self.assertIn("Todos los equipos están encendidos", r["message"])
+        self.assertEqual(FakeDespertador.recibidos, [])
+
+    def test_encender_todo_solo_manda_wol_a_apagados_confirmados(self):
+        server.EQUIPOS_ESTADO.update(lab01="encendido", sunny="apagado", pc="apagado")
+        r, code = server.accion_energia({"kind": "equipos.todos", "op": "wake"})
+        self.assertEqual(code, 202)
+        self.assertEqual([item[1]["mac"] for item in FakeDespertador.recibidos], [
+            "aa:bb:cc:00:00:02", "aa:bb:cc:00:00:03",
+        ])
+        self.assertNotIn("LAB01", r["message"])
+
+    def test_encender_todo_espera_si_todos_los_estados_son_desconocidos(self):
+        r, code = server.accion_energia({"kind": "equipos.todos", "op": "wake"})
+        self.assertEqual(code, 409)
+        self.assertEqual(FakeDespertador.recibidos, [])
+
+    def test_no_repite_wol_mientras_haya_encendido_pendiente(self):
+        server.EQUIPOS_ESTADO.update(lab01="encendido", sunny="apagado", pc="encendido")
+        server.POWER_PENDIENTE["sunny"] = ("wake", server.time.time())
+        r, code = server.accion_energia({"kind": "equipos.todos", "op": "wake"})
+        self.assertEqual(code, 409)
+        self.assertIn("comprobando", r["error"])
+        self.assertEqual(FakeDespertador.recibidos, [])
+
     def test_ajustes_validan_la_lista(self):
         settings = dict(server.DEFAULT_SETTINGS)
         ok = [{"nombre": "NAS nuevo", "mac": "AA-BB-CC-DD-EE-01", "ip": "192.168.1.77"}]

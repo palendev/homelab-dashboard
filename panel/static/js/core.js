@@ -136,6 +136,22 @@
   Dash.issues = function (d) {
     const out = [];
     const offline = Dash.offline(d);
+    /* La presión que ilumina el borde también debe figurar en la lista global. */
+    for (const node of d.integrations?.proxmox?.data?.nodes || []) {
+      if (node.status !== 'online') continue;
+      const resources = [
+        ['CPU', Number.isFinite(Number(node.cpu)) ? Number(node.cpu) * 100 : null, 90],
+        ['RAM', node.maxmem > 0 ? node.mem / node.maxmem * 100 : null, Dash.memoryThresholds.critical],
+        ['Disco', node.maxdisk > 0 ? node.disk / node.maxdisk * 100 : null, 90],
+      ];
+      for (const [name, value, limit] of resources) {
+        if (value == null || !Number.isFinite(value) || value < limit) continue;
+        const percent = `${value.toFixed(1)} %`;
+        out.push({ key: `node:${node.node}:${name.toLowerCase()}`, level: 'error', critical: true,
+          name: `${name} alta · ${node.node}`, source: 'Servidor', text: `${name}: ${percent} · límite ${limit} %`, end: percent,
+          go: ['proxmox', { node: node.node }] });
+      }
+    }
     if (offline) {
       const desde = d.internet?.since ? Dash.util.time(d.internet.since) : null;
       out.push({ key: 'net:internet', level: 'error', name: 'Sin Internet', source: 'Red', critical: true, ts: d.internet?.since,
@@ -164,10 +180,9 @@
     if (borradores > 0) out.push({ key: 'palendev:borradores', level: 'warn', name: 'Noticias por publicar', source: 'palen.dev',
       text: `${borradores === 1 ? 'Hay 1 borrador esperando' : `Hay ${borradores} borradores esperando`} en el panel editorial`, end: 'Pendientes', go: ['palendev'] });
     for (const n of it.proxmox?.data?.nodes || []) {
-      if (n.status !== 'online') out.push({ level: 'error', name: `Nodo ${n.node}`, source: 'Servidor', text: 'Nodo fuera de línea', end: 'Offline', critical: true, go: ['proxmox'] });
+      if (n.status !== 'online') out.push({ level: 'error', name: `Nodo ${n.node}`, source: 'Servidor', text: 'Nodo fuera de línea', end: 'Offline', critical: true, go: ['proxmox', { node: n.node }] });
     }
-    for (const sN of saturatedNodes(d)) out.push({ key: `sat:${sN.node}`, level: 'warn', name: `Nodo ${sN.node}`, source: 'Servidor',
-      text: `${sN.resources.join(', ')} al límite`, end: 'Saturado', go: ['proxmox'] });
+    // La saturación por nodo ya entra arriba, recurso a recurso (CPU, RAM, disco), con enlace al nodo.
     for (const r of offline ? [] : it.github?.data?.repos || []) {
       if (!r.access) out.push({ level: 'warn', name: r.repo, source: 'GitHub', text: r.error, end: 'Sin acceso', go: ['workflows'] });
       for (const wf of r.workflows) {

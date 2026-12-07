@@ -139,8 +139,10 @@
     const [, texto] = estadoDe(e), id = esc(e.id);
     if (['encendiendo', 'apagando', 'reiniciando'].includes(e.estado)) return `<div class="en-acciones"><button class="btn" disabled type="button">${texto}</button></div>`;
     if (e.estado === 'encendido') {
-      return e.puede_apagar ? `<div class="en-acciones"><button class="btn" data-en-op="reboot" data-en-id="${id}" type="button">${I.restart} Reiniciar</button>
-        <button class="btn danger" data-en-op="shutdown" data-en-id="${id}" type="button">${I.power} Apagar</button></div>` : '';
+      if (!e.puede_apagar) return '';
+      if (e.tipo === 'pc') return `<div class="en-acciones"><button class="btn danger" data-en-op="shutdown" data-en-id="${id}" type="button">${I.power} Apagar</button></div>`;
+      return `<div class="en-acciones"><button class="btn" data-en-op="reboot" data-en-id="${id}" type="button">${I.restart} Reiniciar</button>
+        <button class="btn danger" data-en-op="shutdown" data-en-id="${id}" type="button">${I.power} Apagar</button></div>`;
     }
     return `<div class="en-acciones"><button class="btn primary" data-en-op="wake" data-en-id="${id}" type="button">${I.power} Encender</button></div>`;
   }
@@ -159,11 +161,18 @@
   }
   function controles(d) {
     const eqs = d.equipos || [], apagables = eqs.some(e => e.estado === 'encendido' && e.puede_apagar);
+    const apagados = eqs.filter(e => e.estado === 'apagado').length;
+    const comprobando = eqs.some(e => ['desconocido', 'encendiendo', 'apagando', 'reiniciando'].includes(e.estado));
+    const estadoEncendido = apagados
+      ? `Señal solo a ${apagados} equipo${apagados === 1 ? '' : 's'} confirmado${apagados === 1 ? '' : 's'} apagado${apagados === 1 ? '' : 's'}.`
+      : comprobando ? 'Comprobando el estado de los equipos…' : 'Todos los equipos están encendidos.';
+    const tonoEncendido = apagados ? 't-warn' : comprobando ? 't-run' : 't-ok';
     return `<div class="card node en-control"><div class="node-head"><h2>${I.power} Energía</h2>
         <button class="btn" data-en="equipos" type="button">Equipos · ${eqs.length}</button></div>
-      ${eqs.length ? `<div class="en-acciones"><button class="btn primary" data-en="wake" type="button">Encender todo</button>
+      ${eqs.length ? `<div class="en-acciones"><button class="btn primary" data-en="wake" type="button" ${apagados ? '' : 'disabled'}>Encender todo</button>
         ${apagables ? '<button class="btn danger" data-en="shutdown" type="button">Apagar todo</button>' : ''}</div>`
         : '<div class="sub">Añade los equipos en «Equipos» para encenderlos desde aquí.</div>'}
+      ${eqs.length ? `<div class="sub en-estado ${tonoEncendido}">${estadoEncendido}</div>` : ''}
       ${eqs.length && !d.encendido?.despertador ? '<div class="sub">Sin despertador en la Raspberry: si se apaga el nodo del panel no podrás encenderlo desde la pantalla.</div>' : ''}</div>`;
   }
   Dash.energia = { botones, deNodo, deServidor, tarjetaSuelta, controles, estadoDe };

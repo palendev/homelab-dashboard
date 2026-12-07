@@ -20,7 +20,13 @@
   const estadoApagado = eq => eq && ['apagado', 'encendiendo', 'apagando', 'reiniciando'].includes(eq.estado)
     ? (eq.estado === 'apagado' ? ['apagado', 'idle', 'Apagado'] : ['warn', 'warn', Dash.energia.estadoDe(eq)[1]]) : null;
   const serverCard = c => {
-    const eq = energia().deServidor(Dash.data || {}, c), off = c.status !== 'up' && estadoApagado(eq);
+    const eq = energia().deServidor(Dash.data || {}, c);
+    // Para la PC, el check local (agente/ARP) es la fuente principal del botón de energía.
+    // Así el botón queda sincronizado con el mismo estado que ya ve esta tarjeta.
+    const pcEncendida = eq?.tipo === 'pc' && ['up', 'auth', 'degraded'].includes(c.status);
+    const pcApagada = eq?.tipo === 'pc' && c.status === 'down';
+    const eqVista = pcEncendida ? { ...eq, estado: 'encendido' } : pcApagada ? { ...eq, estado: 'apagado' } : eq;
+    const off = c.status !== 'up' && estadoApagado(eqVista);
     const lvl = Dash.util.checkLevel(c.status), up = c.status === 'up';
     const m = c.metrics, cpu = m ? Math.max(0, Math.min(100, m.cpu_percent)) : null;
     const mem = m ? Math.max(0, Math.min(100, m.memory_percent)) : null;
@@ -32,7 +38,7 @@
       ${m ? `<div class="nbar"><div class="kv"><span>CPU</span><span>${cpu.toFixed(1)} %</span></div><div class="meter"><i style="width:${cpu}%"></i></div></div>
         <div class="nbar"><div class="kv"><span>RAM</span><span>${mem.toFixed(1)} % · ${bytes(m.memory_used)} / ${bytes(m.memory_total)}</span></div><div class="meter"><i style="width:${mem}%"></i></div></div>`
         : '<div class="metrics-empty">Sin telemetría de CPU/RAM</div>'}
-      ${energia().botones(eq)}
+      ${energia().botones(eqVista)}
     </div>`;
   };
   /* Equipos de la lista de energía que no son un nodo del clúster ni un servidor con chequeo. */
@@ -134,6 +140,11 @@
   Dash.registerTab({
     id: 'proxmox', label: 'Servidores', icon: I.server, order: 50,
     subtitle: () => '',
+
+    onShow(el, params) {
+      filter = params?.node || 'all';
+      if (Dash.data) this.render(Dash.data, el);
+    },
 
     badge(d) {
       const nodes = d.integrations.proxmox?.data?.nodes || [];
@@ -247,10 +258,13 @@
             const memExact = n.maxmem > 0 ? n.mem / n.maxmem * 100 : 0;
             const memCritical = memExact >= Dash.memoryThresholds.critical;
             const eq = energia().deNodo(d, n.node), off = !up && estadoApagado(eq);
-            return `<div class="card node ${memCritical ? 'node-memory-high' : ''}">
+            const nodeIssues = Dash.overall(d).list.filter(x => x.go?.[1]?.node === n.node);
+            const nodeAlert = nodeIssues.length > 0;
+            return `<div class="card node ${nodeAlert ? 'node-alert-active' : ''} ${memCritical ? 'node-memory-high' : ''}">
               <div class="node-head"><h2>${esc(n.node)}${n.ip ? ` <span>· ${esc(n.ip)}</span>` : ''}</h2>
                 ${off ? `<span class="node-state ${off[0]}"><i class="dot ${off[1]}"></i>${off[2]}</span>`
                   : `<span class="node-state ${up ? '' : 'off'}"><i class="dot ${up ? 'ok' : 'error'}"></i>${up ? 'En línea' : 'Caído'}</span>`}</div>
+              ${nodeAlert ? `<div class="node-alert-summary">${I.alert}<span><b>${nodeIssues.length} alerta${nodeIssues.length === 1 ? '' : 's'}</b> · ${esc(nodeIssues.map(x => x.text).join(' / '))}</span></div>` : ''}
               <div class="nbar"><div class="kv"><span>CPU</span><span>${cpu} %</span></div>${bar(cpu)}</div>
               <div class="nbar"><div class="kv"><span>RAM${memCritical ? ' · ALTA' : ''}</span><span>${mem} % · ${bytes(n.mem)} / ${bytes(n.maxmem)}</span></div>${bar(memExact, true)}</div>
               ${energia().botones(eq)}

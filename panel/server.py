@@ -2568,10 +2568,29 @@ def accion_energia(body):
         eq = next((e for e in lista if e["id"] == body.get("id")), None)
         if not eq:
             return {"error": "Ese equipo no está en la lista"}, 404
+        if op == "wake":
+            if EQUIPOS_ESTADO.get(eq["id"]) == "encendido":
+                return {"error": f"{eq['nombre']} ya aparece encendido; no envié otra señal"}, 409
+            with POWER_LOCK:
+                pendiente = POWER_PENDIENTE.get(eq["id"])
+                if pendiente and pendiente[0] == "wake" and time.time() - pendiente[1] < 300:
+                    return {"error": f"El encendido de {eq['nombre']} ya está en curso"}, 409
         msg, code = despertar(eq) if op == "wake" else apagar(eq, op, 20 if es_panel(eq) else 0)
         return ({"ok": True, "message": msg, "panel_se_apaga": op != "wake" and es_panel(eq)} if code < 300 else {"error": msg}), code
     hechos, fallos = [], []
-    orden = lista if op == "wake" else sorted(lista, key=es_panel)   # al apagar, el nodo del panel el último
+    if op == "wake":
+        ahora = time.time()
+        with POWER_LOCK:
+            pendientes = {ident for ident, (accion, desde) in POWER_PENDIENTE.items()
+                          if accion == "wake" and ahora - desde < 300}
+        desconocidos = [e for e in lista if EQUIPOS_ESTADO.get(e["id"]) not in ("encendido", "apagado") or e["id"] in pendientes]
+        orden = [e for e in lista if EQUIPOS_ESTADO.get(e["id"]) == "apagado" and e["id"] not in pendientes]
+        if not orden:
+            if desconocidos:
+                return {"error": "Sigo comprobando el estado de los equipos; no envié señales de encendido"}, 409
+            return {"ok": True, "message": "Todos los equipos están encendidos; no envié señales", "fallos": []}, 200
+    else:
+        orden = sorted(lista, key=es_panel)   # al apagar, el nodo del panel el último
     for eq in orden:
         if op == "shutdown" and EQUIPOS_ESTADO.get(eq["id"]) == "apagado":
             continue

@@ -352,15 +352,36 @@
   Dash.on('refresh', () => poll());   // releer el estado sin lanzar los checks (p. ej. tras borrar registros)
   $('#refresh').addEventListener('click', checkNow);
   $('#recording').addEventListener('click', () => Dash.saveSettings({ recording: !Dash.settings.recording }));
+  const ALERT_SHEET = 'global-alert-list';
+  function openAlertList() {
+    const issues = Dash.data ? Dash.overall(Dash.data).list : [];
+    if (!issues.length) return false;
+    const rows = issues.map(a => `<button class="global-alert-row ${a.level === 'error' ? 'error' : 'warn'}" type="button" data-global-alert="${Dash.util.esc(a.key)}">
+      <span class="global-alert-icon">${a.level === 'error' ? Dash.icons.alert : Dash.icons.activity}</span>
+      <span class="global-alert-copy"><b>${Dash.util.esc(a.name)}</b><small>${Dash.util.esc(a.source)} · ${Dash.util.esc(a.text || a.end || 'Requiere atención')}</small></span>
+      <span class="global-alert-state">${Dash.util.esc(a.end || (a.level === 'error' ? 'Error' : 'Aviso'))}</span>
+      <span class="global-alert-chevron">${Dash.icons.chevron}</span>
+    </button>`).join('');
+    Dash.sheet.open(`<div class="label">Estado del homelab</div><h2>${Dash.icons.alert} Alertas activas <span class="global-alert-count">${issues.length}</span></h2>
+      <p class="global-alert-intro">Toca una alerta para abrir el equipo o la sección afectada.</p><div class="global-alert-list">${rows}</div>`, ALERT_SHEET);
+    return true;
+  }
   $('#overall').addEventListener('click', () => {
-    const first = Dash.data && Dash.overall(Dash.data).list[0];
-    // Sin avisos, la píldora («N eventos nuevos» / «Todo en orden») lleva a Actividad, el historial de eventos.
-    if (first) Dash.go(...first.go); else show(shown(Dash.tabs.find(t => t.id === 'actividad') || {}) ? 'actividad' : visibleTabs()[0]?.id || 'inicio');
+    // Con avisos: la lista de alertas. Sin avisos, la píldora («N eventos nuevos» / «Todo en orden») lleva a Actividad.
+    if (openAlertList()) return;
+    show(shown(Dash.tabs.find(t => t.id === 'actividad') || {}) ? 'actividad' : visibleTabs()[0]?.id || 'inicio');
   });
 
   /* ---------- hoja de detalle ---------- */
   $('#sheet-close').addEventListener('click', () => Dash.sheet.close());
   $('#sheet').addEventListener('click', e => { if (e.target.id === 'sheet') Dash.sheet.close(); });
+  $('#sheet-body').addEventListener('click', e => {
+    if (Dash.sheet.owner !== ALERT_SHEET) return;
+    const row = e.target.closest('[data-global-alert]');
+    if (!row) return;
+    const issue = Dash.data && Dash.overall(Dash.data).list.find(a => a.key === row.dataset.globalAlert);
+    if (issue?.go) { Dash.sheet.close(); Dash.go(...issue.go); }
+  });
 
   /* ---------- reloj ---------- */
   function clock() {
