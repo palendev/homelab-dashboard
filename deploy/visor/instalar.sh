@@ -2,6 +2,7 @@
 # Kiosco de la mini PC, donde el panel corre NATIVO (no es un visor de un LXC): cage + Chromium contra
 # http://localhost:8080 y el vigía que reinicia la pantalla si la imagen se congela. Es lo que corre en
 # dasboard-yayen (192.168.1.50) desde el 26-nov; los archivos de esta carpeta son copia de lo desplegado.
+# También el EDID corregido de la pantalla del rack (edid/), que se aplica en el arranque.
 #
 #   sudo sh deploy/visor/instalar.sh
 #
@@ -54,6 +55,18 @@ cat > /etc/chromium/policies/managed/kiosco.json <<'JSON'
   "BackgroundModeEnabled": false
 }
 JSON
+
+echo "» EDID corregido de la pantalla Wisecoco 1280x400 (HDMI-A-2)"
+# El suyo trae una línea de 1441 px y una sincronía de 440 px que no cabe; desde el apagón del 7-dic la pantalla
+# ya no lo tolera (imagen corrida e inclinada). Con 1440 px y sincronía de 40 se ve bien. Va en el initramfs
+# porque i915 se carga desde ahí. Original en edid/wisecoco-original.bin.
+install -d /usr/lib/firmware/edid /etc/default/grub.d
+install -m 644 "$AQUI/edid/wisecoco-1280x400.bin" /usr/lib/firmware/edid/wisecoco-1280x400.bin
+install -m 755 "$AQUI/edid/initramfs-hook" /etc/initramfs-tools/hooks/edid-wisecoco
+install -m 644 "$AQUI/edid/grub.cfg" /etc/default/grub.d/edid-wisecoco.cfg
+update-initramfs -u >/dev/null
+update-grub >/dev/null 2>&1
+echo "  aplicado al próximo arranque (drm.edid_firmware=HDMI-A-2:…)"
 
 systemctl daemon-reload
 systemctl enable --now seatd >/dev/null 2>&1 || true
