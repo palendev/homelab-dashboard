@@ -1,6 +1,6 @@
-# Instrucciones para agentes (Codex, Jordan y otros)
+# Instrucciones para agentes
 
-Este repositorio se trabaja entre **Jordan** y **Codex**. Antes de tocar nada:
+Si eres un agente de código (Codex u otro), antes de tocar nada:
 
 1. Lee [`WORKSHEET.md`](WORKSHEET.md) completo: objetivo, contrato de la API, reglas de diseño táctil, tablero de tareas y protocolo de colaboración.
 2. Reclama una tarea en el tablero (§9) antes de empezar; no trabajes en una tarea que ya tiene responsable.

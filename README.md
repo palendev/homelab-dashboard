@@ -20,8 +20,16 @@ Panel de operaciones táctil del homelab de **JMTS** y **JordanTechRD**, para la
 - **Desplegar** (LXC en LAB01 + mini PC): [`docs/DESPLIEGUE.md`](docs/DESPLIEGUE.md).
 - **Probar en local**: `cd panel && python3 server.py` y abre `http://localhost:8080/?demo`.
 - **Configurar**: [`panel/README.md`](panel/README.md).
-- **Trabajar en el código (Jordan / Codex)**: [`WORKSHEET.md`](WORKSHEET.md).
+- **Trabajar en el código**: [`WORKSHEET.md`](WORKSHEET.md).
 
 Sin dependencias: Python 3 (biblioteca estándar) y HTML/CSS/JS sin build. Fuentes Geist incluidas (funciona sin Internet).
 
 `dashboard-homelab-concepto.html` y `mockups/` son el concepto visual original (v1).
+
+## Aportar
+
+Las propuestas son bienvenidas: abre un *pull request* siguiendo [`CONTRIBUTING.md`](CONTRIBUTING.md).
+
+## Licencia
+
+[MIT](LICENSE) © 2026 Jordan Palen.

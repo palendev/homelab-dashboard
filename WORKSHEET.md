@@ -1,6 +1,6 @@
 # Worksheet · Panel táctil HomeLab JMTS
 
-Hoja de trabajo compartida entre **Jordan**, **Codex** y Jordan. Es la fuente de verdad del proyecto: qué existe, qué falta, quién está en qué y cómo se hace. Léela completa antes de empezar y actualízala al terminar.
+Hoja de trabajo compartida entre **Jordan** y **Codex**. Es la fuente de verdad del proyecto: qué existe, qué falta, quién está en qué y cómo se hace. Léela completa antes de empezar y actualízala al terminar.
 
 ---
 

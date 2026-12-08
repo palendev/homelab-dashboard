@@ -9,7 +9,7 @@
                         └───────────────▲─────────────────────────┘
                                         │ http://IP-DEL-CT:8080
                         ┌───────────────┴──────────┐   HDMI    ┌──────────────────────────┐
-                        │ mini PC (Debian 13)    ├──────────►│ Wisecoco 7,84″ 1280×400  │
+                        │ mini PC (Debian 13)      ├──────────►│ Wisecoco 7,84″ 1280×400  │
                         │ cage + Chromium --kiosk  │◄──────────┤ táctil · rack 10″ 2U     │
                         └──────────────────────────┘  USB-C    └──────────────────────────┘
                                                      (táctil + alimentación)
@@ -77,7 +77,7 @@ Para cargar la API de OPNsense desde tu PC, en la raíz del repositorio ejecuta 
 
 ## 3. Preparar la mini PC (cuando llegue)
 
-1. Debian 13 sin escritorio (igual que en `sistema-jmts/docs/VISOR.md`). Si ya tiene el puente de impresoras, se queda: el kiosco convive con él.
+1. Debian 13 sin escritorio. Si ya tiene el puente de impresoras, se queda: el kiosco convive con él.
 2. Conecta la pantalla: **HDMI** para la imagen y **USB-C** a la mini PC para el táctil y la alimentación.
 3. En la mini PC:
 
