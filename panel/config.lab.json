@@ -21,7 +21,7 @@
     {"id": "infra-npm", "kind": "page", "name": "Nginx Proxy Manager", "url": "http://192.168.1.221:81/", "group": "Infraestructura", "description": "LXC 108 · panel de NPM", "critical": true},
     {"id": "infra-lab01", "kind": "page", "name": "Proxmox lab01", "url": "https://192.168.1.250:8006/", "group": "Infraestructura", "description": "Interfaz web de Proxmox", "verify_tls": false, "critical": true},
     {"id": "infra-sunny", "kind": "page", "name": "Proxmox sunny", "url": "https://192.168.1.200:8006/", "group": "Infraestructura", "description": "Interfaz web de Proxmox", "verify_tls": false, "critical": true},
-    {"id": "jordan-pc", "kind": "server", "name": "PC de Jordan", "url": "tcp://192.168.1.188:22", "ip": "192.168.1.188", "metrics_url": "http://192.168.1.188:9123/metrics", "mac": "aa:bb:cc:00:00:03", "group": "Servidores", "description": "PC de Jordan · métricas locales"},
+    {"id": "jordan-pc", "kind": "server", "name": "PC de Jordan", "url": "tcp://192.168.1.120:22", "ip": "192.168.1.120", "metrics_url": "http://192.168.1.120:9123/metrics", "mac": "aa:bb:cc:00:00:06", "group": "Servidores", "description": "PC de Jordan · métricas locales"},
     {"id": "raspi-adguard", "kind": "server", "name": "Raspberry Pi 3 Model B", "url": "tcp://192.168.1.45:22", "ip": "192.168.1.45:22", "metrics_url": "http://192.168.1.45:9123/metrics", "group": "Servidores"},
 
     {"id": "net-opnsense", "kind": "net", "name": "OPNsense", "url": "tcp://192.168.1.1:443", "ip": "192.168.1.1", "group": "Red", "description": "Cortafuegos y puerta de enlace", "critical": true},
@@ -55,7 +55,7 @@
     "firewall": {"name": "OPNsense", "ip": "192.168.1.1", "detail": "Cortafuegos · DHCP · DNS"},
     "switch": {"name": "Switch", "detail": "LAN 192.168.1.0/24"},
     "devices": [
-      {"id": "jordan-pc", "name": "PC de Jordan", "mac": "aa:bb:cc:00:00:03"},
+      {"id": "jordan-pc", "name": "PC de Jordan", "mac": "aa:bb:cc:00:00:06"},
       {"id": "raspberry-pi", "name": "Raspberry Pi 3 Model B", "ip": "192.168.1.45", "mac": "aa:bb:cc:00:00:04"}
     ]
   },
@@ -68,9 +68,9 @@
     "equipos": [
       {"id": "lab01", "nombre": "LAB01", "mac": "AA:BB:CC:00:00:01", "ip": "192.168.1.250", "tipo": "proxmox", "nodo": "lab01"},
       {"id": "sunny", "nombre": "sunny", "mac": "AA:BB:CC:00:00:02", "ip": "192.168.1.200", "tipo": "proxmox", "nodo": "sunny"},
-      {"id": "pc", "nombre": "PC de Jordan", "mac": "aa:bb:cc:00:00:03", "ip": "192.168.1.188", "tipo": "pc"}
+      {"id": "pc", "nombre": "PC de Jordan", "mac": "aa:bb:cc:00:00:06", "ip": "192.168.1.120", "tipo": "pc"}
     ],
-    "apagadores": {"pc": {"url": "http://192.168.1.188:9124", "token": "${APAGADOR_PC_TOKEN}"}}
+    "apagadores": {"pc": {"url": "http://192.168.1.120:9124", "token": "${APAGADOR_PC_TOKEN}"}}
   },
   "pendientes": {"obsidian": "/var/lib/homelab-panel/obsidian", "nota": "00 - Inicio/Pendientes.md", "carpetas": [], "etiqueta": ""},
   "negocio": {"enabled": false, "url": "http://192.168.1.242:3000", "token": "${SISTEMA_PANEL_TOKEN}"},
