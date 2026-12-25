@@ -52,8 +52,8 @@ STATIC = ROOT / "static"
 
 
 def env(name, default=None):
-    """PANEL_X, con PANEL_X como nombre antiguo aceptado."""
-    return os.environ.get(f"PANEL_{name}", os.environ.get(f"PANEL_{name}", default))
+    """Variable de entorno PANEL_X."""
+    return os.environ.get(f"PANEL_{name}", default)
 
 
 CONFIG = Path(env("CONFIG", ROOT / "config.json"))
