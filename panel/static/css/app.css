@@ -782,6 +782,8 @@ body.narrow .sn{grid-template-columns:1fr;height:auto}body.narrow .sn-grid{grid-
 .yy-big{position:absolute;left:50%;width:190px;height:190px;transform:translate(-50%,-50%);cursor:pointer;transition:transform .35s cubic-bezier(.3,1.4,.5,1);touch-action:none}
 .yy-ov:not(.on) .yy-big{transform:translate(-50%,-50%) scale(.4)}
 .yy-ov.answer .yy-big{transform:translate(-50%,calc(-50% + 40px)) scale(.7)}
+/* Con el gorro de Navidad (yayen-navidad.js) baja un poco para que la punta no pise la nube. */
+.yy-gorro .yy-ov.on:not(.answer):not(.noticiero):not(.charla) .yy-big{transform:translate(-50%,calc(-50% + 18px))}
 
 /* noticiero (T-57): Yayen a la izquierda con su libro y la noticia en una tarjeta blanca grande.
    Medidas en unidades del escenario (1280×400; .compact = 560×440 en vertical). */
